@@ -66,7 +66,11 @@ def _main(argv=None):
     parser = argparse.ArgumentParser(prog="totalmarker")
     parser.add_argument("--root", required=True, help="Existing isolated project root")
     parser.add_argument("--config", help="INI or TOML path within root (never rewritten)")
-    parser.add_argument("command", choices=["clouds", "labels", "quake", "storm", "volcano", "norad", "eclipse", "aurora", "health", "log-trim", "log-view", "setup-options"])
+    public_commands = ("clouds", "labels", "quake", "storm", "volcano", "norad",
+                       "eclipse", "aurora", "health", "log-trim", "log-view")
+    # The launcher uses setup-options internally; keep public help unchanged.
+    parser.add_argument("command", choices=(*public_commands, "setup-options"),
+                        metavar="{" + ",".join(public_commands) + "}")
     parser.add_argument("--live", action="store_true", help="Health: validate sources in a temporary root")
     parser.add_argument("--json", action="store_true", help="Health: output structured JSON")
     parser.add_argument("--verbose", action="store_true", help="Health: include source and diagnostic details")
