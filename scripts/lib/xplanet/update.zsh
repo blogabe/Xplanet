@@ -1,5 +1,36 @@
 # Private zsh helpers, sourced by xplanet.sh after root discovery.
 
+update_xplanet() {
+    local update_branch update_starting_head update_target
+    update_repository
+    update_tap_formula "$@"
+}
+
+# No package is restored here; Homebrew must have preserved the original one.
+update_package_fingerprint() {
+    local prefix="$1" helper="$1/bin/xplanet-desktop"
+    [[ -x "$prefix/bin/xplanet" ]] || return 1
+    "$prefix/bin/xplanet" -version >/dev/null 2>&1 || return 1
+    print -r -- "${prefix:A}"
+    shasum -a 256 "$prefix/INSTALL_RECEIPT.json" "$prefix/bin/xplanet" || return 1
+    if [[ -e "$helper" || -L "$helper" ]]; then
+        [[ -x "$helper" ]] || return 1
+        shasum -a 256 "$helper" || return 1
+    fi
+}
+
+restore_launcher_after_reinstall_failure() {
+    local git_bin="$1" branch head dirty
+    [[ "$update_target" != "$update_starting_head" ]] || return 1
+    branch=$("$git_bin" -C "$project_root" symbolic-ref --quiet --short HEAD) || return 1
+    head=$("$git_bin" -C "$project_root" rev-parse --verify 'HEAD^{commit}') || return 1
+    dirty=$("$git_bin" -C "$project_root" status --porcelain=v1 --untracked-files=no) || return 1
+    [[ "$branch" == "$update_branch" && "$head" == "$update_target" && -z "$dirty" ]] || return 1
+    # A non-forced checkout also refuses collisions with untracked or ignored files.
+    "$git_bin" -C "$project_root" -c core.hooksPath=/dev/null checkout \
+        --no-overwrite-ignore -B "$update_branch" "$update_starting_head" >&2
+}
+
 update_repository() {
     local git_bin branch remote source_ref tracking_ref current_root dirty target starting_head
     git_bin=$(command -v git) || fail "Git is required for update"
@@ -47,6 +78,9 @@ update_repository() {
         merge --ff-only --no-autostash \
         --no-overwrite-ignore "$target" ||
         fail "fast-forward blocked by local files or another checkout change"
+    update_branch=$branch
+    update_starting_head=$starting_head
+    update_target=$target
 }
 
 update_tap_formula() {
@@ -120,9 +154,21 @@ update_tap_formula() {
     running_before=$(desktop_status) ||
         fail "could not inspect this user's Xplanet desktop before reinstall"
     print -- "Xplanet tap formula changed; rebuilding from source with installed options."
-    HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" reinstall --formula --build-from-source \
-        blogabe/xplanet/xplanet "${build_options[@]}" ||
-        fail "Xplanet formula reinstall failed; the Git checkout may already be updated"
+    local old_package new_package
+    if [[ "$update_target" != "$update_starting_head" ]]; then
+        old_package=$(update_package_fingerprint "$prefix") || old_package=
+    fi
+    if ! HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" reinstall --formula --build-from-source \
+        blogabe/xplanet/xplanet "${build_options[@]}"; then
+        if [[ -n "$old_package" ]] &&
+           refreshed_prefix=$(HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" --prefix --installed blogabe/xplanet/xplanet) &&
+           new_package=$(update_package_fingerprint "$refreshed_prefix") &&
+           [[ "$new_package" == "$old_package" ]] &&
+           restore_launcher_after_reinstall_failure "$git_bin"; then
+            fail "Xplanet formula reinstall failed; restored the previous launcher and verified the previous renderer is intact"
+        fi
+        fail "Xplanet formula reinstall failed; no rollback was performed. Check the Homebrew installation and launcher before restarting"
+    fi
     refreshed_prefix=$(HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" --prefix --installed blogabe/xplanet/xplanet) ||
         fail "Xplanet reinstall returned success, but no installed formula was found"
     refreshed_receipt="$refreshed_prefix/INSTALL_RECEIPT.json"

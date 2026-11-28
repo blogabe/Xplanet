@@ -209,8 +209,7 @@ case "$switch" in
         build_options_arguments "$@" || exit $?
         [[ "${1:-}" != --help ]] || { build_options_help; exit 0; }
         [[ $# == 0 || ( $# == 1 && "$1" == --keep-options ) ]] || fail "update preserves installed options; use --keep-options to skip review"
-        update_repository
-        update_tap_formula "$@"
+        update_xplanet "$@"
         ;;
     test)
         "$script_dir/run-totalmarker" --test

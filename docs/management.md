@@ -726,6 +726,12 @@ The receipt is checked again after rebuilding, including the old JPEG option
 alias and the older all-optional-features shorthand. The formula is only rebuilt
 when its recipe changes; unchanged recipes do not restart the display.
 
+If Homebrew fails to reinstall after the launcher advanced, the updater
+restores the previous launcher only when the old renderer package can be
+verified unchanged and Git can switch back without overwriting local files.
+A failed reinstall still reports an error and does not restart the display.
+When recovery cannot be verified, inspect both installations before restarting.
+
 Noninteractive `update`, or `update --keep-options`, keeps installed choices.
 Changing an existing feature profile remains a direct Homebrew operation; this
 workflow does not edit receipts or uninstall a working renderer. Missing receipts,
