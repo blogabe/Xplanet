@@ -335,6 +335,31 @@ exit 97
         self.assertIn("PNG support is required", result.stderr)
         self.assertFalse(self.mutation.exists())
 
+    def test_fixed_png_dependency_needs_no_homebrew_flag(self):
+        data = copy.deepcopy(FORMULA_INFO)
+        formula = data["formulae"][0]
+        formula["options"] = [
+            item for item in formula["options"] if item["option"] != "--without-libpng"]
+        formula["dependencies"] = ["freetype", "libpng"]
+        formula["recommended_dependencies"] = ["giflib", "jpeg-turbo", "libtiff"]
+        self.metadata.write_text(json.dumps(data))
+
+        result = self.choose("--defaults", mode="install")
+        self.assert_choices(result, [], changed=True)
+        self.assertIn("Enabled:  PNG", result.stdout)
+        result = self.choose("--without-libpng", mode="install", mutate=True)
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("Build option is no longer supported: --without-libpng", result.stderr)
+        self.assertFalse(self.mutation.exists())
+
+        formula["dependencies"] = ["freetype", "a-libpng-lookalike"]
+        formula["recommended_dependencies"].append("libpng")
+        self.metadata.write_text(json.dumps(data))
+        result = self.choose("--defaults", mode="install", mutate=True)
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("PNG support is required", result.stderr)
+        self.assertFalse(self.mutation.exists())
+
     def test_post_install_verification_accepts_exact_normalized_receipt(self):
         for actual, expected in (([], []),
                                  (["--with-pango", "--with-cspice"], ["--with-cspice", "--with-pango"]),

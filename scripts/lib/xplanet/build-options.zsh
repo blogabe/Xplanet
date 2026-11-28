@@ -59,6 +59,20 @@ build_option_metadata() {
         if [[ "$flag" == --without-* ]]; then build_defaults+=(1); else build_defaults+=(0); fi
     done
     (( ${#build_flags} > 0 )) || return 2
+    # Newer formulas require libpng instead of advertising --without-libpng.
+    # Only an exact mandatory dependency counts; never invent a flag or assume
+    # PNG is enabled just because the option is absent.
+    if (( ! ${build_labels[(Ie)PNG]} )); then
+        count=$(build_option_json "$file" formulae.0.dependencies array) || count=0
+        if [[ "$count" == <-> && "$count" -le 64 ]]; then
+            for ((index = 0; index < count; index++)); do
+                if [[ "$(build_option_json "$file" "formulae.0.dependencies.$index" string)" == libpng ]]; then
+                    build_png_builtin=true
+                    break
+                fi
+            done
+        fi
+    fi
     # Keep the feature groups familiar even if Homebrew changes option order.
     local label item
     local -a order flags labels descriptions defaults
@@ -125,6 +139,7 @@ build_option_generate() {
 
 build_option_summary() {
     local index enabled='' disabled=''
+    [[ "$build_png_builtin" != true ]] || enabled='PNG'
     for index in {1..${#build_flags}}; do
         if [[ "$build_selected[$index]" == 1 ]]; then
             enabled+="${enabled:+, }$build_labels[$index]"
@@ -227,7 +242,7 @@ choose_build_options() {
     trap 'exit 143' TERM
     trap 'exit 129' HUP
     local mode=$1 receipt=$2; shift 2
-    local metadata result flag index REPLY build_has_all=false build_origin='Formula defaults (no personal preferences)'
+    local metadata result flag index REPLY build_has_all=false build_png_builtin=false build_origin='Formula defaults (no personal preferences)'
     local -a build_flags build_labels build_descriptions build_defaults build_selected build_installed prior
     metadata=$(mktemp "${TMPDIR:-/tmp}/xplanet-build-options.XXXXXXXX") || return 2
     {
@@ -265,7 +280,8 @@ choose_build_options() {
             return 2
         fi
         index=${build_labels[(Ie)PNG]}
-        if [[ "$mode" == install && ( "$index" == 0 || "$build_selected[$index]" != 1 ) ]]; then
+        if [[ "$mode" == install && "$build_png_builtin" != true &&
+              ( "$index" == 0 || "$build_selected[$index]" != 1 ) ]]; then
             build_option_error 'PNG support is required for macOS wallpaper. Use Homebrew directly for a non-desktop build.'
             return 2
         fi
