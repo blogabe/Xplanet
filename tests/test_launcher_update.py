@@ -82,6 +82,10 @@ elif args == ["formula", "blogabe/xplanet/xplanet"]:
 elif args[:4] == ["reinstall", "--formula", "--build-from-source",
                  "blogabe/xplanet/xplanet"]:
     if os.environ.get("TM_BREW_REINSTALL_FAIL") == "1":
+        if os.environ.get("TM_BREW_REMOVE_RENDERER") == "1":
+            (prefix / "bin/xplanet").unlink()
+        if os.environ.get("TM_BREW_EDIT_CHECKOUT") == "1":
+            Path(os.environ["TM_UPDATE_ROOT"], "tracked.txt").write_text("local edit\n")
         sys.exit(1)
     receipt = prefix / "INSTALL_RECEIPT.json"
     data = json.loads(receipt.read_text())
@@ -100,6 +104,7 @@ else:
             "TM_BREW_TRACE": str(self.trace),
             "TM_BREW_TAP": str(self.tap),
             "TM_BREW_PREFIX": str(self.prefix),
+            "TM_UPDATE_ROOT": str(self.root),
             "TM_FORMULA_INFO": FORMULA_JSON,
         })
 
@@ -115,6 +120,9 @@ else:
         helper = self.mock_renderer.with_name("xplanet-desktop")
         helper.write_text('#!/bin/sh\nrenderer="$1"; shift 6; exec "$renderer" "$@"\n')
         helper.chmod(0o700)
+        (self.prefix / "bin").mkdir()
+        shutil.copy2(self.mock_renderer, self.prefix / "bin/xplanet")
+        shutil.copy2(helper, self.prefix / "bin/xplanet-desktop")
         config = self.root / "config"
         config.mkdir()
         (config / "xp.conf").write_text("# fixture\n")
@@ -424,6 +432,35 @@ sys.exit(4)
         self.assertTrue(any(call[0] == "reinstall" for call in self.brew_calls()))
         self.assertEqual(json.loads(self.running.read_text()), ["101"])
         self.assertFalse(self.events.exists())
+
+    def test_failed_reinstall_restores_launcher_if_old_package_is_intact(self):
+        self.change_formula()
+        before = self.git(self.root, "rev-parse", "HEAD")
+        self.publish("upstream.txt", "advanced\n")
+        (self.root / "local.txt").write_text("keep\n")
+        result = self.update(TM_BREW_REINSTALL_FAIL="1")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("restored the previous launcher", result.stderr)
+        self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), before)
+        self.assertEqual((self.root / "local.txt").read_text(), "keep\n")
+        self.assertFalse((self.root / "upstream.txt").exists())
+
+    def test_failed_reinstall_with_missing_renderer_leaves_checkout_in_place(self):
+        self.change_formula()
+        self.publish("upstream.txt", "advanced\n")
+        result = self.update(TM_BREW_REINSTALL_FAIL="1", TM_BREW_REMOVE_RENDERER="1")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("no rollback was performed", result.stderr)
+        self.assertEqual((self.root / "upstream.txt").read_text(), "advanced\n")
+
+    def test_failed_reinstall_preserves_concurrent_local_edit(self):
+        self.change_formula()
+        self.publish("upstream.txt", "advanced\n")
+        result = self.update(TM_BREW_REINSTALL_FAIL="1", TM_BREW_EDIT_CHECKOUT="1")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("no rollback was performed", result.stderr)
+        self.assertEqual((self.root / "tracked.txt").read_text(), "local edit\n")
+        self.assertEqual((self.root / "upstream.txt").read_text(), "advanced\n")
 
     def test_process_inspection_failure_prevents_reinstall(self):
         self.change_formula()
