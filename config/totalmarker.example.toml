@@ -13,6 +13,8 @@ labels = "markers/updatelabel"
 log = "logs/totalmarker/events.jsonl"
 
 [labels]
+# Optional display-only update block; the legacy labels file remains intact.
+# compact_output = "markers/updatelabel-compact"
 # Product operations refresh existing rows and retain their coordinates/order.
 enabled = true
 warning_cloud_hours = 6
@@ -164,6 +166,7 @@ max_age_days = 14
 # Group and profile colors override this default. The color applies to orbit
 # trails, the optional altitude circle, and visible captions. DarkGoldenrod
 # is a muted alternative to Yellow.
+# Default, group and profile colors accept names or quoted hex such as "0xD985C4".
 color = "Yellow"
 
 [[norad.groups]]

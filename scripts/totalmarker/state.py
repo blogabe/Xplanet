@@ -10,6 +10,7 @@ import re
 
 from .diagnostics import PRODUCTS, validate as validate_diagnostics
 from .errors import FeedError, StorageError
+from .labels import write_labels
 from .santa_model import snapshot_from_record
 
 
@@ -291,7 +292,7 @@ class Publisher:
                 return False
         self.fs.write(self.settings.state, json_bytes(next_state))
         if label is not None:
-            self.fs.write(self.settings.labels, label.encode())
+            write_labels(self.fs, self.settings, label)
         self.fs.unlink(self.settings.journal)
         return True
 
@@ -307,7 +308,7 @@ class Publisher:
             self.fs.write(paths["image"], image, mtime=source_mtime)
         self.fs.write(self.settings.state, state_bytes)
         if label is not None:
-            self.fs.write(self.settings.labels, label.encode())
+            write_labels(self.fs, self.settings, label)
         self.fs.unlink(self.settings.journal)
 
 
@@ -352,7 +353,7 @@ class MarkerPublisher:
                 return False
         self.fs.write(self.settings.state, json_bytes(next_state))
         if label is not None:
-            self.fs.write(self.settings.labels, label.encode("utf-8"))
+            write_labels(self.fs, self.settings, label)
         self.fs.unlink(self.options.journal)
         return True
 
@@ -368,7 +369,7 @@ class MarkerPublisher:
             self.fs.write(paths["marker"], marker)
         self.fs.write(self.settings.state, state_bytes)
         if label is not None:
-            self.fs.write(self.settings.labels, label.encode("utf-8"))
+            write_labels(self.fs, self.settings, label)
         self.fs.unlink(self.options.journal)
 
 
@@ -433,7 +434,7 @@ class StormPublisher:
             self.fs.write(self.settings.storm.arc, arc)
         self.fs.write(self.settings.state, json_bytes(next_state))
         if label is not None:
-            self.fs.write(self.settings.labels, label.encode("utf-8"))
+            write_labels(self.fs, self.settings, label)
         self.fs.unlink(self.settings.storm.journal)
         return True
 
@@ -514,7 +515,7 @@ class PairPublisher:
             self.fs.write(self.second_path, second)
         self.fs.write(self.settings.state, json_bytes(next_state))
         if label is not None:
-            self.fs.write(self.settings.labels, label.encode("utf-8"))
+            write_labels(self.fs, self.settings, label)
         self.fs.unlink(self.journal)
         return True
 

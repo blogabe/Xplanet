@@ -271,3 +271,55 @@ def refresh_all(existing, state, settings, now, *, fs, append_product=None):
         existing = render(existing, timestamp, now, warning, settings.colors,
                           append=product == append_product)
     return refresh_aurora(fs, existing, settings, now)
+
+
+COMPACT_NAMES = {
+    PREFIX: "Clouds", QUAKE_PREFIX: "Quakes", STORM_PREFIX: "Storms",
+    VOLCANO_PREFIX: "Volcanoes", NORAD_PREFIX: "Satellites",
+    AURORA_PREFIX: "Aurora expires",
+}
+
+
+def compact_labels(text, colors):
+    """Convert stock display rows without changing the legacy timestamp file."""
+    palette = dict(zip((c.casefold() for c in colors), ("0xA0B4C8", "0xE5BC75", "0xF2A878")))
+    out = []
+    for line in text.splitlines(keepends=True):
+        row = ROW.match(line)
+        name = next((name for prefix, name in COMPACT_NAMES.items()
+                     if row and matches_product(row["text"], prefix)), None)
+        if row is None or name is None or not row["tail"].rstrip().endswith("position=pixel"):
+            out.append(line)
+            continue
+        if row["head"].split()[1] != "-13":
+            out.append(line)
+            continue
+        m = STAMP.search(row["text"])
+        if m:
+            day, month, _, hour, minute, _ = m.groups()
+            h = int(hour)
+            date = f"{month[:3]} {int(day):02d}"
+            clock = f"{h % 12 or 12}:{minute} {'AM' if h < 12 else 'PM'}"
+        elif row["text"].endswith(" UNKNOWN"):
+            date, clock = "", "Unknown"
+        else:
+            out.append(line)
+            continue
+        y = row["head"].split()[0]
+        match = re.search(r"(?<!\S)color=(\S+)", row["tail"])
+        color = palette.get(match[1].casefold(), "0xA0B4C8") if match else "0xA0B4C8"
+        for x, val, side in ((-255, name, "Right"), (-140, date, "Right"), (-13, clock, "Left")):
+            if val:
+                out.append(f'{y} {x} "{val}" align={side} color={color} image=none position=pixel\n')
+    return "".join(out)
+
+
+def write_labels(fs, settings, text):
+    """Publish the optional display copy alongside canonical legacy labels."""
+    raw = text.encode("utf-8")
+    if settings.compact_labels:
+        rendered = compact_labels(text, settings.colors).encode("utf-8")
+        if len(rendered) > LABEL_LIMIT:
+            raise StorageError("Compact label output exceeds its size limit")
+        fs.write(settings.compact_labels, rendered)
+    fs.write(settings.labels, raw)

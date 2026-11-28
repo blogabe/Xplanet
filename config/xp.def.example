@@ -7,6 +7,8 @@ XPLANET_CONFIG="$project_root/config"
 XPLANET_PROJECTION=rectangular
 XPLANET_GEOMETRY=1920x1080
 XPLANET_LONGITUDE=0
+# Optional Earth renderer label color; default is green2.
+# XPLANET_LABEL_COLOR=0xCDD8E2
 
 # stock uses earth.jpg and night.jpg from the installed Xplanet package.
 # Included monthly sets are under maps/. For example, select

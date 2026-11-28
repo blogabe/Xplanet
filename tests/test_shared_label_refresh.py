@@ -24,6 +24,25 @@ class SharedLabelRefreshTests(Sandbox):
         return next(line for line in self.fs.read(settings.labels).decode().splitlines()
                     if product in line)
 
+    def test_compact_output_preserves_canonical_and_custom_labels(self):
+        settings = self.toml_config('[labels]\ncompact_output = "markers/compact"\n')
+        custom = '-91 -19 "My custom row" image=none position=pixel\n'
+        old = (f'-53 -13 "Earthquake Information Last Updated {legacy_time(NOW)}" '
+               f'color=Green image=none position=pixel\n{custom}')
+        self.fs.write(settings.labels, old.encode())
+        self.fs.write(settings.state, json_bytes({"schema": 1, "products": {
+            "quake": {"successful_at": NOW}}}))
+        self.assertEqual(run_clouds(self.fs, settings, label_only=True, now=NOW).outcome,
+                         "unchanged")
+        self.assertTrue(self.fs.read(settings.labels).decode().startswith(old))
+        compact = self.fs.read(settings.compact_labels).decode()
+        self.assertIn('-53 -255 "Quakes" align=Right', compact)
+        self.assertIn('-53 -140 "Nov ', compact)
+        self.assertIn('-53 -13 "', compact)
+        self.assertIn('color=0xA0B4C8', compact)
+        self.assertIn(custom, compact)
+        self.assertNotIn("Earthquake Information Last Updated", compact)
+
     def test_legacy_spelling_is_corrected_without_moving_shared_rows(self):
         settings = self.config()
         old = ('# retain header\n'

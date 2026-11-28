@@ -111,8 +111,9 @@ Detailed help: install --help, update --help, config --help, config --guide,
 Use config --prepare to prepare the isolated scene-studio UI environment.
 For planetary examples, open Stock scenes in the studio or see
 docs/configurator/stock-scenes.md.
-NORAD and eclipse need opt-in and separate Earth display settings. Setup does
-not refresh or schedule them. See Optional ISS and solar-eclipse overlays in
+NORAD and eclipse need opt-in and separate Earth display settings. Interactive
+setup offers a first refresh when enabled and includes them in the selected
+automation. See the optional overlays in
 docs/management.md.
 For Finder Automation errors, see the recovery steps in that guide.
 

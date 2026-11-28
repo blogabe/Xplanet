@@ -66,7 +66,7 @@ def _main(argv=None):
     parser = argparse.ArgumentParser(prog="totalmarker")
     parser.add_argument("--root", required=True, help="Existing isolated project root")
     parser.add_argument("--config", help="INI or TOML path within root (never rewritten)")
-    parser.add_argument("command", choices=["clouds", "labels", "quake", "storm", "volcano", "norad", "eclipse", "aurora", "health", "log-trim", "log-view"])
+    parser.add_argument("command", choices=["clouds", "labels", "quake", "storm", "volcano", "norad", "eclipse", "aurora", "health", "log-trim", "log-view", "setup-options"])
     parser.add_argument("--live", action="store_true", help="Health: validate sources in a temporary root")
     parser.add_argument("--json", action="store_true", help="Health: output structured JSON")
     parser.add_argument("--verbose", action="store_true", help="Health: include source and diagnostic details")
@@ -95,6 +95,13 @@ def _main(argv=None):
         if args.command == "log-view":
             return view_log(fs, args.file or "logs/xplanet-error.log", sys.stdout, sys.stderr)
         settings = load(fs, args.config)
+        if args.command == "setup-options":
+            for name in ("aurora", "norad", "eclipse"):
+                if getattr(settings, name).enabled:
+                    print(name)
+            if settings.labels_enabled and settings.compact_labels:
+                print("compact-labels")
+            return 0
         if args.command == "log-trim":
             result = trim_log(fs, settings, days=args.days or 30, dry_run=args.dry_run)
             print(json.dumps(result))

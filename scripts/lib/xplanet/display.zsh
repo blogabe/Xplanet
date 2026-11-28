@@ -117,6 +117,7 @@ load_render_config() {
     XPLANET_LONGITUDE=''
     XPLANET_LATITUDE=''
     XPLANET_GEOMETRY=''
+    XPLANET_LABEL_COLOR=''
     EARTH_MAP_PRE=''
     source "$project_root/config/xp.def"
     [[ "$XPLANET_HOME" == "$project_root" ]] || fail "xp.def XPLANET_HOME must match this project root"
@@ -158,7 +159,7 @@ render_frame() (
         -longitude "$XPLANET_LONGITUDE" \
         -labelpos +10-45 \
         -date_format "%D at %r" \
-        -color green2 \
+        -color "${XPLANET_LABEL_COLOR:-green2}" \
         -geometry "$geometry" \
         -output "$output" \
         -tmpdir "$temporary" \
@@ -178,7 +179,7 @@ desktop_command() {
     desktop_args=("-searchdir=$XPLANET_HOME" "-config=$XPLANET_CONFIG/xp.conf"
                   "-projection=$XPLANET_PROJECTION" "${latitude_args[@]}"
                   "-longitude=$XPLANET_LONGITUDE" -labelpos=+10-45
-                  '-date_format=%D at %r' -color=green2)
+                  '-date_format=%D at %r' "-color=${XPLANET_LABEL_COLOR:-green2}")
     if [[ -n "$XPLANET_GEOMETRY" ]]; then
         desktop_args+=("-geometry=$XPLANET_GEOMETRY")
     fi

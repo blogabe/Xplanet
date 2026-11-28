@@ -57,16 +57,19 @@ prepare_launchd_files() (
     plist_has() { plist_type "$1" "$2" >/dev/null; }
     plist_set() { /usr/bin/plutil -replace "$2" -string "$3" -- "$1" >/dev/null || fail "Cannot render $1"; }
 
-    (( $# >= 2 && $# <= 5 )) || fail "expected --home PATH [--include-clouds] [--exclude-volcano] [--include-aurora]"
+    (( $# >= 2 && $# <= 7 )) || fail "expected --home PATH [--include-clouds] [--exclude-volcano] [--include-aurora] [--include-norad] [--include-eclipse]"
     [[ "$1" == --home ]] || fail "expected --home PATH"
     home="$2"
     shift 2
     local include_clouds=false include_volcano=true include_aurora=false
+    local include_norad=false include_eclipse=false
     for flag in "$@"; do
         case "$flag" in
             --include-clouds) include_clouds=true ;;
             --exclude-volcano) include_volcano=false ;;
             --include-aurora) include_aurora=true ;;
+            --include-norad) include_norad=true ;;
+            --include-eclipse) include_eclipse=true ;;
             *) fail "unknown option: $flag" ;;
         esac
     done
@@ -211,6 +214,8 @@ prepare_launchd_files() (
     [[ "$include_volcano" == false ]] || jobs+=(volcano)
     [[ "$include_clouds" == false ]] || jobs+=(clouds)
     [[ "$include_aurora" == false ]] || jobs+=(aurora)
+    [[ "$include_norad" == false ]] || jobs+=(norad)
+    [[ "$include_eclipse" == false ]] || jobs+=(eclipse)
     agents="$home/Library/LaunchAgents"
     for directory in "$home/Library" "$agents"; do
         if entry_exists "$directory"; then real_dir "$directory"; fi
@@ -649,10 +654,6 @@ print -- "Existing personal settings are preserved; no credentials are collected
 aurora_bound() {
     grep -Fqx 'night_map=.state/totalmarker/aurora/night-current' "$project_root/config/xp.conf"
 }
-if aurora_bound; then
-    "$script_dir/run-totalmarker" aurora --prepare ||
-        fail "Could not initialize the aurora night-map link; inspect [aurora] base_night_map"
-fi
 local_reply=''
 read -r "local_reply?Press Enter after reviewing the TOML, or type q to stop: " ||
     fail "input ended before marker refresh"
@@ -660,6 +661,18 @@ if [[ "$local_reply" == [Qq] ]]; then
     print -- "Setup stopped before live marker refresh; preparation was retained."
     exit 3
 fi
+if aurora_bound; then
+    "$script_dir/run-totalmarker" aurora --prepare ||
+        fail "Aurora night-map preparation stopped; fix the TotalMarker error shown above, then rerun setup"
+fi
+
+setup_options=$("$script_dir/run-totalmarker" setup-options) || {
+    [[ -z "$setup_options" ]] || print -r -u2 -- "$setup_options"
+    fail "Could not read enabled TotalMarker options; fix the error above and rerun setup"
+}
+setup_has() {
+    [[ $'\n'"${setup_options}"$'\n' == *$'\n'"$1"$'\n'* ]]
+}
 
 failures=()
 refresh_products=()
@@ -729,6 +742,31 @@ if [[ "$interactive_setup" == false && ${marker_products[-1]} != volcano ]]; the
         fail "input ended before cloud refresh"
 fi
 
+for product in aurora norad eclipse; do
+    if ! setup_has "$product"; then
+        print -- "$product is disabled in TotalMarker; skipping its first refresh."
+    elif [[ "$interactive_setup" == false ]]; then
+        print -- "$product is enabled; scripted setup leaves the optional refresh to scripts/xplanet.sh $product."
+    elif ask "Refresh $product now?"; then
+        product_output=$("$script_dir/run-totalmarker" "$product")
+        product_status=$?
+        [[ -z "$product_output" ]] || print -r -- "$product_output"
+        if (( product_status != 0 )); then
+            record_refresh_result "$product" "$product_status" "$product_output"
+        fi
+    else
+        print -- "Skipped first $product refresh; automation is chosen separately."
+    fi
+done
+if setup_has compact-labels; then
+    product_output=$("$script_dir/run-totalmarker" labels)
+    product_status=$?
+    [[ -z "$product_output" ]] || print -r -- "$product_output"
+    if (( product_status != 0 )); then
+        record_refresh_result labels "$product_status" "$product_output"
+    fi
+fi
+
 cloud_selected=false
 if ask "Step 2) Update the cloud image using the configured provider?"; then
     cloud_selected=true
@@ -752,14 +790,12 @@ if ask "Step 3) Install and register Xplanet automation?"; then
     else
         arguments+=(--exclude-volcano)
     fi
-    if aurora_bound; then
-        aurora_state=$("$script_dir/run-totalmarker" aurora --prepare) ||
-            fail "Could not prepare the aurora night-map link"
-        if [[ "$aurora_state" == *'"outcome": "ready"'* ]]; then
-            arguments+=(--include-aurora)
-            jobs+=(aurora)
+    for product in aurora norad eclipse; do
+        if setup_has "$product"; then
+            arguments+=("--include-$product")
+            jobs+=("$product")
         fi
-    fi
+    done
     if [[ "$cloud_selected" == true ]]; then
         arguments+=(--include-clouds)
         jobs+=(clouds)
