@@ -1,5 +1,7 @@
 """Repository and formula refresh tests use only local Git and fake brew."""
 import json
+import signal
+import time
 import os
 import shlex
 import shutil
@@ -82,6 +84,16 @@ elif args == ["formula", "blogabe/xplanet/xplanet"]:
     print(tap / "xplanet.rb")
 elif args[:4] == ["reinstall", "--formula", "--build-from-source",
                  "blogabe/xplanet/xplanet"]:
+    if ready := os.environ.get("TM_BREW_REBUILD_READY"):
+        import signal
+        import time
+        Path(ready).touch()
+        if resume := os.environ.get("TM_BREW_REBUILD_RESUME"):
+            while not Path(resume).exists():
+                time.sleep(0.01)
+        else:
+            signal.pause()
+            sys.exit(99)
     if os.environ.get("TM_BREW_REINSTALL_FAIL") == "1":
         if os.environ.get("TM_BREW_REMOVE_RENDERER") == "1":
             (prefix / "bin/xplanet").unlink()
@@ -427,6 +439,143 @@ sys.exit(4)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.events.read_text().splitlines(), ["reinstall", "TERM 202", "start"])
         self.assertEqual(json.loads(self.running.read_text()), [])
+
+    def interrupt_rebuild(self, signum, while_running=None, launcher_only=False):
+        ready = self.base / "rebuilding"
+        resume = self.base / "finish-rebuild"
+        overrides = {"TM_BREW_REBUILD_RESUME": str(resume)} if launcher_only else {}
+        process = subprocess.Popen(
+            [str(self.launcher), "update"], cwd=self.base,
+            env={**self.environment, "TM_BREW_REBUILD_READY": str(ready), **overrides},
+            text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            start_new_session=True,
+        )
+        try:
+            deadline = time.monotonic() + 10
+            while not ready.exists() and process.poll() is None and time.monotonic() < deadline:
+                time.sleep(0.01)
+            if not ready.exists() and process.poll() is not None:
+                self.fail(str(process.communicate()))
+            self.assertTrue(ready.exists())
+            if while_running is not None:
+                while_running()
+            if launcher_only:
+                os.kill(process.pid, signum)
+                resume.touch()
+            else:
+                os.killpg(process.pid, signum)
+            stdout, stderr = process.communicate(timeout=10)
+            return process.returncode, stdout, stderr
+        finally:
+            if process.poll() is None:
+                os.killpg(process.pid, signal.SIGKILL)
+                process.communicate()
+
+    def assert_signal_rolls_back(self, signum):
+        self.change_formula()
+        before = self.git(self.root, "rev-parse", "HEAD")
+        self.publish("upstream.txt", "advanced\n")
+        self.running.write_text(json.dumps(["101"]))
+        status, _, error = self.interrupt_rebuild(signum)
+        self.assertEqual(status, 128 + signum, error)
+        self.assertIn("restored the previous launcher", error)
+        self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), before)
+        self.assertFalse(self.events.exists())
+        self.assertFalse((self.root / ".git/xplanet-update-recovery").exists())
+        retry = self.update()
+        self.assertEqual(retry.returncode, 0, retry.stderr)
+        self.assertIn("Previous Xplanet update: Interrupted", retry.stdout)
+
+    def test_interrupt_rolls_back_after_ctrl_c(self):
+        self.assert_signal_rolls_back(signal.SIGINT)
+
+    def test_interrupt_rolls_back_after_hangup(self):
+        self.assert_signal_rolls_back(signal.SIGHUP)
+
+    def test_interrupt_rolls_back_after_term(self):
+        self.assert_signal_rolls_back(signal.SIGTERM)
+
+    def test_launcher_only_term_allows_verified_rebuild_without_restart(self):
+        self.change_formula()
+        self.publish("upstream.txt", "advanced\n")
+        self.running.write_text(json.dumps(["101"]))
+        target = self.git(self.publisher, "rev-parse", "HEAD")
+        status, _, error = self.interrupt_rebuild(signal.SIGTERM, launcher_only=True)
+        self.assertEqual(status, 143, error)
+        self.assertIn("the rebuilt renderer was verified", error)
+        self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), target)
+        self.assertEqual(self.events.read_text().splitlines(), ["reinstall"])
+        self.assertFalse((self.root / ".git/xplanet-update-recovery").exists())
+
+    def test_interrupt_does_not_rollback_modified_package_or_start_display(self):
+        self.change_formula()
+        self.publish("upstream.txt", "advanced\n")
+        self.running.write_text(json.dumps(["101"]))
+        status, _, error = self.interrupt_rebuild(
+            signal.SIGTERM, lambda: (self.prefix / "bin/xplanet").unlink(),
+        )
+        self.assertEqual(status, 143, error)
+        self.assertIn("no rollback was performed", error)
+        self.assertTrue((self.root / "upstream.txt").is_file())
+        self.assertTrue((self.root / ".git/xplanet-update-recovery").is_file())
+        self.assertFalse(self.events.exists())
+
+    def test_overlapping_update_is_blocked_until_interruption_is_handled(self):
+        self.change_formula()
+        self.publish("upstream.txt", "advanced\n")
+        def overlapping_update():
+            before = self.brew_calls()
+            result = self.update()
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn("another update is running", result.stderr)
+            self.assertEqual(self.brew_calls(), before)
+        status, _, error = self.interrupt_rebuild(signal.SIGTERM, overlapping_update)
+        self.assertEqual(status, 143, error)
+        self.assertIn("restored the previous launcher", error)
+
+    def test_failed_retry_after_uncatchable_interrupt_uses_original_rollback(self):
+        self.change_formula()
+        before = self.git(self.root, "rev-parse", "HEAD")
+        self.publish("upstream.txt", "advanced\n")
+        status, _, error = self.interrupt_rebuild(signal.SIGKILL)
+        self.assertEqual(status, -signal.SIGKILL, error)
+        self.assertTrue((self.root / "upstream.txt").is_file())
+        self.assertTrue((self.root / ".git/xplanet-update-recovery").is_file())
+        self.publish("newer.txt", "newer\n")
+        retry = self.update(TM_BREW_REINSTALL_FAIL="1")
+        self.assertEqual(retry.returncode, 2, retry.stderr)
+        self.assertIn("restored the previous launcher", retry.stderr)
+        self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), before)
+        self.assertFalse((self.root / "newer.txt").exists())
+
+    def test_successful_retry_finishes_previous_target_before_newer_upstream(self):
+        self.change_formula()
+        self.publish("upstream.txt", "advanced\n")
+        target = self.git(self.publisher, "rev-parse", "HEAD")
+        status, _, error = self.interrupt_rebuild(signal.SIGKILL)
+        self.assertEqual(status, -signal.SIGKILL, error)
+        self.publish("newer.txt", "newer\n")
+        retry = self.update()
+        self.assertEqual(retry.returncode, 0, retry.stderr)
+        self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), target)
+        self.assertFalse((self.root / "newer.txt").exists())
+        next_update = self.update()
+        self.assertEqual(next_update.returncode, 0, next_update.stderr)
+        self.assertTrue((self.root / "newer.txt").exists())
+
+    def test_unwritable_recovery_record_refuses_advance_and_rebuild(self):
+        self.change_formula()
+        self.publish("upstream.txt", "advanced\n")
+        before = self.git(self.root, "rev-parse", "HEAD")
+        mock = self.fake_bin / "mktemp"
+        mock.write_text('#!/bin/sh\ncase "$1" in */.xplanet-update.*) exit 1;; esac\n'
+                        'exec /usr/bin/mktemp "$@"\n')
+        mock.chmod(0o755)
+        result = self.update()
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("could not save the launcher rollback point", result.stderr)
+        self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), before)
+        self.assertFalse(any(call[0] == "reinstall" for call in self.brew_calls()))
 
     def test_failed_reinstall_leaves_running_display_untouched(self):
         self.change_formula()
