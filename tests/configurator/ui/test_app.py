@@ -1711,7 +1711,6 @@ class NativeGridAppTests(unittest.IsolatedAsyncioTestCase):
             raw.replace(b"grid1=3", b"grid1=6").replace(b"grid2=30", b"grid2=15"),
         )
 
-
     async def test_grid_budget_notices_before_review_and_confirm_keep_requested_values(self):
         source = self.source()
         raw = source.read_bytes().replace(
