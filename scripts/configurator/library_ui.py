@@ -51,7 +51,9 @@ class SceneLibrary(ModalScreen[str | None]):
                     yield Static(
                         "Opening a valid pair replaces unsaved editor changes. Source files remain unchanged."
                     )
-                yield Input(self.initial_filter, placeholder="Filter scene names", id="library-filter")
+                yield Input(
+                    self.initial_filter, placeholder="Filter scene names", id="library-filter"
+                )
                 yield Static("", id="library-count", markup=False)
                 yield Select(
                     [(p.stem, str(p)) for p in self.choices],
