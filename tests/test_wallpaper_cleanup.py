@@ -1,6 +1,6 @@
 """Manual wallpaper cleanup fixtures never access the user's wallpaper stores."""
 
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 import importlib.util
 import io
 import os
@@ -143,6 +143,31 @@ class WallpaperCleanupTests(unittest.TestCase):
         root.rmdir()
         root.symlink_to(self.runtime)
         self.assertIsNone(cleanup.scene_stage_root(project))
+
+    def test_unsafe_scene_staging_reports_skip_without_discarding_temp_roots(self):
+        project = self.home / "checkout"
+        (project / "scripts").mkdir(parents=True)
+        (project / "scripts/xplanet.sh").touch()
+        project.chmod(0o770)
+        before = self.roots.copy()
+        stderr = io.StringIO()
+        with redirect_stderr(stderr):
+            cleanup.add_scene_stage_root(project, self.roots, report=True)
+        self.assertEqual(self.roots, before)
+        self.assertEqual(stderr.getvalue(), "")
+        (project / ".state/xplanet/desktop-tmp").mkdir(parents=True)
+        stderr = io.StringIO()
+        with redirect_stderr(stderr):
+            cleanup.add_scene_stage_root(project, self.roots, report=True)
+        self.assertEqual(self.roots, before)
+        self.assertIn("Skipping Configurator scene scratch", stderr.getvalue())
+        self.assertIn("not writable by the group or others", stderr.getvalue())
+        project.chmod(0o700)
+        stderr = io.StringIO()
+        with redirect_stderr(stderr):
+            cleanup.add_scene_stage_root(project, self.roots, report=True)
+        self.assertIn(project / ".state/xplanet/desktop-tmp", self.roots)
+        self.assertEqual(stderr.getvalue(), "")
 
     def test_unknown_provider_fails_closed(self):
         self.bmp(self.old)

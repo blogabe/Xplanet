@@ -48,7 +48,8 @@ an incomplete environment from a failed preparation may remain for inspection.
 ## 2. Start from a scene
 
 For a first experiment, choose **Stock scenes…**, filter a name such as
-`moon-from-earth` or `saturn-rings`, inspect its summary and **Open selected**.
+`moon-from-earth` or `saturn-rings`, inspect its summary and **Open selected**. The scene details scroll
+separately, so **Open selected** and **Back** stay visible.
 Stock files are starting points; your changes save under a new user-scene name.
 Their `.def` files use illustrative `/path/to/xplanet` executable and `/xplanet`
 asset-root metadata, not installation instructions. Opening a scene retains your

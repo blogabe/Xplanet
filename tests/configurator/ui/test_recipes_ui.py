@@ -48,7 +48,7 @@ class RecipeUITests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse((self.root / ".state").exists())
 
     async def test_related_stock_is_separate_review_then_explicit_open(self):
-        async with self.app.run_test(size=(110, 50)) as pilot:
+        async with self.app.run_test(size=(80, 24)) as pilot:
             self.app.query_one("#latitude", Input).value = "23"
             await pilot.pause()
             renderer = self.app.query_one("#renderer", Input).value
@@ -71,7 +71,10 @@ class RecipeUITests(unittest.IsolatedAsyncioTestCase):
             await pilot.pause()
             await click(pilot, "#recipe-stock")
             await pilot.pause()
-            await click(pilot, "#library-open")
+            button = self.app.screen.query_one("#library-open", Button)
+            self.assertFalse(button.disabled)
+            # Use real viewport coordinates; the fixture helper would scroll the button into view.
+            self.assertTrue(await pilot.click(offset=button.region.center))
             await pilot.pause()
             self.assertEqual(self.app.document.source.name, "earth-solar-dawn.conf")
             self.assertEqual(self.app.query_one("#renderer", Input).value, renderer)
