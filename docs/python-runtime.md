@@ -1,9 +1,19 @@
 # TotalMarker Python runtime
 
-TotalMarker needs Python 3.11+ and only the standard library. Python is used for
-TotalMarker data work, never desktop lifecycle or management orchestration.
-The separate [configurator](configurator/reference.md) explicitly prepares its own isolated
-Textual environment; it does not add dependencies to TotalMarker or this interpreter.
+TotalMarker needs Python 3.11+ and only the standard library. The separate
+[configurator](configurator/reference.md) prepares its own isolated Textual
+environment; it does not add dependencies to TotalMarker or this interpreter.
+
+The launcher still runs desktop lifecycle and management in zsh. One scoped
+exception is [protected update rollback](management.md#xplanet-build-choices):
+when an update would advance the launcher and rebuild the renderer, it checks
+for a usable Python 3 before changing either installation. Python starts the
+rollback worker outside the terminal's process group, so a second interrupt
+cannot stop Git midway through checkout. The worker needs no Python packages.
+Update tries the existing TotalMarker interpreter first, then `python3` on
+PATH. It does not provision Python or change the saved interpreter. An update
+that only rebuilds the renderer or only advances the launcher does not need
+this worker unless it is resuming a pending rollback.
 
 Initial interactive installation/setup offers a Python choice. Later, management's
 **Advanced Python** action offers an explicit change when needed:
