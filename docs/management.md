@@ -796,11 +796,19 @@ For a selected Configurator scene, return to custom configuration before the
 direct change, then re-review and select it before restarting. An unchanged
 tap recipe in a subsequent launcher `update` does not itself restart the helper.
 
-If Homebrew fails to reinstall after the launcher advanced, the updater
-restores the previous launcher only when the old renderer package can be
-verified unchanged and Git can switch back without overwriting local files.
-A failed reinstall still reports an error and does not restart the display.
-When recovery cannot be verified, inspect both installations before restarting.
+If Homebrew fails to reinstall after the launcher advances, or the launcher
+receives Ctrl-C, SIGHUP or SIGTERM during the rebuild, the updater waits for
+the foreground command to exit. It restores the previous launcher only when
+the old renderer package is verifiably unchanged and Git can switch back
+without overwriting local files. It never rolls back the Homebrew package
+itself or restarts the display after an interruption.
+
+The updater records the rollback point before advancing. If it cannot write
+that record, it stops before rebuilding. A retry finishes the interrupted
+launcher target before advancing to any newer upstream launcher commit.
+The next `update` also shows the last caught interruption result, even if the
+terminal was closed. If the checkout changed locally or the package cannot be
+verified, inspect both installations before restarting.
 
 Noninteractive `update`, or `update --keep-options`, keeps supported installed
 choices without a menu. Changing an existing feature profile remains a

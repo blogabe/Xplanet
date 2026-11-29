@@ -2,9 +2,114 @@
 
 update_xplanet() {
     local update_branch update_starting_head update_target
-    local update_remote update_source_ref update_tracking_ref
-    prepare_update_repository
-    update_tap_formula "$@"
+    local update_remote update_source_ref update_tracking_ref update_fetched_target
+    local update_git_dir update_lock_fd update_recovery update_result
+    local rollback_start='' rollback_target='' rollback_package=''
+    update_git_dir=$(git -C "$project_root" rev-parse --absolute-git-dir) ||
+        fail "update requires a Git checkout"
+    update_recovery="$update_git_dir/xplanet-update-recovery"
+    update_result="$update_git_dir/xplanet-update-result"
+    local lock="$update_git_dir/xplanet-update.lock"
+    [[ ! -L "$lock" && ( ! -e "$lock" || -f "$lock" ) ]] ||
+        fail "invalid Xplanet update lock"
+    zmodload zsh/system && (umask 077; : >> "$lock") &&
+        zsystem flock -t 0 -f update_lock_fd "$lock" ||
+        fail "could not lock this checkout for update; check whether another update is running"
+    {
+        if [[ -f "$update_result" && ! -L "$update_result" && -O "$update_result" ]]; then
+            local last_result=''
+            IFS= read -r last_result < "$update_result"
+            [[ -z "$last_result" ]] || print -- "Previous Xplanet update: $last_result"
+            rm -f -- "$update_result" || fail "could not clear the previous update result"
+        fi
+        prepare_update_repository
+        read_update_recovery
+        update_tap_formula "$@"
+    } always {
+        zsystem flock -u "$update_lock_fd"
+    }
+}
+
+# Store only validated data in per-worktree Git metadata; never source it.
+write_update_record() {
+    local destination="$1" tmp; shift
+    [[ ! -L "$destination" && ( ! -e "$destination" || ( -f "$destination" && -O "$destination" ) ) ]] ||
+        return 1
+    tmp=$(umask 077; mktemp "$update_git_dir/.xplanet-update.XXXXXXXX") || return 1
+    if ! print -rl -- "$@" > "$tmp" || ! mv -f -- "$tmp" "$destination"; then
+        rm -f -- "$tmp"
+        return 1
+    fi
+}
+
+read_update_recovery() {
+    [[ -e "$update_recovery" || -L "$update_recovery" ]] || return 0
+    local format branch extra=''
+    [[ -f "$update_recovery" && ! -L "$update_recovery" && -O "$update_recovery" ]] &&
+        {
+            IFS= read -r format && IFS= read -r branch && IFS= read -r rollback_start &&
+                IFS= read -r rollback_target && IFS= read -r rollback_package &&
+                ! IFS= read -r extra && [[ -z "$extra" ]]
+        } < "$update_recovery" ||
+        fail "invalid update recovery record; review $update_recovery before retrying"
+    [[ "$format" == 1 && "$branch" == "$update_branch" &&
+       "$rollback_start" =~ '^[0-9a-f]{40,64}$' &&
+       "$rollback_target" =~ '^[0-9a-f]{40,64}$' &&
+       ( "$rollback_package" == unavailable || "$rollback_package" =~ '^[0-9a-f]{64}$' ) ]] &&
+        git -C "$project_root" merge-base --is-ancestor "$rollback_start" "$rollback_target" ||
+        fail "update recovery record does not match this checkout; review $update_recovery before retrying"
+    if [[ "$update_starting_head" == "$rollback_start" ]]; then
+        # Interrupted before the fast-forward or after successfully restoring HEAD.
+        rm -f -- "$update_recovery" || fail "could not clear completed launcher rollback"
+        rollback_start='' rollback_target='' rollback_package=''
+    elif [[ "$update_starting_head" != "$rollback_target" ]]; then
+        fail "launcher changed since the interrupted update; review $update_recovery before retrying"
+    else
+        print -- "Resuming the previous Xplanet update with its original rollback point."
+        if [[ "$update_target" != "$rollback_target" ]]; then
+            print -- "The upstream launcher has advanced again. Run update again after this attempt to take the newer launcher."
+            update_target=$rollback_target
+        fi
+    fi
+}
+
+update_package_digest() {
+    local snapshot digest
+    snapshot=$(update_package_fingerprint "$1") || return 1
+    digest=$(print -r -- "$snapshot" | shasum -a 256) || return 1
+    print -r -- "${digest%% *}"
+}
+
+recover_update_rebuild() {
+    local prefix digest
+    [[ -n "$rollback_start" && "$rollback_package" != unavailable ]] || return 1
+    # Do not let a second signal interrupt a rollback already in progress.
+    setopt localtraps
+    trap '' INT HUP TERM
+    prefix=$(HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" --prefix --installed blogabe/xplanet/xplanet) &&
+        digest=$(update_package_digest "$prefix") &&
+        [[ "$digest" == "$rollback_package" ]] &&
+        restore_launcher_after_reinstall_failure "$git_bin" || return 1
+    rm -f -- "$update_recovery" || print -u2 -- "Could not clear the completed rollback record."
+    return 0
+}
+
+interrupted_update_rebuild() {
+    local signal_name="$1" exit_code="$2" message
+    # For a foreground command zsh runs these handlers after reaping the child.
+    # Don’t let a second signal interrupt the rollback or its outcome record.
+    trap '' INT HUP TERM
+    if recover_update_rebuild; then
+        message="Interrupted ($signal_name); restored the previous launcher and verified the previous renderer is intact."
+    elif [[ "$rebuild_started" == true ]] && verify_updated_package && clear_verified_update_record; then
+        message="Interrupted ($signal_name); the rebuilt renderer was verified. The desktop was not restarted."
+    else
+        message="Interrupted ($signal_name); no rollback was performed. Check Homebrew before restarting; rerun update to retry."
+    fi
+    write_update_record "$update_result" "$message" ||
+        print -u2 -- 'Could not save the interrupted update result.'
+    print -u2 -- "xplanet.sh: $message"
+    exit "$exit_code"
 }
 
 # No package is restored here; Homebrew must have preserved the original one.
@@ -22,14 +127,14 @@ update_package_fingerprint() {
 
 restore_launcher_after_reinstall_failure() {
     local git_bin="$1" branch head dirty
-    [[ "$update_target" != "$update_starting_head" ]] || return 1
+    [[ "$rollback_target" != "$rollback_start" ]] || return 1
     branch=$("$git_bin" -C "$project_root" symbolic-ref --quiet --short HEAD) || return 1
     head=$("$git_bin" -C "$project_root" rev-parse --verify 'HEAD^{commit}') || return 1
     dirty=$("$git_bin" -C "$project_root" status --porcelain=v1 --untracked-files=no) || return 1
-    [[ "$branch" == "$update_branch" && "$head" == "$update_target" && -z "$dirty" ]] || return 1
+    [[ "$branch" == "$update_branch" && "$head" == "$rollback_target" && -z "$dirty" ]] || return 1
     # A non-forced checkout also refuses collisions with untracked or ignored files.
     "$git_bin" -C "$project_root" -c core.hooksPath=/dev/null checkout \
-        --no-overwrite-ignore -B "$update_branch" "$update_starting_head" >&2
+        --no-overwrite-ignore -B "$update_branch" "$rollback_start" >&2
 }
 
 prepare_update_repository() {
@@ -78,6 +183,7 @@ prepare_update_repository() {
     update_branch=$branch
     update_starting_head=$starting_head
     update_target=$target
+    update_fetched_target=$target
     update_remote=$remote
     update_source_ref=$source_ref
     update_tracking_ref=$tracking_ref
@@ -91,7 +197,7 @@ advance_update_repository() {
     [[ "$("$git_bin" -C "$project_root" config --get "branch.$update_branch.remote")" == "$update_remote" &&
        "$("$git_bin" -C "$project_root" config --get "branch.$update_branch.merge")" == "$update_source_ref" &&
        "$("$git_bin" -C "$project_root" for-each-ref --format='%(upstream)' "refs/heads/$update_branch")" == "$update_tracking_ref" &&
-       "$("$git_bin" -C "$project_root" rev-parse --verify "$update_tracking_ref^{commit}")" == "$update_target" ]] ||
+       "$("$git_bin" -C "$project_root" rev-parse --verify "$update_tracking_ref^{commit}")" == "$update_fetched_target" ]] ||
         fail "upstream changed during Homebrew review; update stopped"
     dirty=$("$git_bin" -C "$project_root" status --porcelain=v1 --untracked-files=no) ||
         fail "could not recheck local changes"
@@ -137,8 +243,8 @@ preflight_update_desktop_codecs() (
 update_tap_formula() {
     local brew_bin git_bin tap_root prefix receipt formula_path installed_path
     local installed_commit installed_blob current_blob installed_rel current_rel
-    local installed_tap refreshed_prefix refreshed_receipt
-    local refreshed_commit refreshed_blob tap_dirty running_before
+    local installed_tap tap_dirty running_before
+    local rebuild_started=false
     brew_bin=$(command -v brew) || fail "Homebrew is unavailable; the launcher checkout was not advanced"
     [[ "$brew_bin" == /* && -x "$brew_bin" ]] || fail "Homebrew must be an executable on PATH"
     git_bin=$(command -v git) || fail "Git is required to compare the installed Xplanet formula"
@@ -199,11 +305,14 @@ update_tap_formula() {
        -z "$("$git_bin" -C "$tap_root" status --porcelain=v1 -- "$current_rel")" ]] ||
         fail "the tap formula changed during review; run update again"
     if [[ "$formula_rebuild" == false && "$build_options_changed" == false ]]; then
-        if [[ "$update_target" != "$update_starting_head" ]]; then
+        if [[ "$update_target" != "$update_starting_head" || -n "$rollback_start" ]]; then
             resolve_desktop_layer_helper "$prefix/bin/xplanet" ||
                 fail "$REPLY; the launcher checkout was not advanced"
         fi
         advance_update_repository
+        if [[ -n "$rollback_start" ]]; then
+            rm -f -- "$update_recovery" || fail "could not clear the verified update record"
+        fi
         print -- "Xplanet tap formula unchanged; no reinstall needed."
         return 0
     fi
@@ -214,46 +323,62 @@ update_tap_formula() {
     fi
     running_before=$(desktop_status) ||
         fail "could not inspect this user's Xplanet desktop before reinstall"
-    local old_package new_package
-    if [[ "$update_target" != "$update_starting_head" ]]; then
-        old_package=$(update_package_fingerprint "$prefix") || old_package=
-    fi
     guard_update_scene_selection
+    setopt localtraps
+    trap 'interrupted_update_rebuild INT 130' INT
+    trap 'interrupted_update_rebuild HUP 129' HUP
+    trap 'interrupted_update_rebuild TERM 143' TERM
+    if [[ -z "$rollback_start" && "$update_target" != "$update_starting_head" ]]; then
+        rollback_start=$update_starting_head
+        rollback_target=$update_target
+        rollback_package=$(update_package_digest "$prefix") || rollback_package=unavailable
+        write_update_record "$update_recovery" 1 "$update_branch" "$rollback_start" \
+            "$rollback_target" "$rollback_package" || fail "could not save the launcher rollback point"
+    fi
     advance_update_repository
     print -- "Xplanet tap formula changed; rebuilding from source with installed options."
+    rebuild_started=true
     if ! HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" reinstall --formula --build-from-source \
         blogabe/xplanet/xplanet "${build_options[@]}"; then
-        if [[ -n "$old_package" ]] &&
-           refreshed_prefix=$(HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" --prefix --installed blogabe/xplanet/xplanet) &&
-           new_package=$(update_package_fingerprint "$refreshed_prefix") &&
-           [[ "$new_package" == "$old_package" ]] &&
-           restore_launcher_after_reinstall_failure "$git_bin"; then
+        if recover_update_rebuild; then
             fail "Xplanet formula reinstall failed; restored the previous launcher and verified the previous renderer is intact"
         fi
         fail "Xplanet formula reinstall failed; no rollback was performed. Check the Homebrew installation and launcher before restarting"
     fi
-    refreshed_prefix=$(HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" --prefix --installed blogabe/xplanet/xplanet) ||
-        fail "Xplanet reinstall returned success, but no installed formula was found"
-    refreshed_receipt="$refreshed_prefix/INSTALL_RECEIPT.json"
-    [[ -f "$refreshed_receipt" ]] ||
-        fail "Xplanet reinstall returned success without an installed receipt"
-    [[ "$(/usr/bin/plutil -extract source.tap raw -o - "$refreshed_receipt")" == blogabe/xplanet ]] ||
-        fail "Xplanet reinstall did not retain the blogabe/xplanet tap"
-    refreshed_commit=$(/usr/bin/plutil -extract source.tap_git_head raw -o - "$refreshed_receipt") ||
-        fail "Xplanet reinstall did not record tap provenance"
-    refreshed_blob=$("$git_bin" -C "$tap_root" rev-parse --verify "$refreshed_commit:$current_rel") ||
-        fail "Xplanet reinstall provenance cannot be verified"
-    [[ "$refreshed_blob" == "$current_blob" ]] ||
-        fail "Xplanet reinstall did not record the updated formula; check Homebrew before retrying"
-    verify_build_options "$refreshed_receipt" || fail "Xplanet rebuild options could not be verified; no automatic restart was attempted"
-    resolve_desktop_layer_helper "$refreshed_prefix/bin/xplanet" ||
-        fail "$REPLY; no automatic restart was attempted"
-    if [[ "$build_png_migration" == true ]] && ! desktop_report_has_codec PNG; then
-        fail "the rebuilt renderer did not report mandatory PNG support; no automatic restart was attempted"
-    fi
+    verify_updated_package || fail "$REPLY"
+    clear_verified_update_record || fail "could not clear the verified update record"
+    trap - INT HUP TERM
     print -- "Xplanet tap formula and build options verified."
     if [[ -n "$running_before" ]]; then
         print -- "Restarting the running Xplanet display with the updated formula..."
         restart_xplanet || fail "Xplanet was reinstalled, but the display could not be restarted"
     fi
+}
+
+clear_verified_update_record() {
+    [[ -z "$rollback_start" ]] || rm -f -- "$update_recovery"
+}
+
+verify_updated_package() {
+    local refreshed_prefix refreshed_receipt refreshed_commit refreshed_blob
+    refreshed_prefix=$(HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" --prefix --installed blogabe/xplanet/xplanet) ||
+        { REPLY="Xplanet reinstall returned success, but no installed formula was found"; return 1; }
+    refreshed_receipt="$refreshed_prefix/INSTALL_RECEIPT.json"
+    [[ -f "$refreshed_receipt" ]] ||
+        { REPLY="Xplanet reinstall returned success without an installed receipt"; return 1; }
+    [[ "$(/usr/bin/plutil -extract source.tap raw -o - "$refreshed_receipt")" == blogabe/xplanet ]] ||
+        { REPLY="Xplanet reinstall did not retain the blogabe/xplanet tap"; return 1; }
+    refreshed_commit=$(/usr/bin/plutil -extract source.tap_git_head raw -o - "$refreshed_receipt") ||
+        { REPLY="Xplanet reinstall did not record tap provenance"; return 1; }
+    refreshed_blob=$("$git_bin" -C "$tap_root" rev-parse --verify "$refreshed_commit:$current_rel") ||
+        { REPLY="Xplanet reinstall provenance cannot be verified"; return 1; }
+    [[ "$refreshed_blob" == "$current_blob" ]] ||
+        { REPLY="Xplanet reinstall did not record the updated formula; check Homebrew before retrying"; return 1; }
+    verify_build_options "$refreshed_receipt" || { REPLY="Xplanet rebuild options could not be verified; no automatic restart was attempted"; return 1; }
+    resolve_desktop_layer_helper "$refreshed_prefix/bin/xplanet" ||
+        { REPLY="$REPLY; no automatic restart was attempted"; return 1; }
+    if [[ "$build_png_migration" == true ]] && ! desktop_report_has_codec PNG; then
+        { REPLY="the rebuilt renderer did not report mandatory PNG support; no automatic restart was attempted"; return 1; }
+    fi
+    return 0
 }
