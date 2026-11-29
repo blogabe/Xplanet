@@ -168,6 +168,9 @@ def staged(path, roots):
     )
 
 
+SCENE_STAGE = Path(".state/xplanet/desktop-tmp")
+
+
 def scene_stage_root(project):
     """Only recognize the selected-scene scratch path of this checkout."""
     if not project.is_absolute() or not (project / "scripts/xplanet.sh").is_file():
@@ -176,7 +179,7 @@ def scene_stage_root(project):
     # ancestor in the checkout's staging hierarchy.
     if project.resolve(strict=True) != project:
         return None
-    relative = Path(".state/xplanet/desktop-tmp")
+    relative = SCENE_STAGE
     for folder in (project, *(project / part for part in reversed(relative.parents) if part != Path(".")),
                    project / relative):
         try:
@@ -186,6 +189,24 @@ def scene_stage_root(project):
         if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o022:
             return None
     return project / relative
+
+
+def add_scene_stage_root(project, roots, *, report):
+    scene_root = scene_stage_root(project)
+    if scene_root is not None:
+        roots.add(scene_root)
+    elif report:
+        # Warn only if scene scratch exists or access is too restricted to tell.
+        # lstat also detects a broken symlink at the scratch path itself.
+        try:
+            (project / SCENE_STAGE).lstat()
+        except (FileNotFoundError, NotADirectoryError):
+            return
+        except OSError:
+            pass
+        print("Skipping Configurator scene scratch: this checkout's staging path "
+              "could not be verified as user-owned, not a symlink and not writable by the group or others. "
+              "Other eligible temporary wallpaper files are still checked.", file=sys.stderr)
 
 
 def identity(info):
@@ -333,9 +354,7 @@ def main():
     roots = {runtime, physical, Path(str(physical).removeprefix("/private")),
              Path("/tmp"), Path("/private/tmp")}
     project = Path(__file__).resolve().parents[3]
-    scene_root = scene_stage_root(project)
-    if scene_root is not None:
-        roots.add(scene_root)
+    add_scene_stage_root(project, roots, report=args.mode != "apply")
     if args.mode != "preview" and not (sys.stdin.isatty() and sys.stderr.isatty()):
         parser.error("cleanup requires an interactive Terminal; use --dry-run for a report")
     if args.mode == "apply":

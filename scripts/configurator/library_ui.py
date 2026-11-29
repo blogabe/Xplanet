@@ -1,7 +1,7 @@
 """Read-only scene browsing; validate one selected pair, never preload captures."""
 
 import asyncio
-from textual.containers import Horizontal, VerticalScroll
+from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Button, Input, Select, Static
 from .library import list_scenes
@@ -13,8 +13,10 @@ from .fileio import native_error
 class SceneLibrary(ModalScreen[str | None]):
     DEFAULT_CSS = """
     SceneLibrary { align: center middle; }
-    SceneLibrary > VerticalScroll { width: 90%; max-width: 110; height: 90%;
+    SceneLibrary > Vertical { width: 90%; max-width: 110; height: 90%;
       border: round $accent; padding: 1 2; background: $surface; }
+    SceneLibrary #library-body { height: 1fr; }
+    SceneLibrary #library-actions { height: auto; margin-top: 1; }
     SceneLibrary Static { margin-bottom: 1; }
     """
     BINDINGS = [("escape", "back", "Back")]
@@ -36,28 +38,29 @@ class SceneLibrary(ModalScreen[str | None]):
         self.inspection_valid = False
 
     def compose(self):
-        with VerticalScroll():
-            yield Static(
-                ("Stock scenes: " if self.stock else "Saved scenes: ") + str(self.library),
-                markup=False,
-            )
-            yield Static(
-                "Open a snapshot, experiment, and save a new copy. Browsing never renames, deletes or activates a scene."
-            )
-            if self.dirty:
+        with Vertical():
+            with VerticalScroll(id="library-body"):
                 yield Static(
-                    "Opening a valid pair replaces unsaved editor changes. Source files remain unchanged."
+                    ("Stock scenes: " if self.stock else "Saved scenes: ") + str(self.library),
+                    markup=False,
                 )
-            yield Input(self.initial_filter, placeholder="Filter scene names", id="library-filter")
-            yield Static("", id="library-count", markup=False)
-            yield Select(
-                [(p.stem, str(p)) for p in self.choices],
-                allow_blank=True,
-                value=str(self.choices[0]) if self.choices else Select.NULL,
-                id="library-selection",
-            )
-            yield Static("", id="library-summary", markup=False)
-            with Horizontal():
+                yield Static(
+                    "Open a snapshot, experiment, and save a new copy. Browsing never renames, deletes or activates a scene."
+                )
+                if self.dirty:
+                    yield Static(
+                        "Opening a valid pair replaces unsaved editor changes. Source files remain unchanged."
+                    )
+                yield Input(self.initial_filter, placeholder="Filter scene names", id="library-filter")
+                yield Static("", id="library-count", markup=False)
+                yield Select(
+                    [(p.stem, str(p)) for p in self.choices],
+                    allow_blank=True,
+                    value=str(self.choices[0]) if self.choices else Select.NULL,
+                    id="library-selection",
+                )
+                yield Static("", id="library-summary", markup=False)
+            with Horizontal(id="library-actions"):
                 yield Button("Open selected", id="library-open", disabled=True)
                 yield Button("Back", id="library-back")
 

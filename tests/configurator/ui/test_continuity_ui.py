@@ -82,6 +82,26 @@ class ContinuityUITests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(self.app.history.dirty)
         self.assertEqual(list((self.root / "config").iterdir()), [])
 
+    async def test_stock_library_open_is_visible_in_short_terminal(self):
+        async with self.app.run_test(size=(80, 24)) as pilot:
+            self.app.query_one("#latitude", Input).value = "23"
+            await click(pilot, "#stock")
+            await pilot.pause()
+            await pilot.press("escape")
+            await pilot.pause()
+            self.assertEqual(self.app.draft().latitude, 23)
+
+            await click(pilot, "#stock")
+            self.app.screen.query_one("#library-filter", Input).value = "earth-solar-dawn"
+            await pilot.pause()
+            button = self.app.screen.query_one("#library-open", Button)
+            self.assertFalse(button.disabled)
+            # The button must already be visible, without a test-driven scroll.
+            self.assertTrue(await pilot.click(offset=button.region.center))
+            await pilot.pause()
+            self.assertEqual(self.app.document.source.name, "earth-solar-dawn.conf")
+        self.assertEqual(list((self.root / "config").iterdir()), [])
+
     async def test_save_continue_collision_and_cancel_do_not_advance_baseline(self):
         target = self.root / "config/scenes/one.conf"
         async with self.app.run_test(size=(110, 50)) as pilot:

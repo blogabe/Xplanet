@@ -581,7 +581,10 @@ after `stop`, then run `start` yourself.
 The command only removes user-owned cache files at least 24 hours old. It matches
 BMPs to a known Xplanet temporary wallpaper path (including the current checkout’s
 Configurator scene scratch directory), and cached PNGs to the explicit copy URL
-macOS records for that original. Files newly eligible after preview are not
+macOS records for that original. If an existing Configurator scratch path
+cannot be verified as safe (for example, because the checkout is group-writable),
+the preview reports that it was skipped and still checks other eligible files.
+Files newly eligible after preview are not
 removed until a later confirmation. It protects
 wallpaper paths still referenced by the display and Space settings, and skips
 unknown or recently changed files. If it cannot verify the wallpaper metadata,
