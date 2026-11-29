@@ -2,7 +2,8 @@
 
 update_xplanet() {
     local update_branch update_starting_head update_target
-    update_repository
+    local update_remote update_source_ref update_tracking_ref
+    prepare_update_repository
     update_tap_formula "$@"
 }
 
@@ -31,7 +32,7 @@ restore_launcher_after_reinstall_failure() {
         --no-overwrite-ignore -B "$update_branch" "$update_starting_head" >&2
 }
 
-update_repository() {
+prepare_update_repository() {
     local git_bin branch remote source_ref tracking_ref current_root dirty target starting_head
     git_bin=$(command -v git) || fail "Git is required for update"
     current_root=$("$git_bin" -C "$project_root" rev-parse --show-toplevel) ||
@@ -74,27 +75,76 @@ update_repository() {
     [[ -z "$dirty" ]] || fail "local tracked changes appeared during fetch; update stopped"
     "$git_bin" -C "$project_root" merge-base --is-ancestor "$starting_head" "$target" ||
         fail "upstream diverged; update requires a fast-forward"
-    "$git_bin" -C "$project_root" -c core.hooksPath=/dev/null \
-        merge --ff-only --no-autostash \
-        --no-overwrite-ignore "$target" ||
-        fail "fast-forward blocked by local files or another checkout change"
     update_branch=$branch
     update_starting_head=$starting_head
     update_target=$target
+    update_remote=$remote
+    update_source_ref=$source_ref
+    update_tracking_ref=$tracking_ref
 }
+
+advance_update_repository() {
+    local dirty
+    [[ "$("$git_bin" -C "$project_root" symbolic-ref --quiet --short HEAD)" == "$update_branch" &&
+       "$("$git_bin" -C "$project_root" rev-parse --verify 'HEAD^{commit}')" == "$update_starting_head" ]] ||
+        fail "checkout changed during Homebrew review; update stopped"
+    [[ "$("$git_bin" -C "$project_root" config --get "branch.$update_branch.remote")" == "$update_remote" &&
+       "$("$git_bin" -C "$project_root" config --get "branch.$update_branch.merge")" == "$update_source_ref" &&
+       "$("$git_bin" -C "$project_root" for-each-ref --format='%(upstream)' "refs/heads/$update_branch")" == "$update_tracking_ref" &&
+       "$("$git_bin" -C "$project_root" rev-parse --verify "$update_tracking_ref^{commit}")" == "$update_target" ]] ||
+        fail "upstream changed during Homebrew review; update stopped"
+    dirty=$("$git_bin" -C "$project_root" status --porcelain=v1 --untracked-files=no) ||
+        fail "could not recheck local changes"
+    [[ -z "$dirty" ]] || fail "local tracked changes appeared during Homebrew review; update stopped"
+    "$git_bin" -C "$project_root" -c core.hooksPath=/dev/null \
+        merge --ff-only --no-autostash --no-overwrite-ignore "$update_target" ||
+        fail "fast-forward blocked by local files or another checkout change"
+}
+
+guard_update_scene_selection() {
+    local selector="$project_root/config/desktop.scene"
+    if [[ -e "$selector" || -L "$selector" ]]; then
+        fail "a Configurator scene is selected and may be bound to the renderer Homebrew is about to replace. Use 'config --show-selection' and explicitly return to the custom configuration before updating; re-review and select the scene again after rebuilding. The selection and renderer were not changed."
+    fi
+}
+
+# Before rebuilding a reduced-codec package in active use, catch incompatible
+# maps while the old renderer and checkout are still present. A separately
+# configured renderer is not the package Homebrew is about to replace.
+preflight_update_desktop_codecs() (
+    local package="${1:A}/bin/xplanet"
+    [[ -f "$project_root/config/xp.def" && -f "$project_root/config/xp.conf" ]] || return 0
+    local -a desktop_args
+    desktop_command
+    [[ "$XPLANET_BIN" -ef "$package" ]] || return 0
+    desktop_renderer_report=$(LC_ALL=C "$package" -version 2>/dev/null) || return 0
+    # Historical packages can report available codecs without supporting the
+    # JSON validator. Use the managed package boundary, not a version string
+    # or an arbitrary validation failure, to defer only the legacy check.
+    if ! desktop_report_has_frame_pipe; then
+        print -- 'Legacy renderer: checking map formats with the rebuilt renderer before desktop restart or start.'
+        if (( ${build_options[(Ie)--without-jpeg-turbo]} )); then
+            print -- 'Stock Earth and supplied cloud images need JPEG; configure compatible textures before starting the desktop.'
+        fi
+        return 0
+    fi
+    if desktop_needs_map_codec_check; then
+        desktop_map_codec_check "$package" "$project_root" "${desktop_args[@]}" ||
+            fail "$REPLY; the launcher and renderer were not replaced"
+    fi
+)
 
 update_tap_formula() {
     local brew_bin git_bin tap_root prefix receipt formula_path installed_path
     local installed_commit installed_blob current_blob installed_rel current_rel
-    local installed_tap count option index refreshed_prefix refreshed_receipt
+    local installed_tap refreshed_prefix refreshed_receipt
     local refreshed_commit refreshed_blob tap_dirty running_before
-    local -a options
-    brew_bin=$(command -v brew) || fail "Git checkout updated, but Homebrew is unavailable; the Xplanet formula was not checked"
+    brew_bin=$(command -v brew) || fail "Homebrew is unavailable; the launcher checkout was not advanced"
     [[ "$brew_bin" == /* && -x "$brew_bin" ]] || fail "Homebrew must be an executable on PATH"
     git_bin=$(command -v git) || fail "Git is required to compare the installed Xplanet formula"
     [[ -x /usr/bin/plutil ]] || fail "macOS plutil is required to read the installed Xplanet receipt"
     print -- "Checking the blogabe/xplanet Homebrew formula..."
-    "$brew_bin" update || fail "Git checkout updated, but Homebrew could not update its taps; Xplanet was not reinstalled"
+    "$brew_bin" update || fail "Homebrew could not update its taps; the launcher checkout was not advanced"
     tap_root=$(HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" --repository blogabe/xplanet) ||
         fail "the blogabe/xplanet tap is unavailable"
     prefix=$(HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" --prefix --installed blogabe/xplanet/xplanet) ||
@@ -133,17 +183,14 @@ update_tap_formula() {
         fail "current tap formula is not committed; cannot compare recipes"
     local receipt_digest
     receipt_digest=$(shasum -a 256 "$receipt") || fail "could not snapshot the installed build choices"
-    local build_options_changed=false
+    local build_options_changed=false build_png_migration=false allow_png_migration=true
+    local formula_rebuild=false
+    [[ "$installed_blob" == "$current_blob" ]] || formula_rebuild=true
     local -a build_options
-    load_helpers build-options
     if [[ "$installed_blob" == "$current_blob" ]]; then
         choose_build_options update "$receipt" --keep-options || return $?
     else
         choose_build_options update "$receipt" "$@" || return $?
-    fi
-    if [[ "$installed_blob" == "$current_blob" && "$build_options_changed" == false ]]; then
-        print -- "Xplanet tap formula unchanged; no reinstall needed."
-        return 0
     fi
     [[ "$(shasum -a 256 "$receipt")" == "$receipt_digest" ]] ||
         fail "the installed build changed during review; run update again"
@@ -151,13 +198,29 @@ update_tap_formula() {
     [[ "$("$git_bin" -C "$tap_root" rev-parse --verify "HEAD:$current_rel")" == "$current_blob" &&
        -z "$("$git_bin" -C "$tap_root" status --porcelain=v1 -- "$current_rel")" ]] ||
         fail "the tap formula changed during review; run update again"
+    if [[ "$formula_rebuild" == false && "$build_options_changed" == false ]]; then
+        if [[ "$update_target" != "$update_starting_head" ]]; then
+            resolve_desktop_layer_helper "$prefix/bin/xplanet" ||
+                fail "$REPLY; the launcher checkout was not advanced"
+        fi
+        advance_update_repository
+        print -- "Xplanet tap formula unchanged; no reinstall needed."
+        return 0
+    fi
+    guard_update_scene_selection
+    if (( ${build_options[(Ie)--without-jpeg-turbo]} || ${build_options[(Ie)--without-giflib]} ||
+          ${build_options[(Ie)--without-libtiff]} )); then
+        preflight_update_desktop_codecs "$prefix" || return $?
+    fi
     running_before=$(desktop_status) ||
         fail "could not inspect this user's Xplanet desktop before reinstall"
-    print -- "Xplanet tap formula changed; rebuilding from source with installed options."
     local old_package new_package
     if [[ "$update_target" != "$update_starting_head" ]]; then
         old_package=$(update_package_fingerprint "$prefix") || old_package=
     fi
+    guard_update_scene_selection
+    advance_update_repository
+    print -- "Xplanet tap formula changed; rebuilding from source with installed options."
     if ! HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" reinstall --formula --build-from-source \
         blogabe/xplanet/xplanet "${build_options[@]}"; then
         if [[ -n "$old_package" ]] &&
@@ -183,6 +246,11 @@ update_tap_formula() {
     [[ "$refreshed_blob" == "$current_blob" ]] ||
         fail "Xplanet reinstall did not record the updated formula; check Homebrew before retrying"
     verify_build_options "$refreshed_receipt" || fail "Xplanet rebuild options could not be verified; no automatic restart was attempted"
+    resolve_desktop_layer_helper "$refreshed_prefix/bin/xplanet" ||
+        fail "$REPLY; no automatic restart was attempted"
+    if [[ "$build_png_migration" == true ]] && ! desktop_report_has_codec PNG; then
+        fail "the rebuilt renderer did not report mandatory PNG support; no automatic restart was attempted"
+    fi
     print -- "Xplanet tap formula and build options verified."
     if [[ -n "$running_before" ]]; then
         print -- "Restarting the running Xplanet display with the updated formula..."

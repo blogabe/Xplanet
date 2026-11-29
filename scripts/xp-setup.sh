@@ -839,6 +839,14 @@ if ask "Step 3) Install and register Xplanet automation?"; then
     automation_requested=true
     source "$script_dir/lib/xplanet/wallpaper-backends.zsh" || fail "missing wallpaper backend helper"
     resolve_desktop_layer_helper "$XPLANET_BIN" || fail "$REPLY; no automation was registered"
+    if desktop_needs_map_codec_check; then
+        (
+            source "$script_dir/lib/xplanet/display.zsh" || fail "missing desktop helpers; no automation was registered"
+            typeset -a desktop_args
+            desktop_command
+            require_desktop_layer "no automation was registered"
+        ) || exit $?
+    fi
     arguments=(--home "${HOME:-}")
     jobs=(start earth-map quake storm)
     if volcano_ready; then

@@ -124,7 +124,12 @@ build_option_read_receipt() {
         [[ "$flag" =~ '^--(with|without)-[A-Za-z0-9-]+$' ]] ||
             { build_option_error 'Installed Xplanet has an unsupported build option; review it with Homebrew.'; return 2; }
         build_option_normalize "$flag"
-        build_installed+=("$REPLY")
+        if [[ "$mode" == update && "${allow_png_migration:-false}" == true &&
+              "$REPLY" == --without-libpng && "$build_png_builtin" == true ]]; then
+            build_png_migration=true
+        else
+            build_installed+=("$REPLY")
+        fi
     done
     build_option_apply "${build_installed[@]}"
 }
@@ -235,6 +240,34 @@ build_option_menu() {
     }
 }
 
+# Check Homebrew's declared rebuild requirements before advancing the launcher.
+build_option_preflight_rebuild() {
+    local file=$1 count index name required product_version
+    local -a wanted current
+    [[ "$(build_option_json "$file" formulae.0.pinned bool)" != true ]] ||
+        { build_option_error 'The Xplanet formula is pinned in Homebrew; unpin it before updating.'; return 2; }
+    [[ "$(build_option_json "$file" formulae.0.disabled bool)" != true ]] ||
+        { build_option_error 'The Xplanet formula is disabled in Homebrew; review it before updating.'; return 2; }
+    count=$(build_option_json "$file" formulae.0.requirements array) || return 0
+    [[ "$count" == <-> && "$count" -le 64 ]] || return 2
+    for ((index = 0; index < count; index++)); do
+        name=$(build_option_json "$file" "formulae.0.requirements.$index.name" string) || continue
+        [[ "$name" == macos ]] || continue
+        required=$(build_option_json "$file" "formulae.0.requirements.$index.version" string) || continue
+        [[ "$required" =~ '^[0-9]{1,3}(\.[0-9]{1,3}){0,2}$' ]] || continue
+        product_version=$(/usr/bin/sw_vers -productVersion) ||
+            { build_option_error 'Could not determine macOS version to check the Xplanet formula.'; return 2; }
+        [[ "$product_version" =~ '^[0-9]{1,3}(\.[0-9]{1,3}){0,2}$' ]] || return 2
+        wanted=(${(s:.:)required}) current=(${(s:.:)product_version})
+        if (( 10#${current[1]:-0} * 1000000 + 10#${current[2]:-0} * 1000 + 10#${current[3]:-0} <
+              10#${wanted[1]:-0} * 1000000 + 10#${wanted[2]:-0} * 1000 + 10#${wanted[3]:-0} )); then
+            build_option_error "The Xplanet formula requires macOS $required or later; this Mac has $product_version. Keep the existing launcher and renderer together."
+            return 2
+        fi
+    done
+    return 0
+}
+
 # The caller owns build_options; all UI state is temporary.
 choose_build_options() {
     setopt localtraps
@@ -259,8 +292,14 @@ choose_build_options() {
                 build_option_error 'Update preserves installed build choices; use install --help for build-option guidance.'
                 return 2
             fi
+            if [[ "${formula_rebuild:-false}" == true || "${build_png_migration:-false}" == true ]]; then
+                build_option_preflight_rebuild "$metadata" || return 2
+            fi
+            if [[ "${build_png_migration:-false}" == true ]]; then
+                print -- 'The current formula requires PNG. Updating retires the old --without-libpng choice; other supported choices are kept.'
+            fi
             if [[ -t 0 && -t 1 && $# == 0 ]]; then
-                print -- 'Xplanet update keeps your saved Homebrew build choices:'
+                print -- 'Xplanet update keeps your supported Homebrew build choices:'
                 build_option_summary
                 print -- 'Features left at defaults follow the current formula.'
                 local answer
@@ -286,6 +325,9 @@ choose_build_options() {
             return 2
         fi
         build_option_generate
+        if [[ "$mode" == install && "${build_options[(Ie)--without-jpeg-turbo]}" != 0 ]]; then
+            print -- 'Stock Earth and supplied cloud images need JPEG. If you continue without it, configure compatible textures before enabling desktop automation.'
+        fi
         # Homebrew reinstall adds options to the old receipt; it cannot remove
         # existing options. Never pretend deselection worked or alter receipts.
         if [[ -n "$receipt" ]]; then
@@ -297,7 +339,10 @@ choose_build_options() {
                 return 2
             fi
             build_options_changed=false
-            [[ "${(j: :)prior}" == "${(j: :)requested}" ]] || build_options_changed=true
+            if [[ "${(j: :)prior}" != "${(j: :)requested}" ||
+                  ( "$mode" == update && "${build_png_migration:-false}" == true ) ]]; then
+                build_options_changed=true
+            fi
         else
             build_options_changed=true
         fi
@@ -354,10 +399,11 @@ for macOS wallpaper. Updates preserve choices from the installed Homebrew receip
 FORMULA OPTIONS Exact --with/--without flags from brew options blogabe/xplanet/xplanet.
                 These select from formula defaults, not from personal preferences.
 
-Update rebuilds only if the recipe changes; --keep-options skips its review.
-Homebrew reinstall retains old flags, so this workflow does not offer an option
-reset. No receipt is edited or existing renderer uninstalled by this menu.
-Noninteractive update preserves installed options. Feature flags apply to install.
-No renderer is rebuilt on Cancel, Ctrl-C or Ctrl-D; earlier Git/tap updates may remain.
+Update rebuilds when the recipe or required PNG choice changes; --keep-options
+skips its review. A legacy --without-libpng choice is retired only if the current
+recipe makes PNG mandatory. Other supported options are kept. This workflow
+does not edit receipts or uninstall a working renderer to change its options.
+No renderer is rebuilt on Cancel, Ctrl-C or Ctrl-D before confirmation.
+Fetch and tap metadata updates may already have occurred.
 HELP
 }

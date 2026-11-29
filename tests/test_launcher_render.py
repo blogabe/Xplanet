@@ -396,6 +396,46 @@ class LauncherRenderTests(Sandbox):
                     self.assertIn(message, result.stderr)
                     self.assertFalse(trace.exists())
 
+    def test_reduced_codec_start_and_restart_check_real_format_before_launchd(self):
+        env, _, _, capture = self.lifecycle_env()
+        trace = self.base / "launchctl.txt"
+        env["MOCK_LAUNCHCTL_TRACE"] = str(trace)
+        disguised_jpeg = self.root / "earth.png"
+        disguised_jpeg.write_bytes(bytes.fromhex("ffd8ffe0"))
+        report = {
+            "schema_version": 1, "valid": False, "diagnostics": [
+                {"code": "invalid_image", "field": "earth.map", "path": str(disguised_jpeg)},
+                {"code": "missing_file", "field": "earth.marker_file", "path": "optional"},
+            ],
+        }
+        script = self.mock.read_text().replace(
+            "    print('Frame pipe: 1'); sys.exit(0)",
+            "    print(" + repr("Compiled with support for:\n\tGIF\n\tPNG\n\tTIFF\nFrame pipe: 1") + "); sys.exit(0)",
+        ).replace(
+            "with open(os.environ['MOCK_CAPTURE'], 'w') as output:",
+            "if sys.argv[1] == '-validate':\n"
+            "    print(os.environ['MOCK_CODEC_VALIDATION']); sys.exit(1)\n"
+            "with open(os.environ['MOCK_CAPTURE'], 'w') as output:",
+        )
+        self.mock.write_text(script)
+        env["MOCK_CODEC_VALIDATION"] = json.dumps(report)
+        for action in ("start", "restart"):
+            result = self.invoke(action, env)
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn("lacks JPEG support required by earth.map (earth.png)", result.stderr)
+            self.assertNotIn("optional", result.stderr)
+            self.assertFalse(trace.exists())
+            self.assertFalse(capture.exists())
+
+        # Errors for marker data or a texture of an unrelated body do not
+        # make an Earth PNG scene require JPEG.
+        report["diagnostics"][0]["field"] = "mars.map"
+        env["MOCK_CODEC_VALIDATION"] = json.dumps(report)
+        result = self.invoke("start", env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(trace.exists())
+        self.assertTrue(capture.exists())
+
     def test_start_catches_up_monthly_map_even_when_display_already_running(self):
         env, table, trace, capture = self.lifecycle_env()
         (self.root / "images").mkdir()

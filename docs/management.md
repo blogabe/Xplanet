@@ -415,6 +415,12 @@ stop a running desktop. Between five-minute refreshes there may be no
 `xplanet` worker process. Look for the desktop job and check
 `logs/xplanet-error.log` if nothing is visible. `health` checks data sources.
 
+Stock Earth uses JPEG day and night maps, and the supplied cloud products also
+use JPEG. Keep JPEG support for those assets. If you build without JPEG, use
+compatible textures in the active scene. With a reduced-codec renderer, start,
+restart and setup's automation step check resolved map files for unsupported
+formats before changing the desktop or job registrations.
+
 If a previous config contains `XPLANET_WALLPAPER_BACKEND`, remove that former
 setting from `xp.def`. It no longer selects a backend. After updating, run
 `scripts/xplanet.sh restart` to replace an existing desktop job. To use an old system
@@ -747,14 +753,45 @@ install without an explicit choice stops before building. Subsequent setup retai
 its own confirmations; these switches do not authorize all setup actions.
 
 
+An installation with an older launcher still runs that launcher's updater the
+first time. It cannot use these checks before its own Git advance. If you are
+crossing from the legacy renderer, especially with an old PNG opt-out or a
+selected scene, do not use the old launcher's `update` for the transition.
+Keep the working launcher and renderer together while you verify the new
+installation in a separate checkout and isolated macOS guest. Review build
+choices first, retaining supported flags but omitting the retired PNG opt-out.
+Use the verified newer launcher and package together. Do not replace a live
+Homebrew package or its selected scene just to try the migration.
+
 During `update`, the installed Homebrew receipt supplies the current choices.
-When a changed formula needs a rebuild, the interactive review summarizes them
-and offers Continue or Cancel. An unchanged formula needs no confirmation. Explicit
-saved options are preserved; features left at defaults follow the current formula. It does
-not offer switches that Homebrew would silently retain against the user's choice.
-The receipt is checked again after rebuilding, including the old JPEG option
-alias and the older all-optional-features shorthand. The formula is only rebuilt
-when its recipe changes; unchanged recipes do not restart the display.
+The updater fetches Git and refreshes tap metadata, then checks the receipt,
+recipe and declared macOS requirement before advancing the launcher checkout.
+When a rebuild is needed, the interactive review offers Continue or Cancel.
+An unchanged recipe normally needs no rebuild or restart.
+
+Supported recorded options are preserved, including the old JPEG alias and
+all-optional-features shorthand. When the tap makes PNG mandatory, `update`
+reports that a recorded `--without-libpng` choice will be retired, keeps the
+other choices and checks that the rebuilt renderer reports PNG support. Older
+renderers without the fileless interface defer map format checks to the
+rebuilt renderer before the desktop restarts or starts. Other unknown flags require manual review; the launcher never edits receipts.
+
+If a Configurator scene is selected, an update that needs a rebuild stops
+before moving the launcher or replacing the renderer. A reviewed scene binds
+the old executable path and hash; it is not silently rebound. Use
+`./scripts/xplanet.sh config --show-selection` to get the current revision ID,
+then explicitly return to custom configuration with
+`./scripts/xplanet.sh config --use-legacy --expect-selected CURRENT_ID`.
+Run `update`, re-review and select the saved scene with the new renderer,
+then explicitly restart. The saved scene is not deleted.
+See [Apply and guarded recovery](configurator/apply-design.md#restore-and-failures).
+
+A direct Homebrew upgrade or reinstall can remove the executable that the
+running fileless helper uses. For a custom configuration, run
+`./scripts/xplanet.sh restart` after a successful direct Homebrew change.
+For a selected Configurator scene, return to custom configuration before the
+direct change, then re-review and select it before restarting. An unchanged
+tap recipe in a subsequent launcher `update` does not itself restart the helper.
 
 If Homebrew fails to reinstall after the launcher advanced, the updater
 restores the previous launcher only when the old renderer package can be
@@ -762,13 +799,12 @@ verified unchanged and Git can switch back without overwriting local files.
 A failed reinstall still reports an error and does not restart the display.
 When recovery cannot be verified, inspect both installations before restarting.
 
-Noninteractive `update`, or `update --keep-options`, keeps installed choices.
-Changing an existing feature profile remains a direct Homebrew operation; this
-workflow does not edit receipts or uninstall a working renderer. Missing receipts,
-unknown flags or a renderer from another tap require manual review rather than
-silently substituting default features. `setup` can continue to use an existing
-renderer without migrating its installation. Binary feature reports are useful
-for inspection but do not establish Homebrew provenance or original build flags.
+Noninteractive `update`, or `update --keep-options`, keeps supported installed
+choices without a menu. Changing an existing feature profile remains a
+direct Homebrew operation. Missing receipts, unknown flags or a renderer
+from another tap require manual review. `setup` can continue to use an
+existing renderer without migrating its installation. Binary feature
+reports do not establish Homebrew provenance or original build flags.
 
 ## Aurora
 
