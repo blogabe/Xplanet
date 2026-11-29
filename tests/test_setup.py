@@ -790,6 +790,30 @@ color = "0xE196CE"
         self.assertNotIn("choose Allow", paired.stdout)
         self.assertTrue(calls.exists())
 
+    def test_setup_rejects_a_stock_jpeg_map_before_registering_automation(self):
+        scripts, env, _, _, calls = self._volcano_automation_fixture()
+        (self.root / "config/xp.def").write_text(
+            (self.root / "config/xp.def").read_text()
+            + "XPLANET_PROJECTION=lambert\nXPLANET_LONGITUDE=0\n")
+        image = self.root / "earth.jpg"
+        image.write_bytes(bytes.fromhex("ffd8ffe0"))
+        report = json.dumps({"diagnostics": [
+            {"code": "invalid_image", "field": "earth.map", "path": str(image)}
+        ]})
+        renderer = self.root / "mock-xplanet"
+        capabilities = "Compiled with support for:\n\tGIF\n\tPNG\n\tTIFF\nFrame pipe: 1"
+        renderer.write_text(
+            "#!/bin/sh\ncase $1 in\n"
+            + "-version) printf '%s\\n' " + shlex.quote(capabilities) + ";;\n"
+            + "-validate) printf '%s\\n' " + shlex.quote(report) + "; exit 1;;\n"
+            + "*) exit 99;;\nesac\n"
+        )
+        outcome = self._inspect(scripts, env, input="y\n\nn\nn\nn\nn\ny\n")
+        self.assertEqual(outcome.returncode, 2, outcome.stdout + outcome.stderr)
+        self.assertIn("lacks JPEG support required by earth.map (earth.jpg)", outcome.stderr)
+        self.assertIn("no automation was registered", outcome.stderr)
+        self.assertFalse(calls.exists())
+
     def test_interactive_automation_uses_stub_only(self):
         scripts, env, products = self._shell_fixture()
         examples = scripts / "launchd"

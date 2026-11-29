@@ -187,9 +187,13 @@ desktop_command() {
 
 require_desktop_layer() {
     resolve_desktop_layer_helper "$XPLANET_BIN" ||
-        fail "$REPLY; the desktop job was left unchanged"
+        fail "$REPLY; ${1:-the desktop job was left unchanged}"
     XPLANET_BIN=${XPLANET_BIN:A}
     XPLANET_DESKTOP_HELPER="$REPLY"
+    if desktop_needs_map_codec_check; then
+        desktop_map_codec_check "$XPLANET_BIN" "${XPLANET_SCENE_DIRECTORY:-$project_root}" "${desktop_args[@]}" ||
+            fail "$REPLY; ${1:-the desktop job was left unchanged}"
+    fi
 }
 
 # One foreground desktop service per GUI user. The existing login trigger

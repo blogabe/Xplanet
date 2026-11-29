@@ -59,6 +59,7 @@ class LauncherUpdateTests(Sandbox):
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 args = sys.argv[1:]
@@ -93,6 +94,10 @@ elif args[:4] == ["reinstall", "--formula", "--build-from-source",
         ["git", "-C", str(tap), "rev-parse", "HEAD"], text=True).strip()
     data["used_options"] = [] if os.environ.get("TM_BREW_LOSE_OPTIONS") else args[4:]
     receipt.write_text(json.dumps(data))
+    if replacement := os.environ.get("TM_BREW_REINSTALL_RENDERER"):
+        source = Path(replacement)
+        shutil.copy2(source, prefix / "bin/xplanet")
+        shutil.copy2(source.with_name("xplanet-desktop"), prefix / "bin/xplanet-desktop")
     with open(os.environ["TM_EVENT_TRACE"], "a") as events:
         events.write("reinstall\n")
 else:
@@ -114,7 +119,7 @@ else:
         self.events = self.base / "renderer-events.txt"
         self.mock_renderer = self.base / "mock-xplanet"
         self.mock_renderer.write_text(
-            '#!/bin/sh\nif [ "$1" = -version ]; then echo "Frame pipe: 1"; exit 0; fi\n'
+            '#!/bin/sh\nif [ "$1" = -version ]; then printf "Compiled with support for:\\n\\tGIF\\n\\tJPEG\\n\\tPNG\\n\\tTIFF\\nFrame pipe: 1\\n"; exit 0; fi\n'
             'printf "start\\n" >> "$TM_EVENT_TRACE"\n')
         self.mock_renderer.chmod(0o700)
         helper = self.mock_renderer.with_name("xplanet-desktop")
@@ -506,7 +511,7 @@ sys.exit(4)
             json.loads(self.receipt.read_text())["source"]["tap_git_head"],
             self.git(self.tap, "rev-parse", "HEAD"))
 
-    def test_missing_brew_does_not_prevent_git_fast_forward(self):
+    def test_missing_brew_prevents_git_fast_forward(self):
         self.publish("new.txt", "upstream\n")
         old_head = self.git(self.root, "rev-parse", "HEAD")
         brew = self.fake_bin / "brew"
@@ -514,8 +519,8 @@ sys.exit(4)
         result = self.update()
         self.assertEqual(result.returncode, 2)
         self.assertIn("Homebrew is unavailable", result.stderr)
-        self.assertNotEqual(self.git(self.root, "rev-parse", "HEAD"), old_head)
-        self.assertEqual((self.root / "new.txt").read_text(), "upstream\n")
+        self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), old_head)
+        self.assertFalse((self.root / "new.txt").exists())
 
     def test_missing_tap_or_local_formula_edit_refuses_reinstall(self):
         self.change_formula()
@@ -545,6 +550,151 @@ sys.exit(4)
         self.assertIn("different build options", result.stderr)
         self.assertEqual(json.loads(self.running.read_text()), ["101"])
         self.assertEqual(self.events.read_text().splitlines(), ["reinstall"])
+
+    def test_formula_preflight_leaves_launcher_and_renderer_unchanged(self):
+        self.change_formula()
+        self.publish("advanced.txt", "new\n")
+        old_head = self.git(self.root, "rev-parse", "HEAD")
+        receipt = self.receipt.read_bytes()
+        for changes, message in (
+            ({"pinned": True}, "pinned in Homebrew"),
+            ({"disabled": True}, "disabled in Homebrew"),
+            ({"requirements": [{"name": "macos", "version": "99.0", "specs": ["stable"]}]},
+             "requires macOS 99.0"),
+        ):
+            with self.subTest(changes=changes):
+                metadata = json.loads(FORMULA_JSON)
+                metadata["formulae"][0].update(changes)
+                result = self.update(TM_FORMULA_INFO=json.dumps(metadata))
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn(message, result.stderr)
+                self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), old_head)
+                self.assertEqual(self.receipt.read_bytes(), receipt)
+                self.assertFalse(any(call[0] == "reinstall" for call in self.brew_calls()))
+
+    def test_rebuild_does_not_replace_package_when_scene_is_selected(self):
+        self.change_formula()
+        self.publish("advanced.txt", "new\n")
+        old_head = self.git(self.root, "rev-parse", "HEAD")
+        selector = self.root / "config/desktop.scene"
+        selected = "v1 " + "a" * 64 + "\n"
+        selector.write_text(selected)
+        self.running.write_text(json.dumps(["101"]))
+        receipt = self.receipt.read_bytes()
+        result = self.update()
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("a Configurator scene is selected", result.stderr)
+        self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), old_head)
+        self.assertEqual(selector.read_text(), selected)
+        self.assertEqual(self.receipt.read_bytes(), receipt)
+        self.assertFalse(self.events.exists())
+        self.assertFalse(any(call[0] == "reinstall" for call in self.brew_calls()))
+
+    def test_retired_png_option_migrates_only_when_png_is_mandatory(self):
+        self.change_formula()
+        self.publish("advanced.txt", "new\n")
+        old_head = self.git(self.root, "rev-parse", "HEAD")
+        self.write_receipt(self.git(self.tap, "rev-parse", "HEAD~1"),
+                           options=("--without-libpng", "--without-giflib", "--with-cspice"))
+        metadata = json.loads(FORMULA_JSON)
+        formula = metadata["formulae"][0]
+        formula["options"] = [option for option in formula["options"]
+                              if option["option"] != "--without-libpng"]
+        missing = self.update(TM_FORMULA_INFO=json.dumps(metadata))
+        self.assertEqual(missing.returncode, 2, missing.stdout + missing.stderr)
+        self.assertIn("no longer supported: --without-libpng", missing.stderr)
+        self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), old_head)
+        formula["dependencies"] = ["libpng"]
+        result = self.update(TM_FORMULA_INFO=json.dumps(metadata))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("retires the old --without-libpng", result.stdout)
+        reinstall = [call[4:] for call in self.brew_calls() if call[0] == "reinstall"]
+        self.assertEqual(len(reinstall), 1)
+        self.assertCountEqual(reinstall[0], ["--without-giflib", "--with-cspice"])
+        self.assertCountEqual(json.loads(self.receipt.read_text())["used_options"], reinstall[0])
+        self.assertEqual((self.root / "advanced.txt").read_text(), "new\n")
+
+    def test_legacy_reduced_codec_receipt_migrates_without_asking_old_renderer_to_validate(self):
+        self.change_formula()
+        self.publish("advanced.txt", "new\n")
+        self.write_receipt(self.git(self.tap, "rev-parse", "HEAD~1"),
+                           options=("--without-giflib", "--without-libpng"))
+        metadata = json.loads(FORMULA_JSON)
+        formula = metadata["formulae"][0]
+        formula["options"] = [option for option in formula["options"]
+                              if option["option"] != "--without-libpng"]
+        formula["dependencies"] = ["libpng"]
+        package = self.prefix / "bin/xplanet"
+        definition = self.root / "config/xp.def"
+        definition.write_text(definition.read_text().replace(
+            shlex.quote(str(self.mock_renderer)), shlex.quote(str(package))))
+        package.write_text(
+            "#!/bin/sh\ncase $1 in\n"
+            "-version) printf '%s\\n' 'Xplanet 1.4.0' 'Compiled with support for:' "
+            "'\tJPEG' '\tTIFF';;\n"
+            "-validate) printf 'old validator called\\n' >> \"$TM_EVENT_TRACE\"; exit 1;;\n"
+            "*) exit 99;;\nesac\n"
+        )
+        (self.prefix / "bin/xplanet-desktop").unlink()
+        self.mock_renderer.write_text(
+            "#!/bin/sh\ncase $1 in\n"
+            "-version) printf '%s\\n' 'Xplanet 1.6.0' 'Compiled with support for:' "
+            "'\tJPEG' '\tPNG' '\tTIFF' 'Frame pipe: 1';;\n"
+            "-validate) printf '%s\\n' '{\"diagnostics\":[]}'; "
+            "printf 'new validator called\\n' >> \"$TM_EVENT_TRACE\";;\n"
+            "*) printf 'start\\n' >> \"$TM_EVENT_TRACE\";;\nesac\n"
+        )
+        self.running.write_text(json.dumps(["101"]))
+        result = self.update(TM_FORMULA_INFO=json.dumps(metadata),
+                             TM_BREW_REINSTALL_RENDERER=str(self.mock_renderer))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Legacy renderer: checking map formats with the rebuilt renderer", result.stdout)
+        self.assertIn("retires the old --without-libpng", result.stdout)
+        self.assertEqual(json.loads(self.receipt.read_text())["used_options"], ["--without-giflib"])
+        self.assertEqual((self.root / "advanced.txt").read_text(), "new\n")
+        events = self.events.read_text().splitlines()
+        self.assertNotIn("old validator called", events)
+        self.assertEqual(events[:3], ["reinstall", "new validator called", "TERM 101"])
+        self.assertEqual(events[-1], "start")
+
+    def test_reduced_codec_stock_map_blocks_rebuild_before_launcher_advances(self):
+        self.change_formula()
+        self.publish("advanced.txt", "new\n")
+        old_head = self.git(self.root, "rev-parse", "HEAD")
+        self.write_receipt(self.git(self.tap, "rev-parse", "HEAD~1"),
+                           options=("--without-jpeg-turbo",))
+        package = self.prefix / "bin/xplanet"
+        definition = self.root / "config/xp.def"
+        definition.write_text(definition.read_text().replace(
+            shlex.quote(str(self.mock_renderer)), shlex.quote(str(package))))
+        image = self.root / "earth.jpg"
+        image.write_bytes(bytes.fromhex("ffd8ffe0"))
+        report = json.dumps({"diagnostics": [
+            {"code": "invalid_image", "field": "earth.map", "path": str(image)}
+        ]})
+        package.write_text(
+            "#!/bin/sh\ncase $1 in\n"
+            "-version) printf '%s\\n' 'Compiled with support for:' "
+            "'\tGIF' '\tPNG' '\tTIFF' 'Frame pipe: 1';;\n"
+            + "-validate) printf '%s\\n' " + shlex.quote(report) + "; exit 1;;\n"
+            "*) exit 99;;\nesac\n"
+        )
+        result = self.update()
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("lacks JPEG support required by earth.map (earth.jpg)", result.stderr)
+        self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), old_head)
+        self.assertFalse(any(call[0] == "reinstall" for call in self.brew_calls()))
+        self.assertFalse(self.events.exists())
+
+    def test_launcher_does_not_advance_if_unchanged_tap_lacks_fileless_helper(self):
+        self.publish("advanced.txt", "new\n")
+        (self.prefix / "bin/xplanet-desktop").unlink()
+        old_head = self.git(self.root, "rev-parse", "HEAD")
+        result = self.update()
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("requires the packaged xplanet-desktop", result.stderr)
+        self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), old_head)
+        self.assertFalse(any(call[0] == "reinstall" for call in self.brew_calls()))
 
     def test_update_rejects_option_changes_before_git_or_brew(self):
         for flag in ("--defaults", "--with-pango", "--without-giflib"):
