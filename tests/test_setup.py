@@ -259,21 +259,32 @@ class SetupTests(Sandbox):
         self.assertEqual(self._inspect(scripts, env, input="y\nq\n").returncode, 3)
         self.assertEqual((config / "xp.def").read_text(), definition)
 
-    def test_new_personal_file_created_at_prompt_is_not_overwritten(self):
+    def test_restore_personal_files_at_first_prompt_preserves_and_uses_them(self):
         config = self.root / "config"
-        (config / "xp.conf").unlink()
-        shutil.copy2(PROJECT / "config/xp.conf.example", config / "xp.conf.example")
+        restored = {
+            "xp.conf": b"marker_file=markers/quake\n",
+            "xp.def": (config / "xp.def").read_bytes(),
+            "totalmarker.toml": CAP_CONFIG + b"# Restored setting\n",
+            "earth": b"# Restored Earth markers\n",
+        }
+        for name in ("xp.conf", "xp.def"):
+            (config / name).unlink()
+            shutil.copy2(PROJECT / "config" / f"{name}.example", config / f"{name}.example")
         scripts, env, _ = self._shell_fixture()
         process = subprocess.Popen([str(scripts / "xp-setup.sh")], cwd=PROJECT,
                                    env=env, stdin=subprocess.PIPE,
                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         try:
             wait_for_prompt(process, b"No Python package or virtual environment")
-            (config / "xp.conf").write_bytes(b"personal config created during prompt")
-            process.communicate(b"y\n", timeout=5)
-            self.assertEqual(process.returncode, 2)
-            self.assertEqual((config / "xp.conf").read_bytes(),
-                             b"personal config created during prompt")
+            for name, content in restored.items():
+                (config / name).write_bytes(content)
+            stdout, stderr = process.communicate(b"y\nq\n", timeout=10)
+            self.assertEqual(process.returncode, 3, stderr)
+            self.assertNotIn(b"Prepare copy config/", stdout)
+            for name, content in restored.items():
+                self.assertEqual((config / name).read_bytes(), content)
+            self.assertIn("maps/world/world.", str((self.root / "images/earth.png").readlink()))
+            self.assertEqual((self.root / "markers/earth").readlink(), Path("../config/earth"))
         finally:
             if process.poll() is None:
                 process.kill()
@@ -334,12 +345,12 @@ class SetupTests(Sandbox):
         for target in ("../../outside.png", "../maps/world/missing.png"):
             with self.subTest(target=target):
                 link.symlink_to(target)
-                self.assertEqual(self._inspect(scripts, env).returncode, 2)
+                self.assertEqual(self._inspect(scripts, env, input="y\n").returncode, 2)
                 self.assertFalse((self.root / "arcs").exists())
                 link.unlink()
         (self.root / "images").rmdir()
         (self.root / "images").symlink_to(self.base)
-        result = self._inspect(scripts, env)
+        result = self._inspect(scripts, env, input="y\n")
         self.assertEqual(result.returncode, 2)
         self.assertIn("real directory", result.stderr)
         self.assertFalse((self.root / "arcs").exists())
@@ -348,7 +359,7 @@ class SetupTests(Sandbox):
         scripts, env, _ = self._shell_fixture()
         (self.root / "images").mkdir()
         (self.root / "images/earth.png").symlink_to("../config/xp.def")
-        result = self._inspect(scripts, env)
+        result = self._inspect(scripts, env, input="y\n")
         self.assertEqual(result.returncode, 2)
         self.assertIn("internal map asset", result.stderr)
         self.assertFalse((self.root / "arcs").exists())
@@ -358,7 +369,7 @@ class SetupTests(Sandbox):
         example = self.root / "config/earth.example"
         example.unlink()
         example.symlink_to(self.base / "outside")
-        result = self._inspect(scripts, env)
+        result = self._inspect(scripts, env, input="y\n")
         self.assertEqual(result.returncode, 2)
         self.assertIn("restore the shipped config/earth.example", result.stderr)
         self.assertFalse((self.root / "arcs").exists())
@@ -366,19 +377,19 @@ class SetupTests(Sandbox):
         example.write_bytes(b"earth")
         personal = self.root / "config/totalmarker.toml"
         personal.symlink_to(self.base / "outside")
-        result = self._inspect(scripts, env)
+        result = self._inspect(scripts, env, input="y\n")
         self.assertEqual(result.returncode, 2)
         self.assertIn("config/totalmarker.toml must be a real regular file", result.stderr)
         self.assertFalse((self.root / "arcs").exists())
         personal.unlink()
         source = self.root / "maps/specular/specular.png"
         source.unlink()
-        result = self._inspect(scripts, env)
+        result = self._inspect(scripts, env, input="y\n")
         self.assertEqual(result.returncode, 2)
         self.assertIn("specular.png", result.stderr)
         source.write_bytes(b"specular")
         (self.root / "config/xp.def").write_text("EARTH_MAP_PRE=../../outside\n")
-        result = self._inspect(scripts, env)
+        result = self._inspect(scripts, env, input="y\n")
         self.assertEqual(result.returncode, 2)
         self.assertIn("safe folder/name", result.stderr)
 

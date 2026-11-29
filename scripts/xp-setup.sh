@@ -391,6 +391,37 @@ migrate_map_link() (
 )
 
 real_dir config
+if [[ "$setup_mode" == apply ]]; then
+    python_bin=$("$script_dir/run-totalmarker" --python-path) || {
+        print -u2 -- "TotalMarker needs Python 3.11+; check Homebrew's prefix or set TOTALMARKER_PYTHON to its absolute path."
+        exit 2
+    }
+    # Validate an existing shared choice separately from a temporary environment override.
+    shared_python=$(unset TOTALMARKER_PYTHON; "$script_dir/run-totalmarker" --python-path) ||
+        fail "Shared TotalMarker interpreter is unavailable; use Advanced Python to record a choice. A temporary TOTALMARKER_PYTHON override is not saved."
+    print -- "Xplanet is expected to be installed. TotalMarker will use $python_bin."
+    print -- "Preparation records a compatible interpreter for scheduled TotalMarker; existing choices are preserved."
+    if [[ "$shared_python" != "$python_bin" ]]; then
+        print -- "TOTALMARKER_PYTHON overrides this setup invocation; unpinned scheduled jobs use $shared_python."
+    fi
+    print -- "Step 1: create missing personal configs, directories, map links and Earth marker,"
+    print -- "        refresh choices come after preparation."
+    print -- "        Restoring an existing setup? Copy your files into $project_root/config/ now,"
+    print -- "        before confirming below. Setup preserves existing files."
+    print -- "        Starting fresh? Continue without copying anything."
+    print -- "        Setup preserves custom links and may relocate old links it manages."
+    print -- "        Review $project_root/config/totalmarker.toml before any refresh."
+    print -- "Step 2: optionally update the cloud image through your configured Xeric or custom provider."
+    print -- "Step 3: optionally install and register Xplanet launchd jobs; this may start Xplanet."
+    print -- "No Python package or virtual environment will be installed."
+    if ! ask "Step 1) Continue with Xplanet preparation?"; then
+        print -- "Setup cancelled without preparing files."
+        exit 3
+    fi
+fi
+
+# The migration prompt is a handoff: plan from the files that exist after it.
+real_dir config
 personal_names=(config/xp.conf config/xp.def config/totalmarker.toml config/earth)
 personal_examples=(config/xp.conf.example config/xp.def.example
                    config/totalmarker.example.toml config/earth.example)
@@ -523,13 +554,6 @@ elif [[ "$setup_mode" == --check ]]; then
     exit 0
 fi
 
-python_bin=$("$script_dir/run-totalmarker" --python-path) || {
-    print -u2 -- "TotalMarker needs Python 3.11+; check Homebrew's prefix or set TOTALMARKER_PYTHON to its absolute path."
-    exit 2
-}
-# Validate an existing shared choice separately from a temporary environment override.
-shared_python=$(unset TOTALMARKER_PYTHON; "$script_dir/run-totalmarker" --python-path) ||
-    fail "Shared TotalMarker interpreter is unavailable; use Advanced Python to record a choice. A temporary TOTALMARKER_PYTHON override is not saved."
 XPLANET_BIN=''
 XPLANET_HOME=''
 XPLANET_CONFIG=''
@@ -563,24 +587,9 @@ volcano_status() {
 interactive_setup=false
 if [[ -t 0 && -t 1 ]]; then interactive_setup=true; fi
 
-print -- "Xplanet is expected to be installed. TotalMarker will use $python_bin."
-print -- "Preparation records a compatible interpreter for scheduled TotalMarker; existing choices are preserved."
-if [[ "$shared_python" != "$python_bin" ]]; then
-    print -- "TOTALMARKER_PYTHON overrides this setup invocation; unpinned scheduled jobs use $shared_python."
-fi
-print -- "Step 1: create missing personal configs, directories, map links and Earth marker,"
-print -- "        then choose which configured markers to refresh."
-print -- "        Review $project_root/config/totalmarker.toml before any refresh."
-print -- "Step 2: optionally update the cloud image through your configured Xeric or custom provider."
-print -- "Step 3: optionally install and register Xplanet launchd jobs; this may start Xplanet."
-print -- "No Python package or virtual environment will be installed."
 for index in "${migration_links[@]}"; do
     print -- "Relocate managed link $link_names[index]: $previous_links[index] -> $link_targets[index]"
 done
-if ! ask "Step 1) Continue with Xplanet preparation?"; then
-    print -- "Setup cancelled without preparing files."
-    exit 3
-fi
 
 real_dir config
 for index in "${existing_personal[@]}"; do
