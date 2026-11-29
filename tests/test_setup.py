@@ -660,6 +660,27 @@ color = "0xE196CE"
         self.assertIn("load -w " + str(agents / "local.xplanet.quake.plist"), history)
 
         invalid.unlink()
+        stale_target = scripts / "launchd" / invalid.name
+        stale_doc = {**doc, "Label": "local.xplanet.eclipse",
+                     "ProgramArguments": [str(scripts / "xplanet.sh"), "eclipse"],
+                     "WorkingDirectory": str(self.base / "previous-checkout")}
+        stale_bytes = plistlib.dumps(stale_doc)
+        stale_target.write_bytes(stale_bytes)
+        invalid.symlink_to(stale_target)
+        # Another enabled job still registers despite the bad linked agent.
+        registrations = json.loads(registered.read_text())
+        registrations.pop("local.xplanet.storm")
+        registered.write_text(json.dumps(registrations))
+        calls.write_text("")
+        again = self._setup_tty(scripts, env, "y\n\nn\nn\nn\nn\nn\nn\nn\ny\n")
+        self.assertIn("Skipping eclipse automation", again)
+        self.assertIn(f"load -w {agents}/local.xplanet.storm.plist", calls.read_text())
+        self.assertNotIn(f"load -w {invalid}", calls.read_text())
+        self.assertEqual(invalid.readlink(), stale_target)
+        self.assertEqual(stale_target.read_bytes(), stale_bytes)
+        stale_target.unlink()
+
+        invalid.unlink()
         again = self._setup_tty(scripts, env, "y\n\nn\nn\nn\nn\nn\nn\nn\ny\n")
         self.assertIn(f"Already registered: {label}", again)
         self.assertTrue(invalid.is_symlink())

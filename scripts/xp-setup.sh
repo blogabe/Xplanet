@@ -224,6 +224,11 @@ prepare_launchd_files() (
     local -a copied_optional skipped_optional
     copied_optional=()
     skipped_optional=()
+    skip_optional_agent() {
+        skipped_optional+=("$job")
+        print -ru2 -- "Skipping $job automation: review $1. It was left unchanged."
+        print -- "XPLANET_SETUP_SKIPPED $job"
+    }
 
     # Inspect the entire batch before writing. NORAD and eclipse previously
     # documented manual installation, including a standalone copy in LaunchAgents.
@@ -237,14 +242,19 @@ prepare_launchd_files() (
                 print -- "Keeping existing copied LaunchAgent: $agent"
                 continue
             elif [[ ! -L "$agent" || "$(readlink "$agent")" != "$local_plist" ]]; then
-                skipped_optional+=("$job")
-                print -ru2 -- "Skipping $job automation: review the existing LaunchAgent at $agent. It was left unchanged."
-                print -- "XPLANET_SETUP_SKIPPED $job"
+                skip_optional_agent "the existing LaunchAgent at $agent"
                 continue
             fi
         fi
         if entry_exists "$local_plist"; then
-            verify_plist "$local_plist" "$job" "$command" "$working" local
+            if [[ "$job" == norad || "$job" == eclipse ]]; then
+                if ! (verify_plist "$local_plist" "$job" "$command" "$working" local); then
+                    skip_optional_agent "the existing job definition at $local_plist"
+                    continue
+                fi
+            else
+                verify_plist "$local_plist" "$job" "$command" "$working" local
+            fi
         fi
         if entry_exists "$agent"; then
             [[ -L "$agent" && "$(readlink "$agent")" == "$local_plist" ]] ||
