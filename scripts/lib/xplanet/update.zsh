@@ -80,18 +80,61 @@ update_package_digest() {
     print -r -- "${digest%% *}"
 }
 
-recover_update_rebuild() {
+# Run the destructive portion with no controlling terminal and outside the
+# launcher's process group. Ignoring signals in zsh is not sufficient: a
+# command substitution or Git can install its own handlers.
+rollback_update_worker() {
+    local project_root="$1" git_bin="$2" brew_bin="$3" update_branch="$4"
+    local rollback_start="$5" rollback_target="$6" rollback_package="$7" update_recovery="$8"
     local prefix digest
-    [[ -n "$rollback_start" && "$rollback_package" != unavailable ]] || return 1
-    # Do not let a second signal interrupt a rollback already in progress.
-    setopt localtraps
-    trap '' INT HUP TERM
     prefix=$(HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" --prefix --installed blogabe/xplanet/xplanet) &&
         digest=$(update_package_digest "$prefix") &&
-        [[ "$digest" == "$rollback_package" ]] &&
-        restore_launcher_after_reinstall_failure "$git_bin" || return 1
-    rm -f -- "$update_recovery" || print -u2 -- "Could not clear the completed rollback record."
-    return 0
+        [[ "$digest" == "$rollback_package" ]] || return 10
+    restore_launcher_after_reinstall_failure "$git_bin" || return $?
+    # A stale record is harmless once HEAD has returned to the original commit.
+    rm -f -- "$update_recovery" || return 14
+}
+
+recover_update_rebuild() {
+    local name program='' worker_status
+    # The launcher remains alive and holds the checkout lock until the worker exits.
+    setopt localtraps
+    trap '' INT HUP TERM
+    rollback_detail='no launcher rollback was needed'
+    [[ -n "$rollback_start" ]] || return 1
+    rollback_detail='no rollback was performed: the previous Homebrew install could not be verified'
+    [[ "$rollback_package" != unavailable ]] || return 1
+
+    # Use the functions already loaded by the running launcher, not files that
+    # may have changed when the checkout advanced. All paths/values are argv.
+    for name in update_package_fingerprint update_package_digest restore_launcher_after_reinstall_failure rollback_update_worker; do
+        program+="$name () {
+${functions[$name]}
+}
+"
+    done
+    program+='rollback_update_worker "$@"'
+    "$rollback_python" -I -S -B -c '
+import subprocess
+import sys
+
+raise SystemExit(subprocess.run(
+    sys.argv[1:], start_new_session=True,
+    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+).returncode)
+' /bin/zsh -f -c "$program" xplanet-rollback "$project_root" "$git_bin" "$brew_bin" "$update_branch" \
+        "$rollback_start" "$rollback_target" "$rollback_package" "$update_recovery"
+    worker_status=$?
+    case "$worker_status" in
+        0) return 0 ;;
+        14) print -u2 -- 'Could not clear the completed rollback record.'; return 0 ;;
+        10) ;;
+        11) rollback_detail='no rollback was performed: the launcher branch or commit changed; review the checkout' ;;
+        12) rollback_detail='no rollback was performed: local tracked changes were left intact; review with git status' ;;
+        *) rollback_detail='launcher rollback could not be confirmed; run git status and preserve local changes before retrying'
+           rollback_uncertain=true ;;
+    esac
+    return 1
 }
 
 interrupted_update_rebuild() {
@@ -101,10 +144,11 @@ interrupted_update_rebuild() {
     trap '' INT HUP TERM
     if recover_update_rebuild; then
         message="Interrupted ($signal_name); restored the previous launcher and verified the previous renderer is intact."
-    elif [[ "$rebuild_started" == true ]] && verify_updated_package && clear_verified_update_record; then
-        message="Interrupted ($signal_name); the rebuilt renderer was verified. The desktop was not restarted."
+    elif [[ "$rebuild_started" == true && "$rollback_uncertain" == false ]] &&
+         verify_updated_package && clear_verified_update_record; then
+        message="Interrupted ($signal_name); the rebuilt renderer was verified. The desktop was not restarted. Run xplanet.sh restart if you want to reload the desktop."
     else
-        message="Interrupted ($signal_name); no rollback was performed. Check Homebrew before restarting; rerun update to retry."
+        message="Interrupted ($signal_name); $rollback_detail. Check the launcher and Homebrew before restarting."
     fi
     write_update_record "$update_result" "$message" ||
         print -u2 -- 'Could not save the interrupted update result.'
@@ -127,14 +171,15 @@ update_package_fingerprint() {
 
 restore_launcher_after_reinstall_failure() {
     local git_bin="$1" branch head dirty
-    [[ "$rollback_target" != "$rollback_start" ]] || return 1
-    branch=$("$git_bin" -C "$project_root" symbolic-ref --quiet --short HEAD) || return 1
-    head=$("$git_bin" -C "$project_root" rev-parse --verify 'HEAD^{commit}') || return 1
-    dirty=$("$git_bin" -C "$project_root" status --porcelain=v1 --untracked-files=no) || return 1
-    [[ "$branch" == "$update_branch" && "$head" == "$rollback_target" && -z "$dirty" ]] || return 1
+    [[ "$rollback_target" != "$rollback_start" ]] || return 11
+    branch=$("$git_bin" -C "$project_root" symbolic-ref --quiet --short HEAD) || return 11
+    head=$("$git_bin" -C "$project_root" rev-parse --verify 'HEAD^{commit}') || return 11
+    [[ "$branch" == "$update_branch" && "$head" == "$rollback_target" ]] || return 11
+    dirty=$("$git_bin" -C "$project_root" status --porcelain=v1 --untracked-files=no) || return 13
+    [[ -z "$dirty" ]] || return 12
     # A non-forced checkout also refuses collisions with untracked or ignored files.
     "$git_bin" -C "$project_root" -c core.hooksPath=/dev/null checkout \
-        --no-overwrite-ignore -B "$update_branch" "$rollback_start" >&2
+        --no-overwrite-ignore -B "$update_branch" "$rollback_start" || return 13
 }
 
 prepare_update_repository() {
@@ -158,7 +203,12 @@ prepare_update_repository() {
         fail "configured upstream remote $remote is unavailable"
     dirty=$("$git_bin" -C "$project_root" status --porcelain=v1 --untracked-files=no) ||
         fail "could not inspect local changes"
-    [[ -z "$dirty" ]] || fail "local tracked changes exist; commit or handle them before update"
+    if [[ -n "$dirty" ]]; then
+        if [[ -e "$update_recovery" || -L "$update_recovery" ]]; then
+            fail "local tracked changes exist and an update recovery record remains; review git status before retrying: $update_recovery"
+        fi
+        fail "local tracked changes exist; commit or handle them before update"
+    fi
     tracking_ref=$("$git_bin" -C "$project_root" for-each-ref --format='%(upstream)' "refs/heads/$branch") ||
         fail "could not inspect the configured upstream tracking ref"
     [[ "$tracking_ref" == refs/remotes/* ]] ||
@@ -244,7 +294,7 @@ update_tap_formula() {
     local brew_bin git_bin tap_root prefix receipt formula_path installed_path
     local installed_commit installed_blob current_blob installed_rel current_rel
     local installed_tap tap_dirty running_before
-    local rebuild_started=false
+    local rebuild_started=false rollback_uncertain=false rollback_detail rollback_python
     brew_bin=$(command -v brew) || fail "Homebrew is unavailable; the launcher checkout was not advanced"
     [[ "$brew_bin" == /* && -x "$brew_bin" ]] || fail "Homebrew must be an executable on PATH"
     git_bin=$(command -v git) || fail "Git is required to compare the installed Xplanet formula"
@@ -324,6 +374,16 @@ update_tap_formula() {
     running_before=$(desktop_status) ||
         fail "could not inspect this user's Xplanet desktop before reinstall"
     guard_update_scene_selection
+    if [[ -n "$rollback_start" || "$update_target" != "$update_starting_head" ]]; then
+        # Resolve before advancing or rebuilding. The configured interpreter
+        # already exists on a normal install; bare checkouts can use Python 3.
+        rollback_python=$("$script_dir/run-totalmarker" --python-path 2>/dev/null) ||
+            rollback_python=$(command -v python3) ||
+            fail "Python 3 is required for protected update rollback; the launcher was not advanced"
+        [[ "$rollback_python" == /* && -x "$rollback_python" ]] &&
+            "$rollback_python" -I -S -B -c 'import subprocess' ||
+            fail "Python 3 cannot start the protected rollback worker; the launcher was not advanced"
+    fi
     setopt localtraps
     trap 'interrupted_update_rebuild INT 130' INT
     trap 'interrupted_update_rebuild HUP 129' HUP
@@ -343,7 +403,7 @@ update_tap_formula() {
         if recover_update_rebuild; then
             fail "Xplanet formula reinstall failed; restored the previous launcher and verified the previous renderer is intact"
         fi
-        fail "Xplanet formula reinstall failed; no rollback was performed. Check the Homebrew installation and launcher before restarting"
+        fail "Xplanet formula reinstall failed; $rollback_detail. Check the launcher and Homebrew before restarting"
     fi
     verify_updated_package || fail "$REPLY"
     clear_verified_update_record || fail "could not clear the verified update record"

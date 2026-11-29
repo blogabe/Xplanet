@@ -440,7 +440,7 @@ sys.exit(4)
         self.assertEqual(self.events.read_text().splitlines(), ["reinstall", "TERM 202", "start"])
         self.assertEqual(json.loads(self.running.read_text()), [])
 
-    def interrupt_rebuild(self, signum, while_running=None, launcher_only=False):
+    def interrupt_rebuild(self, signum, while_running=None, launcher_only=False, after_interrupt=None):
         ready = self.base / "rebuilding"
         resume = self.base / "finish-rebuild"
         overrides = {"TM_BREW_REBUILD_RESUME": str(resume)} if launcher_only else {}
@@ -464,6 +464,8 @@ sys.exit(4)
                 resume.touch()
             else:
                 os.killpg(process.pid, signum)
+            if after_interrupt is not None:
+                after_interrupt(process)
             stdout, stderr = process.communicate(timeout=10)
             return process.returncode, stdout, stderr
         finally:
@@ -495,6 +497,109 @@ sys.exit(4)
     def test_interrupt_rolls_back_after_term(self):
         self.assert_signal_rolls_back(signal.SIGTERM)
 
+    def prepare_rollback_git_wrapper(self, *, phase, partial_failure=False):
+        self.checkout_ready = self.base / "rollback-git-ready"
+        self.checkout_resume = self.base / "rollback-git-resume"
+        self.environment.update({
+            "TM_REAL_GIT": shutil.which("git"),
+            "TM_ROLLBACK_READY": str(self.checkout_ready),
+            "TM_ROLLBACK_RESUME": str(self.checkout_resume),
+            "TM_ROLLBACK_PHASE": phase,
+            "TM_ROLLBACK_PARTIAL": "yes" if partial_failure else "",
+        })
+        fake_git = self.fake_bin / "git"
+        fake_git.write_text("#!" + sys.executable + "\n" + r"""
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+args = sys.argv[1:]
+root = os.environ["TM_UPDATE_ROOT"]
+phase = os.environ["TM_ROLLBACK_PHASE"]
+is_checkout = "checkout" in args and "--no-overwrite-ignore" in args
+is_status = "status" in args
+is_rollback = (
+    len(args) > 2 and args[:2] == ["-C", root]
+    and (is_checkout or (phase == "status" and is_status))
+    and (Path(root) / ".git/xplanet-update-recovery").exists()
+    and (Path(root) / "tracked.txt").read_text() == "updated\n"
+)
+git = os.environ["TM_REAL_GIT"]
+if is_rollback and (is_checkout if phase == "checkout" else is_status):
+    if os.environ["TM_ROLLBACK_PARTIAL"] == "yes":
+        # Simulate Git exiting after changing the working files, without
+        # changing HEAD or the index. The recovery path must never force a reset.
+        subprocess.run(
+            [git, "-C", root, "restore", "--source=" + args[-1], "--worktree", "--", "tracked.txt"],
+            check=True,
+        )
+        sys.exit(128)
+    Path(os.environ["TM_ROLLBACK_READY"]).write_text(str(os.getpgrp()))
+    end = time.monotonic() + 10
+    while not Path(os.environ["TM_ROLLBACK_RESUME"]).exists():
+        if time.monotonic() > end:
+            sys.exit(124)
+        time.sleep(0.01)
+os.execv(git, [git, *args])
+""")
+        fake_git.chmod(0o700)
+
+    def assert_repeat_signal_recovers(self, signum, phase):
+        self.change_formula()
+        before = self.git(self.root, "rev-parse", "HEAD")
+        self.publish("tracked.txt", "updated\n")
+        self.prepare_rollback_git_wrapper(phase=phase)
+
+        def interrupt_worker(process):
+            deadline = time.monotonic() + 10
+            try:
+                while not self.checkout_ready.exists() and process.poll() is None and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                self.assertTrue(self.checkout_ready.exists(), "rollback Git did not start")
+                self.assertNotEqual(int(self.checkout_ready.read_text()), process.pid)
+                os.killpg(process.pid, signum)
+            finally:
+                self.checkout_resume.touch()
+
+        code, _, error = self.interrupt_rebuild(signum, after_interrupt=interrupt_worker)
+        self.assertEqual(code, 128 + signum, error)
+        self.assertIn("restored the previous launcher", error)
+        self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), before)
+        self.assertEqual(self.git(self.root, "status", "--porcelain", "--untracked-files=no"), "")
+        self.assertEqual((self.root / "tracked.txt").read_text(), "original\n")
+        self.assertFalse((self.root / ".git/xplanet-update-recovery").exists())
+
+    def test_repeat_ctrl_c_during_rollback_checkout(self):
+        self.assert_repeat_signal_recovers(signal.SIGINT, "checkout")
+
+    def test_repeat_term_during_rollback_checkout(self):
+        self.assert_repeat_signal_recovers(signal.SIGTERM, "checkout")
+
+    def test_repeat_hangup_during_rollback_check(self):
+        self.assert_repeat_signal_recovers(signal.SIGHUP, "status")
+
+    def test_incomplete_rollback_reports_uncertainty_and_preserves_tree(self):
+        self.change_formula()
+        self.publish("tracked.txt", "updated\n")
+        target = self.git(self.publisher, "rev-parse", "HEAD")
+        self.prepare_rollback_git_wrapper(phase="checkout", partial_failure=True)
+        code, _, error = self.interrupt_rebuild(signal.SIGINT)
+        self.assertEqual(code, 130, error)
+        self.assertIn("launcher rollback could not be confirmed", error)
+        self.assertNotIn("no rollback was performed", error)
+        self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), target)
+        self.assertEqual(self.git(self.root, "show", ":tracked.txt"), "updated")
+        self.assertEqual((self.root / "tracked.txt").read_text(), "original\n")
+        record = self.root / ".git/xplanet-update-recovery"
+        self.assertTrue(record.is_file())
+        retry = self.update()
+        self.assertEqual(retry.returncode, 2, retry.stderr)
+        self.assertIn("an update recovery record remains", retry.stderr)
+        self.assertTrue(record.is_file())
+        self.assertEqual((self.root / "tracked.txt").read_text(), "original\n")
+
     def test_launcher_only_term_allows_verified_rebuild_without_restart(self):
         self.change_formula()
         self.publish("upstream.txt", "advanced\n")
@@ -503,6 +608,7 @@ sys.exit(4)
         status, _, error = self.interrupt_rebuild(signal.SIGTERM, launcher_only=True)
         self.assertEqual(status, 143, error)
         self.assertIn("the rebuilt renderer was verified", error)
+        self.assertIn("Run xplanet.sh restart", error)
         self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), target)
         self.assertEqual(self.events.read_text().splitlines(), ["reinstall"])
         self.assertFalse((self.root / ".git/xplanet-update-recovery").exists())
