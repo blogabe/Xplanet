@@ -274,6 +274,50 @@ class NativePatchTests(unittest.TestCase):
                 doc.prepare({"earth": {key: value}})
         self.assertEqual(self.source.read_bytes(), raw)
 
+    def test_grid_density_notice_matches_renderer_162_boundary_and_keeps_requested_values(self):
+        raw = b"[earth]\r\ngrid=true\r\ngrid1=+090\r\ngrid2=090 # dots\r\n"
+        self.source.write_bytes(raw)
+        doc = NativePatch.load(self.source)
+        for major, minor, effective in (
+            (37, 90, None),
+            (38, 89, None),
+            (38, 90, 89),
+            (45, 90, 64),
+            (60, 90, 36),
+            (90, 15, None),
+            (90, 90, 16),
+        ):
+            with self.subTest(major=major, minor=minor):
+                edits = {"earth": {"grid1": str(major), "grid2": str(minor)}}
+                notices = doc.grid_density_notices(edits)
+                if effective is None:
+                    self.assertEqual(notices, ())
+                else:
+                    self.assertEqual(len(notices), 1)
+                    rendered = f"Xplanet 1.6.2 draws grid1={major}, grid2={effective}"
+                    self.assertIn(rendered, notices[0])
+                    self.assertIn(f"instead of grid1={major}, grid2={minor}", notices[0])
+        self.assertEqual(doc.prepare(doc.initial_values()).data, raw)
+        self.assertEqual(self.source.read_bytes(), raw)
+
+    def test_grid_density_notice_never_infers_inherited_or_opaque_densities(self):
+        raw = (
+            b"[default]\ngrid1=90\n"
+            b"[earth]\ngrid=true\ngrid2=90\n"
+            b"[jupiter]\ngrid=false\ngrid1=90\ngrid2=90\n"
+            b"[saturn]\ngrid1=90 grid2=90\n"
+            b"[mars]\ngrid1=90\ngrid2=90\n"
+        )
+        self.source.write_bytes(raw)
+        doc = NativePatch.load(self.source)
+        notices = doc.grid_density_notices(doc.initial_values())
+        self.assertEqual(len(notices), 1)
+        self.assertIn("[mars] When this grid is active", notices[0])
+        for invalid in ("0", "91", "six", "９０"):
+            self.assertEqual(doc.grid_density_notices({"mars": {"grid1": invalid}}), ())
+        # Blank keeps the literal.
+        self.assertEqual(doc.grid_density_notices({"mars": {"grid2": ""}}), notices)
+
     def test_native_zero_grid_values_stay_readonly_and_unchanged(self):
         raw = b"[earth]\ngrid=true\ngrid1=0\ngrid2=0\n"
         self.source.write_bytes(raw)
