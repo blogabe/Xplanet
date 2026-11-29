@@ -265,9 +265,7 @@ class AstronomyCaptureTests(AstronomyCaptureFixture, Sandbox):
         styled = first.rstrip(b"\n") + b" transparent={0,10,255} altcirc=45 align=below\n"
         self.assertEqual(satellite_pair(styled, second, frozen.metadata), (styled, second))
         hex_styled = styled.replace(b"color=Yellow", b"color=0xD985C4")
-        self.assertEqual(
-            satellite_pair(hex_styled, second, frozen.metadata), (hex_styled, second)
-        )
+        self.assertEqual(satellite_pair(hex_styled, second, frozen.metadata), (hex_styled, second))
         for changed in (
             styled.replace(b"altcirc=45", b"altcirc=91"),
             styled.replace(b"0,10,255", b"0,10,256"),
