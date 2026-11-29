@@ -43,6 +43,21 @@ class SharedLabelRefreshTests(Sandbox):
         self.assertIn(custom, compact)
         self.assertNotIn("Earthquake Information Last Updated", compact)
 
+    def test_compact_freshness_does_not_depend_on_duplicate_legacy_color_names(self):
+        settings = self.toml_config(
+            '[labels]\ncompact_output = "markers/compact"\nwarning_quake_hours = 1\n'
+            '[labels.colors]\nok = "Gold"\nwarning = "Gold"\nerror = "Gold"\n')
+        self.fs.write(settings.labels,
+                      b'-53 -13 "Earthquake Information Last Updated UNKNOWN" color=Gold position=pixel\n')
+        self.fs.write(settings.state, json_bytes({"schema": 1, "products": {
+            "quake": {"successful_at": NOW}}}))
+        for elapsed, color in ((0, "0xA0B4C8"), (3601, "0xE5BC75"), (7201, "0xF2A878")):
+            with self.subTest(elapsed=elapsed):
+                run_clouds(self.fs, settings, label_only=True, now=NOW + elapsed)
+                self.assertIn("color=Gold", self.row(settings, "Earthquake"))
+                compact = self.fs.read(settings.compact_labels).decode()
+                self.assertIn(f'-53 -255 "Quakes" align=Right color={color}', compact)
+
     def test_legacy_spelling_is_corrected_without_moving_shared_rows(self):
         settings = self.config()
         old = ('# retain header\n'

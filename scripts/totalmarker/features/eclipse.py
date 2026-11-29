@@ -292,9 +292,9 @@ def _source_key(fs, options, *, parser_version=2, legacy_notice=False):
     return hashlib.sha256(json.dumps(style, sort_keys=True).encode()).hexdigest()
 
 
-def _publisher(fs, settings):
+def _publisher(fs, settings, *, now=None):
     return PairPublisher(fs, settings, "eclipse", settings.eclipse.marker,
-                         settings.eclipse.arc, "marker_sha256", "arc_sha256")
+                         settings.eclipse.arc, "marker_sha256", "arc_sha256", now=now)
 
 
 def _fetch_selected_path(client, options, now):
@@ -340,7 +340,7 @@ def run(fs, settings, *, fetcher=None, now=None):
     with fs.lock(settings.lock):
         now = time.time() if now is None else now
         recover_pending(fs, settings)
-        publisher = _publisher(fs, settings)
+        publisher = _publisher(fs, settings, now=now)
         state = load_state(fs, settings.state)
         record = state["products"].setdefault("eclipse", {})
         old_label = read_labels(fs, settings.labels)

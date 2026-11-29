@@ -50,7 +50,7 @@ def record_creation_time(record, image, digest, now):
 def run(fs, settings, *, label_only=False, fetcher=None, now=None, environment=None):
     with fs.lock(settings.lock):
         now = time.time() if now is None else now
-        publisher = Publisher(fs, settings)
+        publisher = Publisher(fs, settings, now=now)
         recover_pending(fs, settings)
         state = load_state(fs, settings.state)
         record = state["products"].setdefault("clouds", {})

@@ -261,8 +261,8 @@ def load_state(fs, path):
 
 
 class Publisher:
-    def __init__(self, fs, settings):
-        self.fs, self.settings = fs, settings
+    def __init__(self, fs, settings, *, now=None):
+        self.fs, self.settings, self.now = fs, settings, now
 
     def paths(self):
         s = self.settings
@@ -292,7 +292,7 @@ class Publisher:
                 return False
         self.fs.write(self.settings.state, json_bytes(next_state))
         if label is not None:
-            write_labels(self.fs, self.settings, label)
+            write_labels(self.fs, self.settings, label, next_state, now=self.now)
         self.fs.unlink(self.settings.journal)
         return True
 
@@ -308,14 +308,15 @@ class Publisher:
             self.fs.write(paths["image"], image, mtime=source_mtime)
         self.fs.write(self.settings.state, state_bytes)
         if label is not None:
-            write_labels(self.fs, self.settings, label)
+            write_labels(self.fs, self.settings, label, next_state, now=self.now)
         self.fs.unlink(self.settings.journal)
 
 
 class MarkerPublisher:
     """Product-specific marker journal under the shared lock."""
 
-    def __init__(self, fs, settings, product="volcano"):
+    def __init__(self, fs, settings, product="volcano", *, now=None):
+        self.now = now
         if product not in {"volcano", "quake", "santa"}:
             raise StorageError("Unsupported marker product")
         self.fs, self.settings, self.product = fs, settings, product
@@ -353,7 +354,7 @@ class MarkerPublisher:
                 return False
         self.fs.write(self.settings.state, json_bytes(next_state))
         if label is not None:
-            write_labels(self.fs, self.settings, label)
+            write_labels(self.fs, self.settings, label, next_state, now=self.now)
         self.fs.unlink(self.options.journal)
         return True
 
@@ -369,7 +370,7 @@ class MarkerPublisher:
             self.fs.write(paths["marker"], marker)
         self.fs.write(self.settings.state, state_bytes)
         if label is not None:
-            write_labels(self.fs, self.settings, label)
+            write_labels(self.fs, self.settings, label, next_state, now=self.now)
         self.fs.unlink(self.options.journal)
 
 
@@ -378,8 +379,8 @@ class StormPublisher:
 
     LIMIT = 1024 * 1024
 
-    def __init__(self, fs, settings):
-        self.fs, self.settings = fs, settings
+    def __init__(self, fs, settings, *, now=None):
+        self.fs, self.settings, self.now = fs, settings, now
 
     def paths(self):
         return {
@@ -434,7 +435,7 @@ class StormPublisher:
             self.fs.write(self.settings.storm.arc, arc)
         self.fs.write(self.settings.state, json_bytes(next_state))
         if label is not None:
-            write_labels(self.fs, self.settings, label)
+            write_labels(self.fs, self.settings, label, next_state, now=self.now)
         self.fs.unlink(self.settings.storm.journal)
         return True
 
@@ -455,7 +456,8 @@ class PairPublisher:
     LIMIT = 1024 * 1024
 
     def __init__(self, fs, settings, product, first_path, second_path,
-                 first_digest, second_digest):
+                 first_digest, second_digest, *, now=None):
+        self.now = now
         self.fs, self.settings, self.product = fs, settings, product
         self.first_path, self.second_path = first_path, second_path
         self.first_digest, self.second_digest = first_digest, second_digest
@@ -515,7 +517,7 @@ class PairPublisher:
             self.fs.write(self.second_path, second)
         self.fs.write(self.settings.state, json_bytes(next_state))
         if label is not None:
-            write_labels(self.fs, self.settings, label)
+            write_labels(self.fs, self.settings, label, next_state, now=self.now)
         self.fs.unlink(self.journal)
         return True
 

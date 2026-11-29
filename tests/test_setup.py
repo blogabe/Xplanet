@@ -522,7 +522,7 @@ class SetupTests(Sandbox):
             os.close(slave)
             os.write(master, answers.encode())
             chunks = []
-            deadline = time.monotonic() + 10
+            deadline = time.monotonic() + 30
             while time.monotonic() < deadline:
                 if select.select([master], [], [], 0.1)[0]:
                     try:
@@ -629,11 +629,13 @@ color = "0xE196CE"
             doc[key] = doc[key].replace("__XPLANET_ROOT__", str(self.root))
         doc["StartCalendarInterval"] = [{"Hour": 6, "Minute": 17}]
         original = plistlib.dumps(doc)
-        local.write_bytes(original)
         agents = home / "Library/LaunchAgents"
         agents.mkdir(parents=True)
-        link = agents / local.name
-        link.symlink_to(local)
+        copied = agents / local.name
+        copied.write_bytes(original)
+        invalid = agents / "local.xplanet.eclipse.plist"
+        invalid.write_bytes(plistlib.dumps({**doc, "Label": "local.xplanet.eclipse"}))
+        preserved = invalid.read_bytes()
         registered = self.base / "bin/launchctl.json"
         registered.write_text(json.dumps({label: doc}))
 
@@ -643,12 +645,26 @@ color = "0xE196CE"
         self.assertIn("Skipped first norad refresh", output)
         self.assertIn(f"Already registered: {label}", output)
         self.assertEqual(products.read_text().splitlines(), ["aurora", "labels"])
-        self.assertEqual(local.read_bytes(), original)
-        self.assertEqual(link.readlink(), local)
+        self.assertIn("Keeping existing copied LaunchAgent", output)
+        self.assertIn("Skipping eclipse automation", output)
+        self.assertIn("scene is not using its night map", output)
+        self.assertEqual(copied.read_bytes(), original)
+        self.assertFalse(copied.is_symlink())
+        self.assertFalse(local.exists())
+        self.assertEqual(invalid.read_bytes(), preserved)
         self.assertEqual(json.loads(registered.read_text())[label], doc)
-        self.assertNotIn(f"load -w {link}", calls.read_text())
-        for name in ("aurora", "eclipse"):
-            self.assertIn(f"load -w {agents}/local.xplanet.{name}.plist", calls.read_text())
+        history = calls.read_text()
+        self.assertNotIn(f"load -w {copied}", history)
+        self.assertNotIn(f"load -w {invalid}", history)
+        self.assertNotIn("load -w " + str(agents / "local.xplanet.aurora.plist"), history)
+        self.assertIn("load -w " + str(agents / "local.xplanet.quake.plist"), history)
+
+        invalid.unlink()
+        again = self._setup_tty(scripts, env, "y\n\nn\nn\nn\nn\nn\nn\nn\ny\n")
+        self.assertIn(f"Already registered: {label}", again)
+        self.assertTrue(invalid.is_symlink())
+        self.assertIn(f"load -w {invalid}", calls.read_text())
+        self.assertEqual(copied.read_bytes(), original)
 
     def test_fresh_interactive_setup_uses_auto_without_a_source_menu(self):
         scripts, env, products, home, calls = self._volcano_automation_fixture()

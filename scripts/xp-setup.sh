@@ -221,10 +221,28 @@ prepare_launchd_files() (
         if entry_exists "$directory"; then real_dir "$directory"; fi
     done
 
-    # Inspect every selected example, personal plist and LaunchAgent before writing.
+    local -a copied_optional skipped_optional
+    copied_optional=()
+    skipped_optional=()
+
+    # Inspect the entire batch before writing. NORAD and eclipse previously
+    # documented manual installation, including a standalone copy in LaunchAgents.
     for job in "${jobs[@]}"; do
         job_paths "$job"
         verify_plist "$example" "$job" "$command" "$working" example
+        if [[ "$job" == norad || "$job" == eclipse ]] && entry_exists "$agent"; then
+            if [[ -f "$agent" && ! -L "$agent" ]] &&
+               (verify_plist "$agent" "$job" "$command" "$working" local); then
+                copied_optional+=("$job")
+                print -- "Keeping existing copied LaunchAgent: $agent"
+                continue
+            elif [[ ! -L "$agent" || "$(readlink "$agent")" != "$local_plist" ]]; then
+                skipped_optional+=("$job")
+                print -ru2 -- "Skipping $job automation: review the existing LaunchAgent at $agent. It was left unchanged."
+                print -- "XPLANET_SETUP_SKIPPED $job"
+                continue
+            fi
+        fi
         if entry_exists "$local_plist"; then
             verify_plist "$local_plist" "$job" "$command" "$working" local
         fi
@@ -242,6 +260,12 @@ prepare_launchd_files() (
     prepared=0
     for job in "${jobs[@]}"; do
         job_paths "$job"
+        if (( ${skipped_optional[(Ie)$job]} )); then
+            continue
+        elif (( ${copied_optional[(Ie)$job]} )); then
+            verify_plist "$agent" "$job" "$command" "$working" local
+            continue
+        fi
         if ! entry_exists "$local_plist"; then
             render_local_plist
         fi
@@ -791,7 +815,9 @@ if ask "Step 3) Install and register Xplanet automation?"; then
         arguments+=(--exclude-volcano)
     fi
     for product in aurora norad eclipse; do
-        if setup_has "$product"; then
+        if [[ "$product" == aurora ]] && setup_has aurora && ! aurora_bound; then
+            print -- "Aurora refresh is enabled, but the scene is not using its night map; skipping the five-minute job."
+        elif setup_has "$product"; then
             arguments+=("--include-$product")
             jobs+=("$product")
         fi
@@ -806,15 +832,22 @@ if ask "Step 3) Install and register Xplanet automation?"; then
     elif [[ -z "${HOME:-}" || "$HOME" != /* ]]; then
         print -u2 -- "HOME must be an absolute path; no jobs were registered."
         failures+=("launchd home")
-    elif ! prepare_launchd_files "${arguments[@]}"; then
+    elif ! launchd_plan=$(prepare_launchd_files "${arguments[@]}"); then
+        [[ -z "$launchd_plan" ]] || print -r -- "$launchd_plan"
         print -u2 -- "launchd file preparation failed; no jobs were registered by this setup attempt."
         print -u2 -- "The entire selected automation batch was blocked: ${(j:, :)jobs}."
         print -u2 -- "Existing launchd registrations and personal plists were left unchanged; a running desktop does not prove marker jobs are registered."
         print -ru2 -- "Resolve the reported launchd preparation error. If editing a personal plist, preserve its schedule and update the source template, if you maintain one; then retry: ${(q)launcher} setup"
         failures+=("launchd preparation: selected automation batch not registered; see the plist error above")
     else
+        for plan_line in "${(@f)launchd_plan}"; do
+            [[ "$plan_line" == 'XPLANET_SETUP_SKIPPED '* ]] || print -r -- "$plan_line"
+        done
         print -- "The desktop uses the fileless layer. No Finder Automation approval is needed."
         for job in "${jobs[@]}"; do
+            if [[ $'\n'"${launchd_plan}"$'\n' == *$'\n'"XPLANET_SETUP_SKIPPED $job"$'\n'* ]]; then
+                continue
+            fi
             agent="$HOME/Library/LaunchAgents/local.xplanet.$job.plist"
             label="local.xplanet.$job"
             if launchctl print "gui/$EUID/$label" >/dev/null 2>&1; then

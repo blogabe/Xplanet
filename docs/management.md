@@ -155,7 +155,11 @@ the [NORAD LaunchAgent example](../scripts/launchd/local.xplanet.norad.plist.exa
 or the [eclipse LaunchAgent example](../scripts/launchd/local.xplanet.eclipse.plist.example).
 Interactive setup offers a first Aurora, NORAD or eclipse refresh when that
 feature is enabled in the TOML. If you choose to register automation, enabled
-products are included, even if you skip the first refresh. Scripted setup
+NORAD and eclipse jobs are included even if you skip the first refresh. Setup
+keeps compatible copied LaunchAgents in place. If it can't verify a copied
+agent, it reports that job and leaves it untouched while setting up other
+jobs. Aurora is scheduled only when the desktop scene uses its night map;
+an enabled Aurora forecast can still be refreshed manually. Scripted setup
 keeps its existing answer sequence and does not offer these first-refresh
 prompts. The jobs refresh the overlay files; they do not start,
 stop, or restart Xplanet or edit your display settings.

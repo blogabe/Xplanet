@@ -36,6 +36,7 @@ from .observation_capture import TOKEN, NUM, stamp
 LIMIT = 256 * 1024
 META_LIMIT = 8192
 ICON_LIMIT = 1024 * 1024
+RENDERER_HEX_COLOR = re.compile(r"0x[0-9a-fA-F]{6}")
 ICON_NAME = re.compile(r"frozen-norad-([1-9][0-9]{0,4})\.png")
 FILES = {
     "norad": ("frozen-norad.satellites", "frozen-norad.satellites.tle"),
@@ -145,7 +146,11 @@ def satellite_pair(first, second, metadata):
             r'([0-9]{1,6}) "([A-Za-z0-9 ._()/+ -]{0,64})" color=([^ ]+) trail=\{orbit,(-?[0-9]+),(-?[0-9]+),([0-9]+)\}(?: transparent=\{([0-9]+),([0-9]+),([0-9]+)\})?(?: altcirc=([0-9]+))?(?: align=(right|left|above|below|center))?',
             row,
         )
-        if not match or int(match[1]) != catalog_id or not TOKEN.fullmatch(match[3]):
+        if (
+            not match
+            or int(match[1]) != catalog_id
+            or not (TOKEN.fullmatch(match[3]) or RENDERER_HEX_COLOR.fullmatch(match[3]))
+        ):
             raise CaptureError(
                 "Unsupported NORAD selector or image dependency; original files were retained."
             )

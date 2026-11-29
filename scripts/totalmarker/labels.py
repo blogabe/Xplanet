@@ -88,11 +88,15 @@ def storm_timestamp(text):
     return product_timestamp(text, STORM_PREFIX)
 
 
-def color_for(source_created_at, now, warning, colors):
+def freshness(source_created_at, now, warning):
     if source_created_at is None or source_created_at > now:
-        return colors[2]
+        return 2
     age = now - source_created_at
-    return colors[2] if age > 2 * warning else colors[1] if age > warning else colors[0]
+    return 2 if age > 2 * warning else 1 if age > warning else 0
+
+
+def color_for(source_created_at, now, warning, colors):
+    return colors[freshness(source_created_at, now, warning)]
 
 
 def render_product(existing, prefix, timestamp, now, warning, colors, *,
@@ -167,10 +171,10 @@ def _aurora_label(fs, settings, now):
             if (overlay is not None and hashlib.sha256(overlay).hexdigest() == record["overlay_sha256"]
                     and 0 <= record["observed_at"] <= now + 300
                     and record["observed_at"] <= expires < 253402300799):
-                return legacy_time(expires), settings.colors[0 if now < expires else 1]
+                return legacy_time(expires), 0 if now < expires else 1
     except (StorageError, OverflowError, OSError, ValueError):
         pass
-    return "UNKNOWN", settings.colors[2]
+    return "UNKNOWN", 2
 
 
 def _aurora_position(lines, cloud):
@@ -214,7 +218,8 @@ def refresh_aurora(fs, existing, settings, now, *, append=False):
         return "".join(line for i, line in enumerate(lines) if i not in own)
     if not own and not append:
         return existing
-    stamp, color = _aurora_label(fs, settings, now)
+    stamp, severity = _aurora_label(fs, settings, now)
+    color = settings.colors[severity]
     text = f"{AURORA_PREFIX} {stamp}"
     cloud = next((i for i, line in enumerate(lines)
                   if (row := ROW.match(line)) and matches_product(row["text"], PREFIX)
@@ -280,15 +285,15 @@ COMPACT_NAMES = {
 }
 
 
-def compact_labels(text, colors):
+def compact_labels(text, severities):
     """Convert stock display rows without changing the legacy timestamp file."""
-    palette = dict(zip((c.casefold() for c in colors), ("0xA0B4C8", "0xE5BC75", "0xF2A878")))
+    palette = ("0xA0B4C8", "0xE5BC75", "0xF2A878")
     out = []
     for line in text.splitlines(keepends=True):
         row = ROW.match(line)
-        name = next((name for prefix, name in COMPACT_NAMES.items()
-                     if row and matches_product(row["text"], prefix)), None)
-        if row is None or name is None or not row["tail"].rstrip().endswith("position=pixel"):
+        prefix = next((key for key in COMPACT_NAMES
+                       if row and matches_product(row["text"], key)), None)
+        if row is None or prefix is None or not row["tail"].rstrip().endswith("position=pixel"):
             out.append(line)
             continue
         if row["head"].split()[1] != "-13":
@@ -306,19 +311,29 @@ def compact_labels(text, colors):
             out.append(line)
             continue
         y = row["head"].split()[0]
-        match = re.search(r"(?<!\S)color=(\S+)", row["tail"])
-        color = palette.get(match[1].casefold(), "0xA0B4C8") if match else "0xA0B4C8"
-        for x, val, side in ((-255, name, "Right"), (-140, date, "Right"), (-13, clock, "Left")):
+        color = palette[severities[prefix] if m else 2]
+        for x, val, side in ((-255, COMPACT_NAMES[prefix], "Right"), (-140, date, "Right"), (-13, clock, "Left")):
             if val:
                 out.append(f'{y} {x} "{val}" align={side} color={color} image=none position=pixel\n')
     return "".join(out)
 
 
-def write_labels(fs, settings, text):
+def write_labels(fs, settings, text, state, *, now=None):
     """Publish the optional display copy alongside canonical legacy labels."""
     raw = text.encode("utf-8")
     if settings.compact_labels:
-        rendered = compact_labels(text, settings.colors).encode("utf-8")
+        now = time.time() if now is None else now
+        products = state["products"]
+        severities = {
+            PREFIX: freshness(products.get("clouds", {}).get("source_created_at"),
+                              now, settings.warning),
+            AURORA_PREFIX: _aurora_label(fs, settings, now)[1],
+        }
+        for name, prefix in (("quake", QUAKE_PREFIX), ("storm", STORM_PREFIX),
+                             ("volcano", VOLCANO_PREFIX), ("norad", NORAD_PREFIX)):
+            severities[prefix] = freshness(marker_timestamp(products.get(name, {})),
+                                           now, getattr(settings, name).warning)
+        rendered = compact_labels(text, severities).encode("utf-8")
         if len(rendered) > LABEL_LIMIT:
             raise StorageError("Compact label output exceeds its size limit")
         fs.write(settings.compact_labels, rendered)
