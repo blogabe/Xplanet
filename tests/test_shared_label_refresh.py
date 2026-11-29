@@ -43,6 +43,26 @@ class SharedLabelRefreshTests(Sandbox):
         self.assertIn(custom, compact)
         self.assertNotIn("Earthquake Information Last Updated", compact)
 
+    def test_compact_hides_disabled_norad_without_removing_legacy_or_custom_rows(self):
+        base = '[labels]\ncompact_output = "markers/compact"\n'
+        settings = self.toml_config(base + '[norad]\nenabled = false\n')
+        stock = (f'-53 -13 "NORAD Information Last Updated {legacy_time(NOW)}" '
+                 'color=Green image=none position=pixel\n')
+        custom = '-98 -20 "NORAD custom annotation" color=Green position=pixel\n'
+        self.fs.write(settings.labels, (stock + custom).encode())
+        run_clouds(self.fs, settings, label_only=True, now=NOW)
+        legacy = self.fs.read(settings.labels).decode()
+        compact = self.fs.read(settings.compact_labels).decode()
+        self.assertIn(stock, legacy)
+        self.assertIn(custom, legacy)
+        self.assertIn(custom, compact)
+        self.assertNotIn("Satellites", compact)
+        self.assertNotIn("NORAD Information Last Updated", compact)
+
+        settings = self.toml_config(base + '[norad]\nenabled = true\ncatalog_ids = "25544"\n')
+        run_clouds(self.fs, settings, label_only=True, now=NOW)
+        self.assertIn('"Satellites"', self.fs.read(settings.compact_labels).decode())
+
     def test_compact_freshness_does_not_depend_on_duplicate_legacy_color_names(self):
         settings = self.toml_config(
             '[labels]\ncompact_output = "markers/compact"\nwarning_quake_hours = 1\n'

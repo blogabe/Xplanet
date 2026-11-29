@@ -285,7 +285,7 @@ COMPACT_NAMES = {
 }
 
 
-def compact_labels(text, severities):
+def compact_labels(text, severities, *, disabled=()):
     """Convert stock display rows without changing the legacy timestamp file."""
     palette = ("0xA0B4C8", "0xE5BC75", "0xF2A878")
     out = []
@@ -310,6 +310,8 @@ def compact_labels(text, severities):
         else:
             out.append(line)
             continue
+        if prefix in disabled:
+            continue
         y = row["head"].split()[0]
         color = palette[severities[prefix] if m else 2]
         for x, val, side in ((-255, COMPACT_NAMES[prefix], "Right"), (-140, date, "Right"), (-13, clock, "Left")):
@@ -333,7 +335,14 @@ def write_labels(fs, settings, text, state, *, now=None):
                              ("volcano", VOLCANO_PREFIX), ("norad", NORAD_PREFIX)):
             severities[prefix] = freshness(marker_timestamp(products.get(name, {})),
                                            now, getattr(settings, name).warning)
-        rendered = compact_labels(text, severities).encode("utf-8")
+        disabled = {
+            prefix for prefix, active in (
+                (NORAD_PREFIX, settings.norad.enabled),
+                (AURORA_PREFIX, settings.aurora.enabled),
+                (VOLCANO_PREFIX, settings.volcano.enabled),
+            ) if not active
+        }
+        rendered = compact_labels(text, severities, disabled=disabled).encode("utf-8")
         if len(rendered) > LABEL_LIMIT:
             raise StorageError("Compact label output exceeds its size limit")
         fs.write(settings.compact_labels, rendered)

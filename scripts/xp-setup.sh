@@ -48,7 +48,14 @@ prepare_launchd_files() (
     trap 'exit 143' TERM
     trap 'exit 129' HUP
 
-    fail() { print -u2 -- "Launchd preparation refused: $1"; exit 2; }
+    fail() {
+        if [[ "${optional_job_review:-false}" == true ]]; then
+            print -u2 -- "Optional LaunchAgent needs review: $1"
+        else
+            print -u2 -- "Launchd preparation refused: $1"
+        fi
+        exit 2
+    }
     entry_exists() { [[ -e "$1" || -L "$1" ]]; }
     real_dir() { [[ -d "$1" && ! -L "$1" ]] || fail "$1 must be a real directory"; }
     regular() { [[ -f "$1" && ! -L "$1" ]] || fail "$1 must be a real regular file"; }
@@ -221,6 +228,11 @@ prepare_launchd_files() (
         if entry_exists "$directory"; then real_dir "$directory"; fi
     done
 
+    verify_optional_plist() (
+        local optional_job_review=true
+        verify_plist "$@"
+    )
+
     local -a copied_optional skipped_optional
     copied_optional=()
     skipped_optional=()
@@ -237,7 +249,7 @@ prepare_launchd_files() (
         verify_plist "$example" "$job" "$command" "$working" example
         if [[ "$job" == norad || "$job" == eclipse ]] && entry_exists "$agent"; then
             if [[ -f "$agent" && ! -L "$agent" ]] &&
-               (verify_plist "$agent" "$job" "$command" "$working" local); then
+               verify_optional_plist "$agent" "$job" "$command" "$working" local; then
                 copied_optional+=("$job")
                 print -- "Keeping existing copied LaunchAgent: $agent"
                 continue
@@ -248,7 +260,7 @@ prepare_launchd_files() (
         fi
         if entry_exists "$local_plist"; then
             if [[ "$job" == norad || "$job" == eclipse ]]; then
-                if ! (verify_plist "$local_plist" "$job" "$command" "$working" local); then
+                if ! verify_optional_plist "$local_plist" "$job" "$command" "$working" local; then
                     skip_optional_agent "the existing job definition at $local_plist"
                     continue
                 fi
@@ -822,6 +834,7 @@ if ask "Step 2) Update the cloud image using the configured provider?"; then
 fi
 
 automation_requested=false
+skipped_automation=()
 if ask "Step 3) Install and register Xplanet automation?"; then
     automation_requested=true
     source "$script_dir/lib/xplanet/wallpaper-backends.zsh" || fail "missing wallpaper backend helper"
@@ -865,6 +878,7 @@ if ask "Step 3) Install and register Xplanet automation?"; then
         print -- "The desktop uses the fileless layer. No Finder Automation approval is needed."
         for job in "${jobs[@]}"; do
             if [[ $'\n'"${launchd_plan}"$'\n' == *$'\n'"XPLANET_SETUP_SKIPPED $job"$'\n'* ]]; then
+                skipped_automation+=("$job")
                 continue
             fi
             agent="$HOME/Library/LaunchAgents/local.xplanet.$job.plist"
@@ -894,6 +908,10 @@ if (( ${#refresh_products} )); then
     print -u2 -- "Setup did not remove prior product output. If present, it may be stale."
     print -u2 -- "If no previous output exists, that layer is unavailable until a successful refresh."
 fi
+if (( ${#skipped_automation} )); then
+    print -u2 -- "Skipped optional automation (needs review): ${(j:, :)skipped_automation}."
+    print -u2 -- "Existing definitions were preserved. Review the paths above, then rerun setup to register those jobs."
+fi
 if (( ${#failures} )); then
     print -u2 -- "Setup finished with ${#failures} failed core step(s):"
     for failure in "${failures[@]}"; do
@@ -901,7 +919,11 @@ if (( ${#failures} )); then
     done
     exit 1
 fi
-if (( ${#refresh_products} )); then
+if (( ${#skipped_automation} && ${#refresh_products} )); then
+    print -- "Setup complete with refresh and automation warnings."
+elif (( ${#skipped_automation} )); then
+    print -- "Setup complete with automation warnings."
+elif (( ${#refresh_products} )); then
     print -- "Setup complete with refresh warnings."
 else
     print -- "Setup complete."
