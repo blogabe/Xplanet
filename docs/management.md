@@ -260,6 +260,14 @@ stopped**, **1 failed core steps**, **2 invalid setup or ended input**. Exit 3 i
 an intentional change from the previous cancellation status of 0, including
 when setup is reached through install/bootstrap. Early cancellation prepares
 nothing; stopping after configuration review retains preparation already done.
+To restore an existing installation when using the one-line bootstrap, wait
+for `Step 1) Continue with Xplanet preparation?`. In another terminal, copy
+the personal files you want to keep (`xp.conf`, `xp.def`, `totalmarker.toml`
+and `earth`) into the displayed `config/` directory. Then answer yes. Setup
+checks for those files after you confirm and copies examples only for missing
+ones. An installed renderer path change still needs its own confirmation.
+For a fresh setup, answer yes without copying any files.
+
 `setup --check` still uses 1 for preparation needed and 0 for ready;
 `setup --dry-run` uses 0 for a successful inspection.
 

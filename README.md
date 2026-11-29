@@ -39,7 +39,9 @@ private runtimes. A shallow manual clone is available; see [installation details
 ```
 
 The one-liner executes the current GitHub `main` scripts; review them before
-running if you need to verify that version. Follow the setup prompts. Set your cloud URL in
+running if you need to verify that version. At Step 1, restore personal files
+into `~/.xplanet/config/` before answering yes, or continue without copying
+anything for a fresh setup. Set your cloud URL in
 `~/.xplanet/config/totalmarker.toml` before enabling cloud refreshes.
 
 Or clone into a new directory and open guided management:

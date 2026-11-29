@@ -180,11 +180,11 @@ class LauncherInstallTests(Sandbox):
         self.assertEqual(normalize(self.definition.read_text()), normalize(original))
         self.assertEqual(self.calls(), self.expected_brew_calls())
 
-    def test_missing_config_requires_shipped_example_before_setup(self):
+    def test_confirmed_setup_requires_shipped_example_when_no_file_is_restored(self):
         self.prepare_real_setup()
         self.definition.unlink()
         (self.config / "xp.def.example").unlink()
-        result = self.run_install("n\n")
+        result = self.run_install("y\n")
         self.assertEqual(result.returncode, 2)
         self.assertIn("config/xp.def.example", result.stderr)
         self.assertEqual(self.calls(), self.expected_brew_calls())
