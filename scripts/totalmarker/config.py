@@ -115,6 +115,7 @@ class Settings:
     santa: "SantaOptions" = field(default_factory=lambda: SantaOptions())
     unrelated: dict = field(default_factory=dict, repr=False)
     deferred_settings: dict = field(default_factory=dict, repr=False)
+    compact_labels: str | None = None
 
 
 @dataclass(frozen=True)
@@ -293,6 +294,7 @@ TOML_KEYS = {
     "cloud.custom.username_env": "CustomUsernameEnv",
     "cloud.custom.password_env": "CustomPasswordEnv",
     "paths.image": "CloudOutput", "paths.labels": "LabelOutput",
+    "labels.compact_output": "LabelCompactOutput",
     "paths.state": "StateFile", "paths.journal": "JournalFile",
     "paths.lock": "LockFile", "paths.log": "LogFile",
     "labels.enabled": "LabelOnOff", "labels.warning_cloud_seconds": "LabelWarningCloud",
@@ -532,6 +534,16 @@ def _ini_values(raw):
     return values, {key: value for key, value in values.items() if key not in SUPPORTED_KEYS}
 
 
+# Xplanet accepts named colors and lowercase 0x followed by RGB hex digits.
+_NORAD_COLOR = re.compile(r"(?:[A-Za-z][A-Za-z0-9_-]*|0x[0-9A-Fa-f]{6})")
+
+
+def _norad_color(value):
+    if not isinstance(value, str) or not _NORAD_COLOR.fullmatch(value):
+        raise ConfigError("NORAD color is invalid; use a named color or 0xRRGGBB")
+    return value
+
+
 def _norad_style(row):
     allowed = {"enabled", "icon", "caption", "color", "trail", "transparent",
                "altcirc", "align"}
@@ -551,9 +563,8 @@ def _norad_style(row):
                                 not re.fullmatch(r"[A-Za-z0-9 ._()/+ -]{0,64}", caption)):
         raise ConfigError("NORAD caption contains unsupported marker text")
     color = row.get("color")
-    if color is not None and (not isinstance(color, str) or
-                              not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*", color)):
-        raise ConfigError("NORAD color is invalid")
+    if color is not None:
+        _norad_color(color)
     align = row.get("align")
     if align is not None and align not in {"Above", "Below", "Left", "Right", "Center"}:
         raise ConfigError("NORAD alignment is invalid")
@@ -888,7 +899,7 @@ def _read_norad(reader):
                                minimum=1024, maximum=2 * 1024 * 1024),
         max_age=reader.number("NoradMaxAgeSeconds", 14 * 24 * 3600, minimum=3600),
         warning=reader.number("LabelWarningNorad", 24 * 3600),
-        color=reader.token("NoradColor", "Yellow"), groups=norad_groups,
+        color=_norad_color((reader.get("NoradColor") or "Yellow").strip()), groups=norad_groups,
         profiles=norad_profiles)
     if norad.satellite.endswith(".tle"):
         raise ConfigError("NoradOutput must name the satellite selector without .tle")
@@ -998,8 +1009,9 @@ def load_bytes(fs, raw, path):
     if aurora_enabled not in {"on", "off"}:
         raise ConfigError("AuroraEnabled must be On or Off")
     aurora = AuroraOptions(aurora_enabled == "on", get("AuroraBaseNightMap").strip())
+    compact_labels = get("LabelCompactOutput") or None
     outputs = [value for value in
-               [*paths.values(), volcano.marker, volcano.journal,
+               [*paths.values(), compact_labels, volcano.marker, volcano.journal,
                 quake.marker, quake.journal, storm.marker, storm.arc,
                 storm.journal, norad.satellite, norad.satellite + ".tle",
                 norad.journal, eclipse.marker, eclipse.arc,
@@ -1026,4 +1038,4 @@ def load_bytes(fs, raw, path):
         warning=number("LabelWarningCloud", 21600), colors=colors,
         labels_enabled=enabled == "on", volcano=volcano, quake=quake, storm=storm,
         norad=norad, eclipse=eclipse, santa=santa, aurora=aurora,
-        unrelated=values, deferred_settings=deferred)
+        unrelated=values, deferred_settings=deferred, compact_labels=compact_labels)

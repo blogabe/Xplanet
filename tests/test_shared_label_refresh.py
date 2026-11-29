@@ -24,6 +24,40 @@ class SharedLabelRefreshTests(Sandbox):
         return next(line for line in self.fs.read(settings.labels).decode().splitlines()
                     if product in line)
 
+    def test_compact_output_preserves_canonical_and_custom_labels(self):
+        settings = self.toml_config('[labels]\ncompact_output = "markers/compact"\n')
+        custom = '-91 -19 "My custom row" image=none position=pixel\n'
+        old = (f'-53 -13 "Earthquake Information Last Updated {legacy_time(NOW)}" '
+               f'color=Green image=none position=pixel\n{custom}')
+        self.fs.write(settings.labels, old.encode())
+        self.fs.write(settings.state, json_bytes({"schema": 1, "products": {
+            "quake": {"successful_at": NOW}}}))
+        self.assertEqual(run_clouds(self.fs, settings, label_only=True, now=NOW).outcome,
+                         "unchanged")
+        self.assertTrue(self.fs.read(settings.labels).decode().startswith(old))
+        compact = self.fs.read(settings.compact_labels).decode()
+        self.assertIn('-53 -255 "Quakes" align=Right', compact)
+        self.assertIn('-53 -140 "Nov ', compact)
+        self.assertIn('-53 -13 "', compact)
+        self.assertIn('color=0xA0B4C8', compact)
+        self.assertIn(custom, compact)
+        self.assertNotIn("Earthquake Information Last Updated", compact)
+
+    def test_compact_freshness_does_not_depend_on_duplicate_legacy_color_names(self):
+        settings = self.toml_config(
+            '[labels]\ncompact_output = "markers/compact"\nwarning_quake_hours = 1\n'
+            '[labels.colors]\nok = "Gold"\nwarning = "Gold"\nerror = "Gold"\n')
+        self.fs.write(settings.labels,
+                      b'-53 -13 "Earthquake Information Last Updated UNKNOWN" color=Gold position=pixel\n')
+        self.fs.write(settings.state, json_bytes({"schema": 1, "products": {
+            "quake": {"successful_at": NOW}}}))
+        for elapsed, color in ((0, "0xA0B4C8"), (3601, "0xE5BC75"), (7201, "0xF2A878")):
+            with self.subTest(elapsed=elapsed):
+                run_clouds(self.fs, settings, label_only=True, now=NOW + elapsed)
+                self.assertIn("color=Gold", self.row(settings, "Earthquake"))
+                compact = self.fs.read(settings.compact_labels).decode()
+                self.assertIn(f'-53 -255 "Quakes" align=Right color={color}', compact)
+
     def test_legacy_spelling_is_corrected_without_moving_shared_rows(self):
         settings = self.config()
         old = ('# retain header\n'

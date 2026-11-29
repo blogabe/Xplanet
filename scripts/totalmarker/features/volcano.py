@@ -149,7 +149,7 @@ def run(fs, settings, *, fetcher=None, now=None):
     with fs.lock(settings.lock):
         now = time.time() if now is None else now
         recover_pending(fs, settings)
-        publisher = MarkerPublisher(fs, settings)
+        publisher = MarkerPublisher(fs, settings, now=now)
         state = load_state(fs, settings.state)
         record = state["products"].setdefault("volcano", {})
         old_label = read_labels(fs, settings.labels)

@@ -134,6 +134,14 @@ class NoradTests(Sandbox):
         self.assertEqual(self.read_state(settings)["products"]["norad"]["selected_ids"],
                          [25544, 20580])
 
+    def test_hex_color_validation(self):
+        settings = self.options('color = "0x12AbCf"\n')
+        self.assertEqual(settings.norad.color, "0x12AbCf")
+        for color in ("0x12345", "0x1234567", "0xZ23456", "0x123456 align=Left"):
+            with self.subTest(color=color), self.assertRaisesRegex(ConfigError, "NORAD color"):
+                self.options('[[norad.profiles]]\ncatalog_id = 25544\n'
+                             f'color = "{color}"\n')
+
     def test_group_discovery_precedence_dedup_and_profile_styles(self):
         settings = self.options('''
 [[norad.groups]]
@@ -143,13 +151,13 @@ color = "Blue"
 [[norad.groups]]
 source = "stations"
 name_contains = "SOYUZ"
-color = "Violet"
+color = "0xD985C4"
 trail = [-5, 0, 5]
 align = "Below"
 [[norad.profiles]]
 catalog_id = 25544
 caption = "Station"
-color = "Gold"
+color = "0xE196CE"
 transparent = [0, 0, 0]
 altcirc = 0
 ''')
@@ -159,9 +167,9 @@ altcirc = 0
         first = run(self.fs, settings, fetcher=Fetcher(transport), now=EPOCH + 10)
         self.assertEqual((first.outcome, first.count), ("changed", 2))
         selector = self.fs.read(settings.norad.satellite)
-        self.assertIn(b'25544 "Station" color=Gold', selector)
+        self.assertIn(b'25544 "Station" color=0xE196CE', selector)
         self.assertIn(b'transparent={0,0,0} altcirc=0', selector)
-        self.assertIn(b'12345 "SOYUZ MS-TEST" color=Violet trail={orbit,-5,0,5}', selector)
+        self.assertIn(b'12345 "SOYUZ MS-TEST" color=0xD985C4 trail={orbit,-5,0,5}', selector)
         self.assertIn(b'align=below', selector)
         self.assertEqual(selector.count(b"25544 "), 1)
         self.assertEqual(len(transport.calls), 3)

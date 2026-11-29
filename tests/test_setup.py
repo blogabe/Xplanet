@@ -484,6 +484,7 @@ class SetupTests(Sandbox):
         runner = scripts / "run-totalmarker"
         runner.write_text('#!/bin/sh\n'
                           'if [ "$1" = --python-path ]; then printf "%s\\n" "$TM_PYTHON"; exit 0; fi\n'
+                          'if [ "$1" = setup-options ]; then printf "%s\\n" "${TM_SETUP_OPTIONS:-}"; exit 0; fi\n'
                           'printf "%s\\n" "$1" >> "$TM_SETUP_PRODUCTS"\n'
                           'if [ "$1" = "$TM_FAIL_PRODUCT" ]; then\n'
                           "  printf '{\"outcome\": \"failed\", \"message\": \"%s\"}\\n' \"$TM_FAIL_MESSAGE\"\n"
@@ -521,7 +522,7 @@ class SetupTests(Sandbox):
             os.close(slave)
             os.write(master, answers.encode())
             chunks = []
-            deadline = time.monotonic() + 10
+            deadline = time.monotonic() + 30
             while time.monotonic() < deadline:
                 if select.select([master], [], [], 0.1)[0]:
                     try:
@@ -544,6 +545,19 @@ class SetupTests(Sandbox):
                 process.wait()
             os.close(master)
 
+    def _use_real_aurora_prepare(self, scripts, env):
+        runner = scripts / "run-totalmarker"
+        original = runner.read_text()
+        original = "\n".join(line for line in original.split("\n")
+                             if "TM_SETUP_OPTIONS" not in line)
+        runner.write_text(original.replace(
+            'printf "%s\\n" "$1" >> "$TM_SETUP_PRODUCTS"\n',
+            'if [ "$1 $2" = "aurora --prepare" ] || [ "$1" = setup-options ]; then\n'
+            '  PYTHONPATH="$TM_PACKAGE_PATH" exec "$TM_PYTHON" -P -s -B -m totalmarker '
+            '--root "$TM_ROOT" --config config/totalmarker.toml "$@"\n'
+            'fi\n' + 'printf "%s\\n" "$1" >> "$TM_SETUP_PRODUCTS"\n'))
+        env.update(TM_ROOT=str(self.root), TM_PACKAGE_PATH=str(PROJECT / "scripts"))
+
     def test_fresh_setup_enables_aurora_without_clouds_or_live_fetch(self):
         scripts, env, _, home, calls = self._volcano_automation_fixture()
         config = self.root / "config"
@@ -553,15 +567,7 @@ class SetupTests(Sandbox):
         base = self.root / "maps/lights/earth_lights_4800.tiff"
         base.parent.mkdir(parents=True, exist_ok=True)
         base.write_bytes(b"test fallback texture")
-        runner = scripts / "run-totalmarker"
-        original = runner.read_text()
-        runner.write_text(original.replace(
-            'printf "%s\\n" "$1" >> "$TM_SETUP_PRODUCTS"\n',
-            'if [ "$1 $2" = "aurora --prepare" ]; then\n'
-            '  PYTHONPATH="$TM_PACKAGE_PATH" exec "$TM_PYTHON" -P -s -B -m totalmarker '
-            '--root "$TM_ROOT" --config config/totalmarker.toml aurora --prepare\n'
-            'fi\n' + 'printf "%s\\n" "$1" >> "$TM_SETUP_PRODUCTS"\n'))
-        env.update(TM_ROOT=str(self.root), TM_PACKAGE_PATH=str(PROJECT / "scripts"))
+        self._use_real_aurora_prepare(scripts, env)
         done = self._inspect(scripts, env, input="y\n\nn\nn\nn\nn\ny\n")
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn('night_map=.state/totalmarker/aurora/night-current',
@@ -571,6 +577,115 @@ class SetupTests(Sandbox):
         self.assertIn("local.xplanet.aurora.plist", calls.read_text())
         self.assertNotIn("local.xplanet.clouds.plist", calls.read_text())
         self.assertFalse((self.root / ".state/totalmarker/aurora/overlay.png").exists())
+
+    def test_migrated_config_with_hex_satellite_colors_prepares_aurora(self):
+        scripts, env, _, _, _ = self._volcano_automation_fixture()
+        config = self.root / "config"
+        xp_conf = config / "xp.conf"
+        xp_conf.write_text("[earth]\nnight_map=.state/totalmarker/aurora/night-current\n")
+        base = self.root / "maps/lights/earth_lights_4800.tiff"
+        base.parent.mkdir(parents=True, exist_ok=True)
+        base.write_bytes(b"test fallback texture")
+        toml = config / "totalmarker.toml"
+        saved = (config / "totalmarker.example.toml").read_bytes() + b"""
+[[norad.groups]]
+source = "stations"
+name_contains = "SOYUZ"
+color = "0xD985C4"
+
+[[norad.profiles]]
+catalog_id = 99998
+color = "0xE196CE"
+"""
+        toml.write_bytes(saved)
+        self._use_real_aurora_prepare(scripts, env)
+        done = self._inspect(scripts, env, input="y\n\nn\nn\nn\nn\ny\n")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual((self.root / ".state/totalmarker/aurora/night-current").resolve(), base)
+        self.assertEqual(toml.read_bytes(), saved)
+
+    def test_migrated_overlays_preserve_custom_schedule_when_first_refresh_is_declined(self):
+        scripts, env, products, home, calls = self._volcano_automation_fixture()
+        config = self.root / "config"
+        template = (config / "totalmarker.example.toml").read_text()
+        for name in ("aurora", "norad", "eclipse"):
+            start = template.index(f"[{name}]")
+            end = template.find("\n[", start + 1)
+            end = len(template) if end < 0 else end
+            block = template[start:end]
+            if name == "norad":
+                block = block.replace('color = "Yellow"', 'color = "0x123456"')
+            template = template[:start] + block.replace("enabled = false", "enabled = true") + template[end:]
+        template = template.replace('[labels]\n', '[labels]\ncompact_output = "markers/compact"\n')
+        (config / "totalmarker.toml").write_text(template)
+        self._use_real_aurora_prepare(scripts, env)
+
+        label = "local.xplanet.norad"
+        local = scripts / "launchd" / (label + ".plist")
+        doc = plistlib.loads(local.with_suffix(".plist.example").read_bytes())
+        doc["WorkingDirectory"] = str(self.root)
+        doc["ProgramArguments"][0] = str(scripts / "xplanet.sh")
+        for key in ("StandardOutPath", "StandardErrorPath"):
+            doc[key] = doc[key].replace("__XPLANET_ROOT__", str(self.root))
+        doc["StartCalendarInterval"] = [{"Hour": 6, "Minute": 17}]
+        original = plistlib.dumps(doc)
+        agents = home / "Library/LaunchAgents"
+        agents.mkdir(parents=True)
+        copied = agents / local.name
+        copied.write_bytes(original)
+        invalid = agents / "local.xplanet.eclipse.plist"
+        invalid.write_bytes(plistlib.dumps({**doc, "Label": "local.xplanet.eclipse"}))
+        preserved = invalid.read_bytes()
+        registered = self.base / "bin/launchctl.json"
+        registered.write_text(json.dumps({label: doc}))
+
+        output = self._setup_tty(scripts, env, "y\n\nn\nn\nn\ny\nn\nn\nn\ny\n")
+        for feature in ("aurora", "norad", "eclipse"):
+            self.assertIn(f"Refresh {feature} now?", output)
+        self.assertIn("Skipped first norad refresh", output)
+        self.assertIn(f"Already registered: {label}", output)
+        self.assertEqual(products.read_text().splitlines(), ["aurora", "labels"])
+        self.assertIn("Keeping existing copied LaunchAgent", output)
+        self.assertIn("Skipping eclipse automation", output)
+        self.assertIn("scene is not using its night map", output)
+        self.assertEqual(copied.read_bytes(), original)
+        self.assertFalse(copied.is_symlink())
+        self.assertFalse(local.exists())
+        self.assertEqual(invalid.read_bytes(), preserved)
+        self.assertEqual(json.loads(registered.read_text())[label], doc)
+        history = calls.read_text()
+        self.assertNotIn(f"load -w {copied}", history)
+        self.assertNotIn(f"load -w {invalid}", history)
+        self.assertNotIn("load -w " + str(agents / "local.xplanet.aurora.plist"), history)
+        self.assertIn("load -w " + str(agents / "local.xplanet.quake.plist"), history)
+
+        invalid.unlink()
+        stale_target = scripts / "launchd" / invalid.name
+        stale_doc = {**doc, "Label": "local.xplanet.eclipse",
+                     "ProgramArguments": [str(scripts / "xplanet.sh"), "eclipse"],
+                     "WorkingDirectory": str(self.base / "previous-checkout")}
+        stale_bytes = plistlib.dumps(stale_doc)
+        stale_target.write_bytes(stale_bytes)
+        invalid.symlink_to(stale_target)
+        # Another enabled job still registers despite the bad linked agent.
+        registrations = json.loads(registered.read_text())
+        registrations.pop("local.xplanet.storm")
+        registered.write_text(json.dumps(registrations))
+        calls.write_text("")
+        again = self._setup_tty(scripts, env, "y\n\nn\nn\nn\nn\nn\nn\nn\ny\n")
+        self.assertIn("Skipping eclipse automation", again)
+        self.assertIn(f"load -w {agents}/local.xplanet.storm.plist", calls.read_text())
+        self.assertNotIn(f"load -w {invalid}", calls.read_text())
+        self.assertEqual(invalid.readlink(), stale_target)
+        self.assertEqual(stale_target.read_bytes(), stale_bytes)
+        stale_target.unlink()
+
+        invalid.unlink()
+        again = self._setup_tty(scripts, env, "y\n\nn\nn\nn\nn\nn\nn\nn\ny\n")
+        self.assertIn(f"Already registered: {label}", again)
+        self.assertTrue(invalid.is_symlink())
+        self.assertIn(f"load -w {invalid}", calls.read_text())
+        self.assertEqual(copied.read_bytes(), original)
 
     def test_fresh_interactive_setup_uses_auto_without_a_source_menu(self):
         scripts, env, products, home, calls = self._volcano_automation_fixture()
@@ -740,6 +855,7 @@ class SetupTests(Sandbox):
     def _selected_python_jobs(self, shared, override=False):
         scripts, env, _ = self._shell_fixture()
         shutil.copy2(PROJECT / "scripts/run-totalmarker", scripts / "run-totalmarker")
+        shutil.copytree(PROJECT / "scripts/totalmarker", scripts / "totalmarker")
         examples = scripts / "launchd"
         examples.mkdir()
         for source in (PROJECT / "scripts/launchd").glob("*.plist.example"):
@@ -859,6 +975,7 @@ class SetupTests(Sandbox):
         runner.write_text(
             '#!/bin/sh\n'
             'if [ "$1" = --python-path ]; then printf "%s\\n" "$TM_PYTHON"; exit 0; fi\n'
+            'if [ "$1" = setup-options ]; then printf "%s\\n" "${TM_SETUP_OPTIONS:-}"; exit 0; fi\n'
             'printf "%s\\n" "$1" >> "$TM_SETUP_PRODUCTS"\n'
             'if [ "$1" = volcano ]; then\n'
             '  printf "%s\\n" \'{"outcome": "failed", "message": "Source returned HTTP 403; server=cloudflare"}\'\n'
@@ -925,6 +1042,7 @@ class SetupTests(Sandbox):
         runner = scripts / "run-totalmarker"
         runner.write_text('#!/bin/sh\n'
                           'if [ "$1" = --python-path ]; then printf "%s\\n" "$TM_PYTHON"; exit 0; fi\n'
+                          'if [ "$1" = setup-options ]; then printf "%s\\n" "${TM_SETUP_OPTIONS:-}"; exit 0; fi\n'
                           'printf "%s\\n" "$1" >> "$TM_SETUP_PRODUCTS"\n'
                           "printf '{\"outcome\": \"failed\", \"message\": \"%s unavailable\"}\\n' \"$1\"\n"
                           'exit 1\n')
@@ -951,6 +1069,7 @@ class SetupTests(Sandbox):
                 result = (f"printf '%s\\n' {shlex.quote(payload)}\n" if payload is not None else "")
                 runner.write_text('#!/bin/sh\n'
                                   'if [ "$1" = --python-path ]; then printf "%s\\n" "$TM_PYTHON"; exit 0; fi\n'
+                                  'if [ "$1" = setup-options ]; then printf "%s\\n" "${TM_SETUP_OPTIONS:-}"; exit 0; fi\n'
                                   + result + 'exit 1\n')
                 done = self._inspect(scripts, env, input="y\n\nn\ny\nn\nn\nn\n")
                 self.assertEqual(done.returncode, 1, done.stderr)
@@ -973,9 +1092,8 @@ class SetupTests(Sandbox):
         self.assertEqual(direct.stdout, "")
         done = self._inspect(scripts, env, input="y\n\nn\ny\nn\nn\nn\n",
                              cwd=self.base)
-        self.assertEqual(done.returncode, 1, done.stderr)
-        self.assertIn("storm refresh: command exited with status 1 without a valid failed TotalMarker result",
-                      done.stderr)
+        self.assertEqual(done.returncode, 2, done.stderr)
+        self.assertIn("Could not read enabled TotalMarker options", done.stderr)
         self.assertNotIn("Optional refresh warning", done.stderr)
         self.assertNotIn("Setup complete", done.stdout)
 
@@ -1000,10 +1118,9 @@ class SetupTests(Sandbox):
                                   for choice in ("quake", "storm", "volcano", "clouds"))
                 done = self._inspect(scripts, env, input="y\n\n" + choices + "n\n",
                                      cwd=self.base)
-                self.assertEqual(done.returncode, 1, done.stderr)
-                self.assertIn(reason, done.stdout)
-                self.assertIn(f"{product} refresh: {reason} (exit 2)", done.stderr)
-                self.assertIn("Setup finished with 1 failed core step(s):", done.stderr)
+                self.assertEqual(done.returncode, 2, done.stderr)
+                self.assertIn(reason, done.stderr)
+                self.assertIn("Could not read enabled TotalMarker options", done.stderr)
                 self.assertNotIn("Optional refresh warning", done.stderr)
                 self.assertNotIn("Setup complete", done.stdout)
 

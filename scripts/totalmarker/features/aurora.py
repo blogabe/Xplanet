@@ -18,8 +18,8 @@ import zlib
 from ..aurora_status import DIR, OVERLAY, RECORD, MAX_FEED, read_record as _record
 from ..errors import ConfigError, DownloadError, FeedError, StorageError
 from ..http import Fetcher
-from ..labels import LABEL_LIMIT, read_labels, refresh_aurora
-from ..state import recover_pending
+from ..labels import LABEL_LIMIT, read_labels, refresh_aurora, write_labels
+from ..state import load_state, recover_pending
 
 URL = "https://services.swpc.noaa.gov/json/ovation_aurora_latest.json"
 CURRENT = DIR + "/night-current"
@@ -264,8 +264,10 @@ def run(fs, settings, *, overlay_only=False, prepare=False, fetcher=None, now=No
                 raw = label.encode("utf-8")
                 if len(raw) > LABEL_LIMIT:
                     raise StorageError("Label output exceeds its size limit")
-                if label != old:
-                    fs.write(settings.labels, raw)
+                if label != old or settings.compact_labels:
+                    write_labels(fs, settings, label,
+                                 load_state(fs, settings.state) if settings.compact_labels else None,
+                                 now=now)
             if write_log:
                 fs.append(settings.log, (json.dumps({"feature": "aurora", "time": now, **result})
                                          + "\n").encode("utf-8"))

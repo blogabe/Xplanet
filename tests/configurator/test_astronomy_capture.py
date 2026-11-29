@@ -264,10 +264,14 @@ class AstronomyCaptureTests(AstronomyCaptureFixture, Sandbox):
         first, second = (data for _, data in frozen.payload)
         styled = first.rstrip(b"\n") + b" transparent={0,10,255} altcirc=45 align=below\n"
         self.assertEqual(satellite_pair(styled, second, frozen.metadata), (styled, second))
+        hex_styled = styled.replace(b"color=Yellow", b"color=0xD985C4")
+        self.assertEqual(satellite_pair(hex_styled, second, frozen.metadata), (hex_styled, second))
         for changed in (
             styled.replace(b"altcirc=45", b"altcirc=91"),
             styled.replace(b"0,10,255", b"0,10,256"),
             styled.replace(b"color=Yellow", b"color=256,0,0"),
+            styled.replace(b"color=Yellow", b"color=0xD985C"),
+            styled.replace(b"color=Yellow", b"color=0XD985C4"),
             first.replace(b",30,5}", b",30,0}"),
         ):
             with self.assertRaises(CaptureError):

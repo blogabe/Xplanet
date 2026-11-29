@@ -121,10 +121,10 @@ def _source_key(fs, options, alpha5):
     return hashlib.sha256(json.dumps(style, sort_keys=True).encode()).hexdigest()
 
 
-def _publisher(fs, settings):
+def _publisher(fs, settings, *, now=None):
     return PairPublisher(fs, settings, "norad", settings.norad.satellite,
                          settings.norad.satellite + ".tle", "satellite_sha256",
-                         "tle_sha256")
+                         "tle_sha256", now=now)
 
 
 def parse_group(raw):
@@ -286,7 +286,7 @@ def run(fs, settings, *, fetcher=None, now=None):
     with fs.lock(settings.lock):
         now = time.time() if now is None else now
         recover_pending(fs, settings)
-        publisher = _publisher(fs, settings)
+        publisher = _publisher(fs, settings, now=now)
         state = load_state(fs, settings.state)
         record = state["products"].setdefault("norad", {})
         old_label = read_labels(fs, settings.labels)
