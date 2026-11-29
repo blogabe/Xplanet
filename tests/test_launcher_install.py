@@ -134,7 +134,7 @@ class LauncherInstallTests(Sandbox):
     def expected_brew_calls(self):
         return [
             "brew tap blogabe/xplanet",
-            "brew trust blogabe/xplanet",
+            "brew trust --formula blogabe/xplanet/xplanet",
             "brew --prefix --installed blogabe/xplanet/xplanet",
             "brew formula blogabe/xplanet/xplanet",
             "brew info --json=v2 --formula blogabe/xplanet/xplanet",

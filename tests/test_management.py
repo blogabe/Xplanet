@@ -298,7 +298,7 @@ class ManagementTests(Sandbox):
         code, output = self.terminal('1\ny\n\n1\ny\ny\nn\n ')
         self.assertEqual(code, 0, output)
         self.assertEqual(self.calls(), [
-            'brew tap blogabe/xplanet', 'brew trust blogabe/xplanet',
+            'brew tap blogabe/xplanet', 'brew trust --formula blogabe/xplanet/xplanet',
             'brew install --formula --build-from-source blogabe/xplanet/xplanet',
             'brew install python', 'setup'])
         self.assertEqual(output.count('Xplanet management'), 1)
