@@ -61,7 +61,11 @@ management_prerequisites() {
         fi
         management_section "Missing dependencies"
         print -- "Proposed changes (Homebrew recommended):"
-        [[ -n "$renderer" ]] || print -- "  Trust and build the blogabe/xplanet/xplanet formula. macOS approval may be needed."
+        if [[ -z "$renderer" ]]; then
+            print -- "  Add the blogabe/xplanet tap if needed."
+            print -- "  Trust only the blogabe/xplanet/xplanet formula and build it."
+            print -- "  macOS approval may be needed."
+        fi
         [[ -n "$python" ]] || print -- "  Choose Homebrew (recommended) or uv-managed Python."
         if ! management_confirm "Install these missing dependencies?"; then
             management_set_result cancelled "Dependency installation was not started."

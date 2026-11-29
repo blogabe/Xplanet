@@ -246,6 +246,14 @@ class ManagementTests(Sandbox):
         code, output = self.terminal('1\nn\nq\n')
         self.assertEqual(code, 0)
         self.assertIn('Proposed changes', output)
+        self.assertLess(
+            output.index('Add the blogabe/xplanet tap if needed.'),
+            output.index('Trust only the blogabe/xplanet/xplanet formula and build it.'),
+        )
+        self.assertLess(
+            output.index('Trust only the blogabe/xplanet/xplanet formula and build it.'),
+            output.index('Install these missing dependencies?'),
+        )
         self.assertEqual(self.calls(), [])
         self.assertEqual(before, self.snapshot())
 
