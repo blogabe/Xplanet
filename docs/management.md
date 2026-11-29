@@ -801,7 +801,15 @@ receives Ctrl-C, SIGHUP or SIGTERM during the rebuild, the updater waits for
 the foreground command to exit. It restores the previous launcher only when
 the old renderer package is verifiably unchanged and Git can switch back
 without overwriting local files. It never rolls back the Homebrew package
-itself or restarts the display after an interruption.
+itself or restarts the display after an interruption. If it verifies a newly
+rebuilt renderer, use `xplanet.sh restart` when you want to reload the desktop.
+
+Recovery runs Git outside the terminal's process group so another Ctrl-C or
+terminal close cannot interrupt the checkout. A rebuild that would also
+advance the launcher checks for a usable Python 3 before it changes either
+installation. If Git cannot confirm rollback, the updater keeps its recovery
+record. Inspect `git status` and preserve local changes before retrying; the
+updater does not force a reset.
 
 The updater records the rollback point before advancing. If it cannot write
 that record, it stops before rebuilding. A retry finishes the interrupted
