@@ -32,8 +32,9 @@ install_xplanet() {
 
 install_renderer() {
     "$brew_bin" tap blogabe/xplanet || install_failed "Could not add the Xplanet tap."
-    "$brew_bin" trust blogabe/xplanet ||
-        install_failed "Could not trust the Xplanet tap; this Homebrew may not support 'brew trust'."
+    # The build menu loads the formula before install can grant item trust.
+    "$brew_bin" trust --formula blogabe/xplanet/xplanet ||
+        install_failed "Could not trust the Xplanet formula; this Homebrew may not support 'brew trust --formula'."
     local prefix='' receipt='' formula_path='' formula_hash='' build_options_changed=false
     local -a build_options
     load_helpers build-options

@@ -19,8 +19,9 @@ zero/out-of-tool-range values remain read-only and are preserved, not repaired.
 
 Xplanet 1.6.2 caps how many grid samples it draws. For example, with an active
 grid, `grid1=90` and `grid2=90` draw at `grid1=90` and `grid2=16`. When both
-densities are known literals in a section, the editor shows this reduction
-while editing and in the copy review. It does not predict another renderer
+densities are literals in the same section and within the editor's 1–90 range,
+the editor shows this reduction while editing and in the copy review.
+It does not predict another renderer
 version's behavior, infer whether an inherited grid is enabled or change the
 requested values. Normal Scene Studio previews use lower preset densities.
 

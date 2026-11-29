@@ -52,7 +52,6 @@ git --git-dir="$case_dir/launcher.git" update-ref refs/heads/main "$LAUNCHER_STA
 git clone --branch main -- "$case_dir/launcher.git" "$case_dir/install"
 export HOMEBREW_NO_AUTO_UPDATE=1
 brew tap blogabe/xplanet "$case_dir/tap.git"
-brew trust blogabe/xplanet
 ```
 
 Stop on any error. Use the real tap identity `blogabe/xplanet`: receipt
@@ -62,10 +61,24 @@ checkout and in `brew --repository blogabe/xplanet` before starting. Keep
 explicit `brew update` must still be able to fetch the private tap mirror.
 Move only the private mirrors' branches when staging an upgrade.
 
+Use a fresh Homebrew trust configuration for the candidate launcher. Do not
+grant whole-tap trust. Where a rehearsal command needs to load the formula
+before the launcher runs (for example, the source fetch below), use
+`brew trust --formula blogabe/xplanet/xplanet`. Separately run the candidate's
+guided bootstrap from a clean snapshot with neither the tap nor formula trusted,
+to verify the build menu loads before install. Check `brew trust` for the
+formula entry and no whole-tap entry, then verify a subsequent launcher
+`update` with only formula trust. Do not change trust on the host.
+
+When changing the renderer pin, check whether its grid sample cap changed.
+Keep the Configurator's version-specific grid notice and tests aligned with
+the renderer, including the example in [Native values](configurator/native-values.md).
+
 ## Fresh install and visible refresh
 
 1. Start with the candidate tap and launcher refs and no installed Xplanet.
-   Run `brew fetch --force --build-from-source blogabe/xplanet/xplanet` to check
+   Grant formula-only trust as above. Run
+   `brew fetch --force --build-from-source blogabe/xplanet/xplanet` to check
    the source accepted by Homebrew, then run `./scripts/xplanet.sh install
    --defaults` from the guest launcher checkout in a Terminal. Allow setup to
    finish, but skip optional live data refreshes, login jobs and automatic
