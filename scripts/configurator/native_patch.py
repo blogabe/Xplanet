@@ -170,6 +170,36 @@ class NativePatch:
             for section in self.sections
         }
 
+    def grid_density_notices(self, edits):
+        """Describe renderer 1.6.2 for known literals, without inferring inheritance."""
+        grids = {}
+        for slot in self.slots:
+            if slot.reason or slot.section not in edits:
+                continue
+            if slot.key not in ("grid", "grid1", "grid2"):
+                continue
+            literal = edits[slot.section].get(slot.key) or slot.literal
+            if literal:
+                try:
+                    grids.setdefault(slot.section, {})[slot.key] = parse_value(slot.key, literal)
+                except (ValueError, OverflowError):
+                    pass  # Invalid fields are reported by prepare(), not the advisory.
+        notices = []
+        for section, grid in grids.items():
+            major, minor = grid.get("grid1"), grid.get("grid2")
+            if grid.get("grid") == "false" or major is None or minor is None:
+                continue
+            # Mirrors PlanetProperties::GridSteps in Xplanet 1.6.2. The
+            # candidate bound is 2 + 6*g + g*(16*g + 6)*d for g=grid1, d=grid2.
+            maximum = (2_100_000 - 6 * major - 2) // (major * (16 * major + 6))
+            if minor > maximum:
+                notices.append(
+                    f"[{section}] When this grid is active, Xplanet 1.6.2 draws "
+                    f"grid1={major}, grid2={maximum} instead of grid1={major}, grid2={minor}. "
+                    "The copy keeps the requested values."
+                )
+        return tuple(notices)
+
     def prepare(self, edits):
         if not isinstance(edits, dict) or not set(edits) <= set(self.sections):
             raise ValueError("Unknown native section.")
@@ -241,7 +271,9 @@ class NativePatch:
     def review(self, proposal):
         """Bounded byte-edit evidence from the snapshot, not a generic text diff."""
         proposal = self.verify_proposal(proposal)
+        edits = {section: dict(values) for section, values in proposal.edits}
         lines = [
+            *self.grid_density_notices(edits),
             f"Source snapshot: {len(self.original)} bytes; SHA-256 {hashlib.sha256(self.original).hexdigest()}",
             f"Proposed copy: {len(proposal.data)} bytes; SHA-256 {hashlib.sha256(proposal.data).hexdigest()}",
         ]

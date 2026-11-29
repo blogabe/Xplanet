@@ -16,6 +16,7 @@ NativePatchPath > VerticalScroll, NativePatchScreen > VerticalScroll {
  border: round $accent; padding: 1 2; background: $surface;
 }
 NativePatchScreen Static { margin-bottom: 1; }
+NativePatchScreen #native-grid-density { color: $warning; }
 """
 
 
@@ -82,6 +83,8 @@ class NativePatchScreen(ModalScreen[Path | None]):
                 yield Label(key + " — " + context)
                 yield Input("", id="native-value-" + key)
                 yield Static("", id="native-context-" + key, markup=False)
+                if key == "grid2":
+                    yield Static("", id="native-grid-density", markup=False)
             yield Label("NEW .conf in the same directory (no companion .def is written)")
             yield Input(
                 str(self.document.source.with_name(self.document.source.stem + "-edited.conf")),
@@ -120,6 +123,15 @@ class NativePatchScreen(ModalScreen[Path | None]):
                 )
             )
 
+        self.update_grid_notice()
+
+    def update_grid_notice(self):
+        notice = self.query_one("#native-grid-density", Static)
+        section_edits = {self.current: self.edits[self.current]}
+        text = "\n".join(self.document.grid_density_notices(section_edits))
+        notice.update(text)
+        notice.display = bool(text)
+
     def remember(self):
         for key in FIELDS:
             self.edits[self.current][key] = self.query_one("#native-value-" + key, Input).value
@@ -145,6 +157,7 @@ class NativePatchScreen(ModalScreen[Path | None]):
     def on_input_changed(self, event):
         if self.ready:
             self.remember()
+            self.update_grid_notice()
             self.invalidate_review()
 
     def on_button_pressed(self, event):

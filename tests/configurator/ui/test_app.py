@@ -1712,6 +1712,39 @@ class NativeGridAppTests(unittest.IsolatedAsyncioTestCase):
         )
 
 
+    async def test_grid_budget_notices_before_review_and_confirm_keep_requested_values(self):
+        source = self.source()
+        raw = source.read_bytes().replace(
+            b"[jupiter]", b"grid=true\r\ngrid1=3\r\ngrid2=30\r\n[jupiter]"
+        )
+        source.write_bytes(raw)
+        async with self.app.run_test(size=(110, 50)) as pilot:
+            await self.enter(pilot, source)
+            notice = self.app.screen.query_one("#native-grid-density", Static)
+            self.assertFalse(notice.display)
+            self.app.screen.query_one("#native-value-grid1", Input).value = "90"
+            self.app.screen.query_one("#native-value-grid2", Input).value = "90"
+            await pilot.pause()
+            self.assertTrue(notice.display)
+            self.assertIn("Xplanet 1.6.2 draws grid1=90, grid2=16", str(notice.render()))
+
+            self.app.screen.query_one("#native-value-grid2", Input).value = "16"
+            await pilot.pause()
+            self.assertFalse(notice.display)
+            self.app.screen.query_one("#native-value-grid2", Input).value = "90"
+            await click(pilot, "#native-patch-review-button")
+            report = str(self.app.screen.query_one("#native-patch-review", Static).render())
+            self.assertIn("instead of grid1=90, grid2=90", report)
+            self.assertIn("The copy keeps the requested values.", report)
+            await click(pilot, "#native-patch-confirm")
+            await pilot.pause()
+        self.assertEqual(source.read_bytes(), raw)
+        self.assertEqual(
+            (self.root / "native-edited.conf").read_bytes(),
+            raw.replace(b"grid1=3", b"grid1=90").replace(b"grid2=30", b"grid2=90"),
+        )
+
+
 class TerminalTests(unittest.TestCase):
     setUp = prepare_editor
 
