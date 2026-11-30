@@ -535,11 +535,11 @@ def _ini_values(raw):
 
 
 # Xplanet accepts named colors and lowercase 0x followed by RGB hex digits.
-_NORAD_COLOR = re.compile(r"(?:[A-Za-z][A-Za-z0-9_-]*|0x[0-9A-Fa-f]{6})")
+_MARKER_COLOR = re.compile(r"(?:[A-Za-z][A-Za-z0-9_-]*|0x[0-9A-Fa-f]{6})")
 
 
 def _norad_color(value):
-    if not isinstance(value, str) or not _NORAD_COLOR.fullmatch(value):
+    if not isinstance(value, str) or not _MARKER_COLOR.fullmatch(value):
         raise ConfigError("NORAD color is invalid; use a named color or 0xRRGGBB")
     return value
 
@@ -974,7 +974,9 @@ def load_bytes(fs, raw, path):
     colors = tuple(get(key, default) or default for key, default in [
         ("LabelColorOk", "Green"), ("LabelColorWarn", "Yellow"),
         ("LabelColorError", "Red")])
-    if any(not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*", color) for color in colors):
+    if not _MARKER_COLOR.fullmatch(colors[0]):
+        raise ConfigError("Invalid healthy label color; use a named color or 0xRRGGBB")
+    if any(not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*", color) for color in colors[1:]):
         raise ConfigError("Invalid label color")
     enabled = get("LabelOnOff", "On").lower() or "on"
     if enabled not in {"on", "off"}:

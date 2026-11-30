@@ -24,7 +24,9 @@ warning_volcano_days = 3
 warning_norad_days = 1
 
 [labels.colors]
+# Healthy text in both layouts: named color or 0xRRGGBB.
 ok = "Green"
+# Standard layout only; compact warning and error colors are fixed.
 warning = "Yellow"
 error = "Red"
 

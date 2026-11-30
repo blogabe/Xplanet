@@ -285,9 +285,9 @@ COMPACT_NAMES = {
 }
 
 
-def compact_labels(text, severities, *, disabled=()):
+def compact_labels(text, severities, *, ok_color, disabled=()):
     """Convert stock display rows without changing the legacy timestamp file."""
-    palette = ("0xA0B4C8", "0xE5BC75", "0xF2A878")
+    palette = (ok_color, "0xE5BC75", "0xF2A878")
     out = []
     for line in text.splitlines(keepends=True):
         row = ROW.match(line)
@@ -342,7 +342,8 @@ def write_labels(fs, settings, text, state, *, now=None):
                 (VOLCANO_PREFIX, settings.volcano.enabled),
             ) if not active
         }
-        rendered = compact_labels(text, severities, disabled=disabled).encode("utf-8")
+        rendered = compact_labels(
+            text, severities, ok_color=settings.colors[0], disabled=disabled).encode("utf-8")
         if len(rendered) > LABEL_LIMIT:
             raise StorageError("Compact label output exceeds its size limit")
         fs.write(settings.compact_labels, rendered)

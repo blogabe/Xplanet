@@ -193,9 +193,26 @@ Setup initializes this display file when enabled. Outside setup, use
 `./scripts/xplanet.sh label` to create it from saved status without fetching.
 The original marker file remains the source for timestamp updates. Generated
 rows for disabled feeds are hidden in the compact copy, not removed by the
-compact formatter from the original marker file. The Earth
-renderer caption is separate: optionally set `XPLANET_LABEL_COLOR` in
-`config/xp.def` (for example, `0xCDD8E2`).
+compact formatter from the original marker file.
+
+The update label tells you how current the saved data is, not whether the
+most recent fetch succeeded:
+
+| Status | What it means | Standard default | Compact color |
+| --- | --- | --- | --- |
+| Healthy (`ok`) | The saved timestamp is within the product's warning window. | Green | Same as the standard label |
+| Warning (`warning`) | The saved data is older than the warning window, but not older than twice that window. | Yellow | Amber (`0xE5BC75`) |
+| Error (`error`) | The timestamp is missing or invalid, or the saved data is more than twice the warning window old. | Red | Orange (`0xF2A878`) |
+
+Aurora is the exception: a valid forecast is healthy until it expires,
+warning once expired, and error if no valid forecast is available.
+
+Set `ok` under `[labels.colors]` to a named color or a quoted `0xRRGGBB`
+value. If you preferred the old compact blue-gray, use `ok = "0xA0B4C8"`.
+The `warning` and `error` settings only change the standard label.
+To match the bottom-left Earth caption to healthy update rows, use the same
+color in `config/xp.def`, for example `XPLANET_LABEL_COLOR=0xE6EEF5` with
+`ok = "0xE6EEF5"` in the TOML.
 
 ### Explore separately in the scene studio
 
