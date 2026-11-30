@@ -108,7 +108,8 @@ Housekeeping and development
 Detailed help: install --help, update --help, config --help, config --guide,
                setup --help, health --help, diagnostics --help,
                log-view --help, log-trim --help, cleanup --help
-Use config --prepare to prepare the isolated scene-studio UI environment.
+Bare config offers one-time setup in an interactive terminal.
+Use config --prepare to prepare the isolated scene-studio UI environment directly.
 For planetary examples, open Stock scenes in the studio or see
 docs/configurator/stock-scenes.md.
 NORAD and eclipse need opt-in and separate Earth display settings. Interactive
@@ -197,7 +198,11 @@ case "$switch" in
         ;;
     config)
         shift
-        configure_xplanet "$@"
+        if (( $# == 0 )); then
+            configure_xplanet_interactive configurator_confirm
+        else
+            configure_xplanet "$@"
+        fi
         ;;
     install)
         shift

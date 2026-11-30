@@ -114,25 +114,6 @@ management_prerequisites() {
     management_set_result success "Setup completed; desktop start skipped."
 }
 
-# Dependency downloads require a separate decision, even after an update.
-management_configurator() {
-    configure_xplanet
-    local result=$?
-    [[ "$configuration_result" == unavailable ]] || return "$result"
-    if [[ -e "$project_root/.state/configurator/venv" || -L "$project_root/.state/configurator/venv" ]]; then
-        print -- "The existing private environment is not ready. Follow config --guide to rebuild it; preserve recovery drafts."
-        return "$result"
-    fi
-    print -- "The configurator needs a private Textual environment for this checkout."
-    print -- "Preparation downloads pinned packages from PyPI; it does not change desktop setup or the selected Python."
-    if ! management_confirm "Prepare the configurator now?"; then
-        configuration_result=cancelled
-        return 3
-    fi
-    configure_xplanet --prepare || return $?
-    configure_xplanet
-}
-
 management_update_available() {
     local branch upstream
     branch=$(git -C "$project_root" symbolic-ref --quiet HEAD 2>/dev/null) &&
@@ -197,7 +178,7 @@ manage_xplanet() {
                # Textual owns its own alternate screen; do not nest it inside
                # management's screen and accidentally clear normal shell history.
                management_screen_close
-               management_configurator
+               configure_xplanet_interactive management_confirm
                result=$?
                management_screen_open
                case "$configuration_result" in

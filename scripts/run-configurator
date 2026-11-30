@@ -61,7 +61,7 @@ if [ "$runtime_safe" != true ] || [ ! -x "$python_bin" ] || ! "$python_bin" -P -
     elif [ -e "$project_root/.state/configurator/venv" ] || [ -L "$project_root/.state/configurator/venv" ]; then
         printf '%s\n' 'The existing environment needs attention. For rebuilding instructions: scripts/xplanet.sh config --guide' \
             'Preserve .state/configurator/drafts; preparation does not replace an existing environment.' >&2
-    else
+    elif [ "${XPLANET_CONFIGURATOR_OFFER_PREPARE:-}" != 1 ]; then
         printf '%s\n' 'Prepare the isolated environment: ./scripts/xplanet.sh config --prepare' \
             'Preparation downloads pinned dependencies from PyPI. Then run ./scripts/xplanet.sh config again.' \
             'More instructions: ./scripts/xplanet.sh config --guide' >&2

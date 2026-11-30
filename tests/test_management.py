@@ -1121,6 +1121,107 @@ class ManagementTests(Sandbox):
                 else:
                     self.assertNotRegex(plain,r'\n\n +Next start +')
 
+    def direct_configurator(self, answer, *options):
+        master, slave, _ = open_terminal()
+        try:
+            if answer:
+                os.write(master, answer)
+            result = subprocess.run([str(self.entry), 'config', *options],
+                                    stdin=slave, stdout=slave, stderr=subprocess.PIPE,
+                                    env=self.env, timeout=5, text=True)
+            output = b''
+            while select.select([master], [], [], 0)[0]:
+                output += os.read(master, 65536)
+            return result.returncode, output.decode() + result.stderr
+        finally:
+            os.close(slave)
+            os.close(master)
+
+    def configurable_launcher_fixture(self):
+        self.write_script(self.scripts / 'run-configurator',
+            'case "${1:-}" in\n'
+            '  --prepare) echo prepare >> "$TRACE"; [ "$PREPARE_RESULT" = 0 ] || exit 2; '
+            'touch "$TRACE.ready"; exit 0;;\n'
+            '  --help) echo "config help"; exit 0;;\n'
+            'esac\n'
+            'echo open >> "$TRACE"\n'
+            '[ -f "$TRACE.ready" ] && exit 0\nexit 4\n')
+        self.env['PREPARE_RESULT'] = '0'
+
+    def test_direct_configurator_declines_by_default_and_on_eof(self):
+        self.configurable_launcher_fixture()
+        before = self.snapshot()
+        for answer in (b'n\n', b'\n', b'\x04'):
+            with self.subTest(answer=answer):
+                code, output = self.direct_configurator(answer)
+                self.assertEqual(code, 3, output)
+                self.assertIn('Prepare the configurator now? [y/N]', output)
+                self.assertIn('downloads pinned packages from PyPI', output)
+        self.assertEqual(self.calls(), ['open'] * 3)
+        self.assertEqual(before, self.snapshot())
+
+    def test_direct_configurator_prepares_then_opens_and_does_not_prompt_again(self):
+        self.configurable_launcher_fixture()
+        code, output = self.direct_configurator(b'y\n')
+        self.assertEqual(code, 0, output)
+        self.assertIn('Prepare the configurator now?', output)
+        code, output = self.direct_configurator(b'')
+        self.assertEqual(code, 0, output)
+        self.assertNotIn('Prepare the configurator now?', output)
+        self.assertEqual(self.calls(), ['open', 'prepare', 'open', 'open'])
+
+    def test_direct_configurator_real_wrapper_prompts_then_launches(self):
+        runner = self.scripts / 'run-configurator'
+        runner.write_bytes((PROJECT / 'scripts/run-configurator').read_bytes())
+        prep_python = self.bin / 'fixture-python'
+        self.env['PREP_PYTHON'] = str(prep_python)
+        self.write_script(self.scripts / 'run-totalmarker', 'printf "%s\\n" "$PREP_PYTHON"\n')
+        self.write_script(prep_python,
+            '[ "$6" = --prepare ] || exit 95\n'
+            'echo prepare >> "$TRACE"\n'
+            'mkdir -p "$7/.state/configurator/venv/bin"\n'
+            'cat > "$7/.state/configurator/venv/bin/python" <<\'PYTHON\'\n'
+            '#!/bin/sh\n'
+            '[ "$6" = --check ] && exit 0\n'
+            'echo open >> "$TRACE"\n'
+            'PYTHON\n'
+            'chmod +x "$7/.state/configurator/venv/bin/python"\n')
+        code, output = self.direct_configurator(b'y\n')
+        self.assertEqual(code, 0, output)
+        self.assertIn('Prepare the configurator now? [y/N]', output)
+        self.assertNotIn('Then run ./scripts/xplanet.sh config again', output)
+        self.assertEqual(self.calls(), ['prepare', 'open'])
+
+    def test_direct_configurator_failed_preparation_does_not_reopen(self):
+        self.configurable_launcher_fixture()
+        self.env['PREPARE_RESULT'] = '2'
+        code, output = self.direct_configurator(b'y\n')
+        self.assertEqual(code, 2, output)
+        self.assertEqual(self.calls(), ['open', 'prepare'])
+
+    def test_direct_configurator_excludes_noninteractive_help_and_unsafe_paths(self):
+        self.configurable_launcher_fixture()
+        result = subprocess.run([str(self.entry), 'config'], input='y\n',
+                                capture_output=True, env=self.env, text=True, timeout=5)
+        self.assertEqual(result.returncode, 4)
+        self.assertNotIn('Prepare the configurator now?', result.stdout)
+        code, output = self.direct_configurator(b'', '--help')
+        self.assertEqual(code, 0, output)
+        self.assertNotIn('Prepare the configurator now?', output)
+        state = self.root / '.state'
+        runtime = state / 'configurator'
+        runtime.mkdir(parents=True)
+        for name in ('lock.sha256', 'venv'):
+            with self.subTest(name=name):
+                path = runtime / name
+                path.symlink_to(self.root / 'missing')
+                code, output = self.direct_configurator(b'')
+                self.assertEqual(code, 4, output)
+                self.assertNotIn('Prepare the configurator now?', output)
+                self.assertTrue(path.is_symlink())
+                path.unlink()
+        self.assertEqual(self.calls(), ['open'] * 3)
+
     def test_missing_configurator_can_decline_preparation_without_writes(self):
         self.write_script(self.scripts/'run-configurator', 'exit 4\n')
         before = self.snapshot()

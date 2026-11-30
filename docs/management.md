@@ -41,9 +41,9 @@ are available for deployments such as unusually large cloud maps.
    `logs/xplanet-error.log` before retrying.
 5. Run `./scripts/xplanet.sh health` for saved data status. Only an explicit
    `health --live` checks provider access. Failed refreshes retain older output.
-6. To explore scenes independently, run `./scripts/xplanet.sh config --prepare`
-   once, then `./scripts/xplanet.sh config`. Saving, selecting and restarting are
-   separate actions; the [studio guide](configurator/user-guide.md) explains them.
+6. To explore scenes independently, run `./scripts/xplanet.sh config` and
+   confirm the one-time preparation if prompted. Saving, selecting and restarting
+   are separate actions; the [studio guide](configurator/user-guide.md) explains them.
 
 ## Choose a cloud provider
 
@@ -680,8 +680,10 @@ history is less useful for development and historical comparisons.
 
 ## Troubleshooting
 
-- Configurator unavailable: run `scripts/xplanet.sh config --prepare` explicitly
-  to prepare its pinned private dependencies; updates never install them silently.
+- Configurator unavailable: run `scripts/xplanet.sh config --prepare` to prepare
+  a missing environment directly. For an existing environment that is no longer
+  ready, follow the [studio guide](configurator/user-guide.md#1-open-the-studio)
+  to rebuild it without losing drafts. Updates never install UI dependencies.
 - Missing or changed selected revision: inspect Selected scene / handoff, reopen
   the saved scene and explicitly review/select it again. There is no silent fallback.
 - Accepted start without a visible desktop: check `logs/xplanet-error.log`.
