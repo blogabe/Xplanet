@@ -566,6 +566,12 @@ class StormSourcesTests(Sandbox):
             parse_advisory(original.replace(b"PGTW 300600", b"PGTW 300601"), "abpw")
         with self.assertRaisesRegex(FeedError, "subject disagrees with region"):
             parse_advisory(original, "abio")
+        for delimiter in (b"/", b" "):
+            with self.subTest(delimiter=delimiter):
+                duplicate = b"ISSUED" + delimiter + b"300600ZNOV2026-010600ZDEC2026//\n"
+                ambiguous = original.replace(b"1. WESTERN", duplicate + b"1. WESTERN", 1)
+                with self.assertRaisesRegex(FeedError, "lacks a dated issue interval"):
+                    parse_advisory(ambiguous, "abpw")
 
     def test_jtwc_fully_dated_reissue_keeps_header_and_rss_guards(self):
         # Give an existing reissue fixture an explicit start date of its own.

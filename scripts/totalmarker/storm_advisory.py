@@ -26,7 +26,8 @@ SUBJECT_ISSUE = re.compile(
     r"(?m)^SUBJ/SIGNIFICANT TROPICAL WEATHER ADVISORY FOR THE "
     rf"({INDIAN_REGION}|WESTERN AND SOUTH\s+PACIFIC OCEANS)/{INTERVAL_START}"
     rf"[ \t]*(?:\r?\n[ \t]*)?{INTERVAL_END}")
-ISSUE_CUE = re.compile(r"\b(?:REISSUED|ISSUED|CORRECTED)(?=/|[ \t]+[0-9]{6}Z-)")
+ISSUE_CUE = re.compile(r"\b(?:REISSUED|ISSUED|CORRECTED)"
+                       r"(?=/|[ \t]+[0-9]{6}Z(?:[A-Z]{3}20[0-9]{2})?-)")
 SUBJECT_CUE = re.compile(r"(?m)^SUBJ/")
 REISSUE_SUBJECT = re.compile(
     r"(?m)^SUBJ/SIGNIFICANT TROPICAL WEATHER ADVISORY FOR THE "
