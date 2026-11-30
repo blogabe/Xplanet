@@ -39,7 +39,7 @@ class SharedLabelRefreshTests(Sandbox):
         self.assertIn('-53 -255 "Quakes" align=Right', compact)
         self.assertIn('-53 -140 "Nov ', compact)
         self.assertIn('-53 -13 "', compact)
-        self.assertIn('color=0xA0B4C8', compact)
+        self.assertIn('color=Green', compact)
         self.assertIn(custom, compact)
         self.assertNotIn("Earthquake Information Last Updated", compact)
 
@@ -63,6 +63,27 @@ class SharedLabelRefreshTests(Sandbox):
         run_clouds(self.fs, settings, label_only=True, now=NOW)
         self.assertIn('"Satellites"', self.fs.read(settings.compact_labels).decode())
 
+    def test_hex_healthy_color_is_shared_without_changing_warning_or_error(self):
+        settings = self.toml_config(
+            '[labels]\ncompact_output = "markers/compact"\nwarning_quake_hours = 1\n'
+            '[labels.colors]\nok = "0xE6EEF5"\n')
+        self.fs.write(settings.labels,
+                      b'-53 -13 "Earthquake Information Last Updated UNKNOWN" color=Red position=pixel\n')
+        self.fs.write(settings.state, json_bytes({"schema": 1, "products": {
+            "quake": {"successful_at": NOW}}}))
+        for elapsed, legacy_color, compact_color in (
+            (0, "0xE6EEF5", "0xE6EEF5"),
+            (3601, "Yellow", "0xE5BC75"),
+            (7201, "Red", "0xF2A878"),
+        ):
+            with self.subTest(elapsed=elapsed):
+                run_clouds(self.fs, settings, label_only=True, now=NOW + elapsed)
+                self.assertIn(f"color={legacy_color}", self.row(settings, "Earthquake"))
+                compact = self.fs.read(settings.compact_labels).decode()
+                quake_rows = [row for row in compact.splitlines() if row.startswith("-53 ")]
+                self.assertEqual(len(quake_rows), 3)
+                self.assertTrue(all(f"color={compact_color} " in row for row in quake_rows))
+
     def test_compact_freshness_does_not_depend_on_duplicate_legacy_color_names(self):
         settings = self.toml_config(
             '[labels]\ncompact_output = "markers/compact"\nwarning_quake_hours = 1\n'
@@ -71,7 +92,7 @@ class SharedLabelRefreshTests(Sandbox):
                       b'-53 -13 "Earthquake Information Last Updated UNKNOWN" color=Gold position=pixel\n')
         self.fs.write(settings.state, json_bytes({"schema": 1, "products": {
             "quake": {"successful_at": NOW}}}))
-        for elapsed, color in ((0, "0xA0B4C8"), (3601, "0xE5BC75"), (7201, "0xF2A878")):
+        for elapsed, color in ((0, "Gold"), (3601, "0xE5BC75"), (7201, "0xF2A878")):
             with self.subTest(elapsed=elapsed):
                 run_clouds(self.fs, settings, label_only=True, now=NOW + elapsed)
                 self.assertIn("color=Gold", self.row(settings, "Earthquake"))

@@ -162,6 +162,11 @@ hours = 72
             "storms.enabled": True, "storms.forecast.hours": 72})
         self.assertEqual((self.root / "config.toml").read_bytes(), raw)
 
+    def test_invalid_healthy_label_color_is_rejected(self):
+        for value in ('"#E6EEF5"', '"0xE6EEF"', '"0xE6EEFG"', '"Green image=none"', '42'):
+            with self.subTest(value=value), self.assertRaisesRegex(ConfigError, "label"):
+                self.toml(f"[labels.colors]\nok = {value}\n")
+
     def test_invalid_toml_and_wrong_types_are_sanitized(self):
         for raw in [b'[cloud]\npassword = "DUMMY_UNTERMINATED',
                     b'\xffDUMMY_INVALID_UTF8', b'CloudResolution = [2048, 4096]',
