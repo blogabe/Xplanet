@@ -109,7 +109,7 @@ Detailed help: install --help, update --help, config --help, config --guide,
                setup --help, health --help, diagnostics --help,
                log-view --help, log-trim --help, cleanup --help
 Bare config offers one-time setup in an interactive terminal.
-Use config --prepare to prepare the isolated scene-studio UI environment directly.
+Use config --prepare to set up the isolated scene studio separately.
 For planetary examples, open Stock scenes in the studio or see
 docs/configurator/stock-scenes.md.
 NORAD and eclipse need opt-in and separate Earth display settings. Interactive
