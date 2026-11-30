@@ -15,15 +15,19 @@ from .storm_time import storm_season
 
 MONTH = {name: number for number, name in enumerate(
     ("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"), 1)}
-ISSUE = re.compile(r"(?m)\b(REISSUED|ISSUED|CORRECTED)/([0-9]{2})([0-9]{2})([0-9]{2})Z-"
-                   r"([0-9]{2})([0-9]{2})([0-9]{2})Z([A-Z]{3})(20[0-9]{2})//[ \t]*\r?$")
+DAY_TIME = r"([0-9]{2})([0-9]{2})([0-9]{2})Z"
+MONTH_YEAR = r"([A-Z]{3})(20[0-9]{2})"
+# The start may omit its calendar date or explicitly include month and year.
+INTERVAL_START = rf"{DAY_TIME}(?:{MONTH_YEAR})?-"
+INTERVAL_END = rf"{DAY_TIME}{MONTH_YEAR}//[ \t]*\r?$"
+ISSUE = re.compile(rf"(?m)\b(REISSUED|ISSUED|CORRECTED)/{INTERVAL_START}{INTERVAL_END}")
 INDIAN_REGION = r"INDIAN(?:[ \t]+|[ \t]*\r?\n[ \t]*)OCEAN"
 SUBJECT_ISSUE = re.compile(
     r"(?m)^SUBJ/SIGNIFICANT TROPICAL WEATHER ADVISORY FOR THE "
-    rf"({INDIAN_REGION}|WESTERN AND SOUTH\s+PACIFIC OCEANS)/"
-    r"([0-9]{2})([0-9]{2})([0-9]{2})Z-[ \t]*(?:\r?\n[ \t]*)?"
-    r"([0-9]{2})([0-9]{2})([0-9]{2})Z([A-Z]{3})(20[0-9]{2})//[ \t]*\r?$")
-ISSUE_CUE = re.compile(r"\b(?:REISSUED|ISSUED|CORRECTED)(?=/|[ \t]+[0-9]{6}Z-)")
+    rf"({INDIAN_REGION}|WESTERN AND SOUTH\s+PACIFIC OCEANS)/{INTERVAL_START}"
+    rf"[ \t]*(?:\r?\n[ \t]*)?{INTERVAL_END}")
+ISSUE_CUE = re.compile(r"\b(?:REISSUED|ISSUED|CORRECTED)"
+                       r"(?=/|[ \t]+[0-9]{6}Z(?:[A-Z]{3}20[0-9]{2})?-)")
 SUBJECT_CUE = re.compile(r"(?m)^SUBJ/")
 REISSUE_SUBJECT = re.compile(
     r"(?m)^SUBJ/SIGNIFICANT TROPICAL WEATHER ADVISORY FOR THE "
@@ -131,17 +135,21 @@ def _issue_interval(text, kind, rss_issue):
                            "WESTERN AND SOUTH PACIFIC OCEANS")
         if " ".join(region.split()) != expected_region:
             raise FeedError("Storm JTWC advisory subject disagrees with region")
-    day, hour, minute, end_day, end_hour, end_minute, month, year = parts
+    day, hour, minute, start_month, start_year, end_day, end_hour, end_minute, month, year = parts
     try:
         until = datetime(int(year), MONTH[month], int(end_day), int(end_hour),
                          int(end_minute), tzinfo=timezone.utc)
+        if start_month is not None:
+            # Do not infer a different month when the bulletin supplies one.
+            start_months = [(int(start_year), MONTH[start_month])]
+        else:
+            previous_month = until.month - 1 or 12
+            previous_year = until.year - (until.month == 1)
+            start_months = [(until.year, until.month), (previous_year, previous_month)]
     except (KeyError, ValueError):
         raise FeedError("Storm JTWC advisory validity interval is invalid") from None
-    previous_month = until.month - 1 or 12
-    previous_year = until.year - (until.month == 1)
     starts = []
-    for candidate_year, candidate_month in ((until.year, until.month),
-                                            (previous_year, previous_month)):
+    for candidate_year, candidate_month in start_months:
         try:
             start = datetime(candidate_year, candidate_month, int(day), int(hour),
                              int(minute), tzinfo=timezone.utc)

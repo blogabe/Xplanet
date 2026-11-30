@@ -522,6 +522,70 @@ class StormSourcesTests(Sandbox):
         with self.assertRaisesRegex(FeedError, "header disagrees with issue time"):
             parse_advisory(wrong_header, "abio")
 
+    def test_jtwc_fully_dated_subject_interval_crosses_month_and_year(self):
+        # Synthetic empty Pacific advisory with the observed double-date layout.
+        original = empty_advisory("abpw").replace(
+            b"ISSUED/190900Z-200600ZOCT2026//",
+            b"SUBJ/SIGNIFICANT TROPICAL WEATHER ADVISORY FOR THE WESTERN AND SOUTH \r\n"
+            b"PACIFIC OCEANS/300600ZNOV2026-010600ZDEC2026//",
+        ).replace(b"PGTW 190900", b"PGTW 300600")
+        examples = (
+            (original, (2026, 11, 30, 6), (2026, 12, 1, 6)),
+            (original.replace(b"PGTW 300600", b"PGTW 310600").replace(
+                b"300600ZNOV2026-010600ZDEC2026", b"310600ZDEC2026- \r\n010600ZJAN2027"),
+             (2026, 12, 31, 6), (2027, 1, 1, 6)),
+        )
+        for raw, start, end in examples:
+            with self.subTest(start=start, end=end):
+                advisory = parse_advisory(raw, "abpw")
+                issue, until = (datetime(*value, tzinfo=timezone.utc).timestamp()
+                                for value in (start, end))
+                self.assertEqual((advisory.issue_at, advisory.issued_at,
+                                  advisory.valid_until_at, advisory.reissued),
+                                 (issue, issue, until, False))
+                self.assertTrue(all(area.cyclone_none for area in advisory.areas))
+                self.assertFalse(advisory.invests)
+                _fresh_advisory(advisory, until, "abpw")
+                with self.assertRaisesRegex(FeedError, "advisory is stale"):
+                    _fresh_advisory(advisory, until + 1, "abpw")
+
+        # A start date supplied by the provider is authoritative, not a hint.
+        for supplied in (b"300600ZOCT2026", b"300600ZNOV2025",
+                         b"310600ZNOV2026", b"300600ZBAD2026", b"300559ZNOV2026",
+                         b"010600ZDEC2026", b"020600ZDEC2026"):
+            with self.subTest(supplied=supplied):
+                malformed = original.replace(b"300600ZNOV2026", supplied)
+                with self.assertRaisesRegex(FeedError, "validity interval is invalid"):
+                    parse_advisory(malformed, "abpw")
+        for supplied in (b"300600ZNOV", b"300600Z2026"):
+            with self.subTest(supplied=supplied):
+                malformed = original.replace(b"300600ZNOV2026", supplied)
+                with self.assertRaisesRegex(FeedError, "lacks a dated issue interval"):
+                    parse_advisory(malformed, "abpw")
+        with self.assertRaisesRegex(FeedError, "header disagrees with issue time"):
+            parse_advisory(original.replace(b"PGTW 300600", b"PGTW 300601"), "abpw")
+        with self.assertRaisesRegex(FeedError, "subject disagrees with region"):
+            parse_advisory(original, "abio")
+        for delimiter in (b"/", b" "):
+            with self.subTest(delimiter=delimiter):
+                duplicate = b"ISSUED" + delimiter + b"300600ZNOV2026-010600ZDEC2026//\n"
+                ambiguous = original.replace(b"1. WESTERN", duplicate + b"1. WESTERN", 1)
+                with self.assertRaisesRegex(FeedError, "lacks a dated issue interval"):
+                    parse_advisory(ambiguous, "abpw")
+
+    def test_jtwc_fully_dated_reissue_keeps_header_and_rss_guards(self):
+        # Give an existing reissue fixture an explicit start date of its own.
+        raw = (FIXTURES / "jtwc-abpw-20261026-2230.txt").read_bytes()
+        fully_dated = raw.replace(b"REISSUED/262200Z-", b"REISSUED/262200ZOCT2026-", 1)
+        self.assertNotEqual(raw, fully_dated)
+        self.assertEqual(parse_advisory(fully_dated, "abpw"), parse_advisory(raw, "abpw"))
+        early = fully_dated.replace(b"ABPW10 PGTW 262230", b"ABPW10 PGTW 262159", 1)
+        with self.assertRaisesRegex(FeedError, "header disagrees with issue time"):
+            parse_advisory(early, "abpw", rss_issue=("Issued", "26/2159Z"))
+        advisory = parse_advisory(early, "abpw", rss_issue=("Reissued", "26/2159Z"))
+        self.assertTrue(advisory.reissued)
+        self.assertEqual(advisory.position_at, advisory.issue_at - 60)
+
     def test_authentic_abio_region_wrap_keeps_strict_interval_and_basin_checks(self):
         captured = FIXTURES / "live-20261021-indian-wrap"
         record = json.loads((captured / "manifest.json").read_text())["records"][0]
