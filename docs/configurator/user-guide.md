@@ -22,17 +22,16 @@ From a complete checkout, you need Python 3.11+, an installed Xplanet with PNG
 support, and the shipped assets. Permanent desktop setup, personal xp.def/xp.conf,
 TotalMarker configuration and registered jobs are not required for exploration.
 
+Run `./scripts/xplanet.sh config` in an interactive terminal, or choose
+**Configurator** in management. The first time, it offers to prepare a private
+environment. Nothing downloads until you answer yes. To prepare separately
+or before opening a specific view, run `./scripts/xplanet.sh config --prepare`.
+Updates and desktop setup do not download UI dependencies.
+
 ```sh
-# One-time, explicit preparation of the isolated Textual environment:
-./scripts/xplanet.sh config --prepare
-./scripts/xplanet.sh config
-# For a renderer outside PATH:
+# For a renderer outside PATH, once the environment is ready:
 ./scripts/xplanet.sh config --renderer /absolute/path/to/xplanet
 ```
-
-Choosing **Configurator** in management offers preparation if its private environment
-is absent, after an explicit confirmation. Updates and desktop setup do not
-automatically download UI dependencies.
 
 Preparation uses the compatible interpreter from
 [Python selection](../python-runtime.md) and installs the exact, hash-checked
