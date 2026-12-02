@@ -586,6 +586,34 @@ class StormSourcesTests(Sandbox):
         self.assertTrue(advisory.reissued)
         self.assertEqual(advisory.position_at, advisory.issue_at - 60)
 
+    def test_abpw_hour_only_reissue_requires_exact_wmo_start_and_fresh_interval(self):
+        raw = (FIXTURES / "jtwc-abpw-20261026-2230.txt").read_bytes()
+        # Use the interval and header observed in JTWC's December 1 ABPW reissue.
+        hourly = raw.replace(b"262230", b"011800", 1).replace(
+            b"262200Z-270600ZOCT2026", b"0118Z-0206ZDEC2026", 1)
+        full = hourly.replace(b"0118Z-0206ZDEC2026", b"011800Z-020600ZDEC2026", 1)
+        self.assertNotEqual(hourly, raw)
+        self.assertNotEqual(hourly, full)
+        advisory = parse_advisory(hourly, "abpw")
+        self.assertEqual(advisory, parse_advisory(full, "abpw"))
+        self.assertEqual(advisory.issue_at, datetime(2026, 12, 1, 18, tzinfo=timezone.utc).timestamp())
+        self.assertEqual(advisory.valid_until_at, datetime(2026, 12, 2, 6, tzinfo=timezone.utc).timestamp())
+        _fresh_advisory(advisory, advisory.valid_until_at, "abpw")
+        with self.assertRaisesRegex(FeedError, "stale"):
+            _fresh_advisory(advisory, advisory.valid_until_at + 1, "abpw")
+
+        for bad, message in (
+            (hourly.replace(b"011800", b"011759", 1), "header disagrees"),
+            (hourly.replace(b"011800", b"011801", 1), "header disagrees"),
+            (hourly.replace(b"0206Z", b"0219Z", 1), "interval is invalid"),
+            (hourly.replace(b"0206Z", b"020600Z", 1), "lacks a dated"),
+            (hourly.replace(b"REISSUED/", b"ISSUED/", 1), "lacks a dated"),
+            (hourly.replace(b"RMKS/", b"ISSUED 0118Z-0206ZDEC2026//\r\nRMKS/", 1), "lacks a dated"),
+        ):
+            with self.subTest(message=message, body=hashlib.sha256(bad).hexdigest()):
+                with self.assertRaisesRegex(FeedError, message):
+                    parse_advisory(bad, "abpw", rss_issue=("Reissued", "01/1759Z"))
+
     def test_authentic_abio_region_wrap_keeps_strict_interval_and_basin_checks(self):
         captured = FIXTURES / "live-20261021-indian-wrap"
         record = json.loads((captured / "manifest.json").read_text())["records"][0]
