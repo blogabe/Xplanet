@@ -21,13 +21,18 @@ MONTH_YEAR = r"([A-Z]{3})(20[0-9]{2})"
 INTERVAL_START = rf"{DAY_TIME}(?:{MONTH_YEAR})?-"
 INTERVAL_END = rf"{DAY_TIME}{MONTH_YEAR}//[ \t]*\r?$"
 ISSUE = re.compile(rf"(?m)\b(REISSUED|ISSUED|CORRECTED)/{INTERVAL_START}{INTERVAL_END}")
+# The December 1 ABPW reissue omitted minutes at both endpoints. Accept
+# this narrower format only in its subject and with an exact WMO start match.
+HOUR_REISSUE = re.compile(
+    rf"(?m)\b(REISSUED)/([0-9]{{2}})([0-9]{{2}})Z-"
+    rf"([0-9]{{2}})([0-9]{{2}})Z{MONTH_YEAR}//[ \t]*\r?$")
 INDIAN_REGION = r"INDIAN(?:[ \t]+|[ \t]*\r?\n[ \t]*)OCEAN"
 SUBJECT_ISSUE = re.compile(
     r"(?m)^SUBJ/SIGNIFICANT TROPICAL WEATHER ADVISORY FOR THE "
     rf"({INDIAN_REGION}|WESTERN AND SOUTH\s+PACIFIC OCEANS)/{INTERVAL_START}"
     rf"[ \t]*(?:\r?\n[ \t]*)?{INTERVAL_END}")
 ISSUE_CUE = re.compile(r"\b(?:REISSUED|ISSUED|CORRECTED)"
-                       r"(?=/|[ \t]+[0-9]{6}Z(?:[A-Z]{3}20[0-9]{2})?-)")
+                       r"(?=/|[ \t]+(?:[0-9]{4}|[0-9]{6})Z(?:[A-Z]{3}20[0-9]{2})?-)")
 SUBJECT_CUE = re.compile(r"(?m)^SUBJ/")
 REISSUE_SUBJECT = re.compile(
     r"(?m)^SUBJ/SIGNIFICANT TROPICAL WEATHER ADVISORY FOR THE "
@@ -104,6 +109,7 @@ def reissue_matches_rss(issued_at, rss_issue):
 def _issue_interval(text, kind, rss_issue):
     missing_issue = f"Storm JTWC {kind.upper()} advisory lacks a dated issue interval"
     explicit = list(ISSUE.finditer(text))
+    hourly = list(HOUR_REISSUE.finditer(text))
     subject = list(SUBJECT_ISSUE.finditer(text))
     issue_cues = list(ISSUE_CUE.finditer(text))
     subject_cues = list(SUBJECT_CUE.finditer(text))
@@ -116,7 +122,7 @@ def _issue_interval(text, kind, rss_issue):
         reissued = False
         corrected = False
     else:
-        if len(issue_cues) != 1 or len(explicit) != 1:
+        if len(issue_cues) != 1 or len(explicit) + len(hourly) != 1:
             raise FeedError(missing_issue)
         if subject_cues:
             heading = REISSUE_SUBJECT.search(text)
@@ -125,7 +131,13 @@ def _issue_interval(text, kind, rss_issue):
             region = heading[1]
         else:
             region = None  # Header-only issue intervals have no subject region.
-        status, *parts = explicit[0].groups()
+        if hourly:
+            if kind != "abpw" or not subject_cues or hourly[0].start() != heading.start(2):
+                raise FeedError(missing_issue)
+            status, day, hour, end_day, end_hour, month, year = hourly[0].groups()
+            parts = (day, hour, "00", None, None, end_day, end_hour, "00", month, year)
+        else:
+            status, *parts = explicit[0].groups()
         if subject_cues and heading[2] != status:
             raise FeedError(missing_issue)
         reissued = status == "REISSUED"
@@ -186,7 +198,7 @@ def _issue_interval(text, kind, rss_issue):
         elif (earliest <= candidate < start
               and reissue_matches_rss(candidate.timestamp(), rss_issue)):
             issued.add(candidate)
-    if len(issued) != 1 or (not reissued and next(iter(issued)) != start):
+    if len(issued) != 1 or ((not reissued or hourly) and next(iter(issued)) != start):
         raise FeedError("Storm JTWC advisory header disagrees with issue time")
     return start.timestamp(), until.timestamp(), issued.pop().timestamp(), reissued
 
