@@ -368,6 +368,27 @@ or failed. Cancelling or stopping still retains any preparation already complete
 Installer failures keep their output on screen until acknowledged; direct install
 and setup retain their documented exit statuses.
 
+### Optional zsh tab completion
+
+At the end of guided setup, you can copy the bundled
+[`_xplanet.sh`](../scripts/completions/_xplanet.sh) into an existing completion
+directory. In the interactive zsh where you want to use it, run:
+
+```zsh
+print -rl -- $fpath
+```
+
+Paste an absolute path (or a path starting with `~/`) from that list into the
+setup prompt, or press Enter to skip. Choose a writable directory you own,
+without symbolic links. Setup never creates a directory, replaces an existing
+completion file, edits startup files, or runs `compinit` for you. Scripted setup
+and preparation checks skip this offer.
+
+Open a new zsh session that already runs `compinit`, then press Tab after
+`xplanet.sh ` to complete a command. This also works when invoking the script
+by path. Completion does not put the launcher on `PATH`. To install the file
+manually instead, copy it to the chosen directory as `_xplanet.sh`.
+
 ## Desktop commands
 
 Shell `preview` and `render` write replaceable images and renderer scratch beneath

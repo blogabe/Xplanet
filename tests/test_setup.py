@@ -492,6 +492,7 @@ class SetupTests(Sandbox):
         scripts.mkdir()
         shutil.copy2(PROJECT / "scripts/xp-setup.sh", scripts / "xp-setup.sh")
         copy_launcher(scripts / "xplanet.sh")
+        shutil.copytree(PROJECT / "scripts/completions", scripts / "completions")
         runner = scripts / "run-totalmarker"
         runner.write_text('#!/bin/sh\n'
                           'if [ "$1" = --python-path ]; then printf "%s\\n" "$TM_PYTHON"; exit 0; fi\n'
@@ -525,13 +526,13 @@ class SetupTests(Sandbox):
                    TM_LAUNCHCTL_CALLS=str(calls), TM_LIST_FAIL_LABEL="")
         return scripts, env, products, home, calls
 
-    def _setup_tty(self, scripts, env, answers):
+    def _setup_tty(self, scripts, env, answers, *, completion=""):
         master, slave = pty.openpty()
         process = subprocess.Popen([str(scripts / "xp-setup.sh")], env=env,
                                    stdin=slave, stdout=slave, stderr=slave)
         try:
             os.close(slave)
-            os.write(master, answers.encode())
+            os.write(master, (answers + completion + "\n").encode())
             chunks = []
             deadline = time.monotonic() + 30
             while time.monotonic() < deadline:
@@ -554,6 +555,115 @@ class SetupTests(Sandbox):
             if process.poll() is None:
                 process.kill()
                 process.wait()
+            os.close(master)
+
+    def test_completion_offer_is_opt_in_copies_to_selected_fpath_and_preserves_existing(self):
+        scripts, env, _ = self._shell_fixture()
+        home = self.base / "completion home"
+        directory = home / "functions with spaces"
+        directory.mkdir(parents=True)
+        zshrc = home / ".zshrc"
+        zshrc.write_bytes(b"# do not edit or source\n")
+        env.update(HOME=str(home), FPATH=str(directory), ZDOTDIR=str(home))
+        answer = "y\n\nn\nn\nn\nn\nn\n"
+        target = directory / "_xplanet.sh"
+        for mode in ("--dry-run", "--check", "--help"):
+            inspected = self._inspect(scripts, env, mode, input=str(directory) + "\n")
+            self.assertNotIn("Existing fpath directory", inspected.stdout)
+            self.assertFalse(target.exists())
+        scripted = self._inspect(scripts, env, input=answer + str(directory) + "\n")
+        self.assertEqual(scripted.returncode, 0, scripted.stderr)
+        self.assertNotIn("Existing fpath directory", scripted.stdout)
+        self.assertFalse(target.exists())
+        skipped = self._setup_tty(scripts, env, answer)
+        self.assertIn("Existing fpath directory", skipped)
+        self.assertIn("Setup complete.", skipped)
+        self.assertFalse(target.exists())
+        installed = self._setup_tty(scripts, env, answer, completion="~/functions with spaces/")
+        self.assertIn("Installed zsh completion:", installed)
+        self.assertEqual(target.read_bytes(), (scripts / "completions/_xplanet.sh").read_bytes())
+        self.assertEqual(target.stat().st_mode & 0o777, 0o600)
+        self.assertIn("already installed", self._setup_tty(
+            scripts, env, answer, completion=str(directory)))
+        target.write_bytes(b"personal completion\n")
+        preserved = self._setup_tty(scripts, env, answer, completion=str(directory))
+        self.assertIn("was left unchanged", preserved)
+        self.assertEqual(target.read_bytes(), b"personal completion\n")
+        self.assertEqual(zshrc.read_bytes(), b"# do not edit or source\n")
+        self.assertFalse((home / ".zcompdump").exists())
+
+    def test_completion_offer_leaves_missing_linked_and_unwritable_paths_alone(self):
+        scripts, env, _ = self._shell_fixture()
+        answer = "y\n\nn\nn\nn\nn\nn\n"
+        directory = self.base / "completion real directory"
+        directory.mkdir()
+        alias = self.base / "completion alias"
+        alias.symlink_to(directory, target_is_directory=True)
+        missing = self.base / "missing completion directory"
+        target = directory / "_xplanet.sh"
+        for path in (missing, alias):
+            with self.subTest(path=path):
+                result = self._setup_tty(scripts, env, answer, completion=str(path))
+                self.assertIn("Skipped zsh completion", result)
+                self.assertIn("Setup complete.", result)
+                self.assertFalse(target.exists())
+        self.assertFalse(missing.exists())
+        if os.geteuid() != 0:
+            directory.chmod(0o500)
+            self.addCleanup(directory.chmod, 0o700)
+            result = self._setup_tty(scripts, env, answer, completion=str(directory))
+            self.assertIn("Skipped zsh completion", result)
+            self.assertFalse(target.exists())
+            directory.chmod(0o700)
+        outside = self.base / "must-not-create"
+        target.symlink_to(outside)
+        result = self._setup_tty(scripts, env, answer, completion=str(directory))
+        self.assertIn("was left unchanged", result)
+        self.assertEqual(target.readlink(), outside)
+        self.assertFalse(outside.exists())
+
+    def test_zsh_completion_covers_the_launcher_and_expands_words_in_a_real_shell(self):
+        source = PROJECT / "scripts/completions/_xplanet.sh"
+        help_text = subprocess.check_output(
+            [str(PROJECT / "scripts/xplanet.sh"), "--help"], text=True, timeout=5)
+        advertised = {line.split()[0] for line in help_text.split("Detailed help:")[0].splitlines()
+                      if line.startswith("  ") and not line.startswith("   ")}
+        got = [line.strip().split(":")[0].lstrip("'")
+               for line in source.read_text().splitlines() if line.startswith("    '")]
+        self.assertEqual(got, sorted(advertised | {"help", "labels"}))
+        master, slave = pty.openpty()
+        process = subprocess.Popen(
+            ["/bin/zsh", "-dfi"], stdin=slave, stdout=slave, stderr=slave, cwd=PROJECT,
+            env={"PATH": "/usr/bin:/bin", "HOME": str(self.base), "TERM": "xterm"})
+        os.close(slave)
+
+        def read_until(expected_bytes):
+            deadline = time.monotonic() + 5
+            output = b""
+            while expected_bytes not in output and time.monotonic() < deadline:
+                if select.select([master], [], [], .1)[0]:
+                    output += os.read(master, 65536)
+            self.assertIn(expected_bytes, output)
+
+        try:
+            os.write(master, (
+                'PS1="READY> "; fpath=("$PWD/scripts/completions" $fpath); '
+                'autoload -Uz compinit; compinit -D -i; bindkey -e; '
+                'report() { print -r -- ; print -r -- "REPORT:$BUFFER:ENDMARK"; BUFFER="" }; '
+                'zle -N report; bindkey "^G" report; printf "STARTU%s\\n" P\n'
+            ).encode())
+            read_until(b"STARTUP")
+            for prefix, expanded in (
+                (b"xplanet.sh boo", b"xplanet.sh bootstrap"),
+                (b"./scripts/xplanet.sh conf", b"./scripts/xplanet.sh config"),
+                (b"xplanet.sh --he", b"xplanet.sh --help"),
+                (b"xplanet.sh hel", b"xplanet.sh help"),
+            ):
+                os.write(master, prefix + b"\t\x07")
+                read_until(b"REPORT:" + expanded + b" :ENDMARK")
+        finally:
+            process.kill()
+            process.wait()
             os.close(master)
 
     def _use_real_aurora_prepare(self, scripts, env):

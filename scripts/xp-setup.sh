@@ -18,6 +18,8 @@ launchd registration. Xplanet and Python 3.11+ must already be available.
 Setup installs no packages or virtual environment. Existing personal settings
 are retained unless you approve a proposed change.
 Existing launchd registrations are left alone; registration may start Xplanet.
+Interactive setup also offers to copy optional zsh tab completion into an
+existing directory you choose from your shell's fpath. It never edits dotfiles.
 
   --help, -h          Show help before configuration/prerequisite inspection
   --dry-run          Describe directory/file/link preparation without writing
@@ -927,6 +929,60 @@ if (( ${#failures} )); then
     done
     exit 1
 fi
+# fpath is normally local to the caller's interactive shell. Ask for an
+# explicit directory rather than guessing from this script's startup settings.
+offer_zsh_completion() (
+    local directory temporary="" source_file="$script_dir/completions/_xplanet.sh"
+    [[ -f "$source_file" && ! -L "$source_file" ]] || return 0
+    print -- 'Optional zsh tab completion for xplanet.sh. In your interactive zsh, list the search directories with:'
+    print -r -- '  print -rl -- $fpath'
+    if ! read -r 'directory?Existing fpath directory to copy _xplanet.sh into (Enter to skip): ' ||
+            [[ -z "$directory" ]]; then
+        return 0
+    fi
+    if [[ "$directory" == '~/'* ]]; then
+        if [[ "${HOME:-}" != /* ]]; then
+            print -u2 -- 'Skipped zsh completion: enter an absolute directory; HOME is unavailable.'
+            return 0
+        fi
+        directory="$HOME/${directory#\~/}"
+    fi
+    # Accept a trailing slash without accepting symlinks or relative paths.
+    while [[ "$directory" == ?*/ ]]; do directory="${directory%/}"; done
+    if [[ "$directory" != /* || "$directory" == *[[:cntrl:]]* ]] ||
+            ! builtin cd -q -P -- "$directory" 2>/dev/null ||
+            [[ "$PWD" != "$directory" || ! -O . || ! -w . || ! -x . ]]; then
+        print -u2 -- 'Skipped zsh completion: choose an existing, writable directory you own without symlinks.'
+        return 0
+    fi
+    if [[ -e ./_xplanet.sh || -L ./_xplanet.sh ]]; then
+        if [[ -f ./_xplanet.sh && ! -L ./_xplanet.sh ]] &&
+                /usr/bin/cmp -s -- "$source_file" ./_xplanet.sh; then
+            print -r -- "Zsh completion is already installed: $directory/_xplanet.sh"
+        else
+            print -ru2 -- "Skipped zsh completion: existing $directory/_xplanet.sh was left unchanged."
+        fi
+        return 0
+    fi
+    # cd pins the chosen directory. Publish the complete copy with an
+    # exclusive hard link; link never replaces or descends into its target.
+    trap '[[ -z "$temporary" ]] || /bin/rm -f -- "$temporary"' EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    trap 'exit 129' HUP
+    if ! temporary=$(/usr/bin/mktemp .xplanet-completion.XXXXXXXX) ||
+            ! /bin/cat -- "$source_file" > "$temporary" ||
+            ! /bin/link "./$temporary" ./_xplanet.sh; then
+        print -u2 -- 'Could not install zsh completion. Other setup steps are unchanged.'
+        return 0
+    fi
+    print -r -- "Installed zsh completion: $directory/_xplanet.sh"
+    print -- 'Open a new zsh session that already runs compinit to use it. No shell configuration was changed.'
+)
+if [[ "$interactive_setup" == true ]]; then
+    offer_zsh_completion
+fi
+
 if (( ${#skipped_automation} && ${#refresh_products} )); then
     print -- "Setup complete with refresh and automation warnings."
 elif (( ${#skipped_automation} )); then
