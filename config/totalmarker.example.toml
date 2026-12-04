@@ -86,6 +86,11 @@ detail_color_int = "Yellow"
 detail_color_max = "Red"
 detail_align = "Above"
 
+# Earthquake clusters (optional, separate from individual quake markers).
+clusters_enabled = false
+clusters_size_px = 24  # Circle diameter in pixels (8–64).
+clusters_color = "0x865E50"  # Fill RGB; 36% transparent.
+
 [storm]
 # NHC/JTWC are fixed public sources. Missing or stale source coverage retains
 # the last good marker/arc pair.

@@ -133,7 +133,13 @@ def _validate_quake_state(quake):
         quake, ('marker_sha256', 'body_sha256', 'source_key'),
         'Invalid quake state digest',
     )
+    _validate_product_digests(
+        quake, ('cluster_marker_sha256',), 'Invalid quake cluster state digest',
+    )
     _validate_product_count(quake, 1_000_000, 'Invalid quake event count')
+    if "cluster_count" in quake:
+        _validate_product_count({"count": quake["cluster_count"]}, 1_000_000,
+                                "Invalid quake cluster count")
 
 
 def _validate_storm_state(storm):
