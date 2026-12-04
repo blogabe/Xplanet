@@ -107,7 +107,8 @@ any directory. Bare `./scripts/xplanet.sh` opens [terminal management](docs/mana
 save a new copy or cancel; explicitly select a reviewed scene separately from restart. See [Configurator](docs/configurator/README.md)
 for its explicit isolated-runtime preparation and current limits. Management also offers
 [TotalMarker interpreter selection](docs/python-runtime.md): Homebrew is recommended,
-with uv-managed Python available as an explicit choice.
+with uv-managed Python available as an explicit choice. Guided setup also offers
+[optional zsh tab completion](docs/management.md#optional-zsh-tab-completion).
 
 | Command | Action |
 | --- | --- |

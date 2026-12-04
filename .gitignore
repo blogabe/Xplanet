@@ -25,6 +25,8 @@
 !/scripts/xplanet.sh
 !/scripts/xp-setup.sh
 !/scripts/xp-bootstrap.sh
+!/scripts/completions/
+!/scripts/completions/_xplanet.sh
 !/scripts/lib/
 !/scripts/lib/xplanet/
 !/scripts/lib/xplanet/*.zsh
