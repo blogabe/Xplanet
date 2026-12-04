@@ -142,6 +142,19 @@ def _validate_quake_state(quake):
                                 "Invalid quake cluster count")
 
 
+    if "cluster_pending" in quake and type(quake["cluster_pending"]) is not bool:
+        raise StorageError("Invalid quake cluster pending state")
+    warning = quake.get("cluster_warning")
+    if warning is not None and (not isinstance(warning, str) or not 0 < len(warning) <= 500):
+        raise StorageError("Invalid quake cluster warning")
+    retired = quake.get("cluster_retired_assets")
+    if retired is not None and (
+            not isinstance(retired, list) or len(retired) > 512
+            or any(not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest)
+                   for digest in retired)
+            or retired != sorted(set(retired))):
+        raise StorageError("Invalid retired quake cluster assets")
+
 def _validate_storm_state(storm):
     if not isinstance(storm, dict):
         raise StorageError("Invalid storm state")

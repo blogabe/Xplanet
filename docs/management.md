@@ -50,6 +50,13 @@ individual epicenter positions. Events at or above the individual cutoff keep th
 regular rings instead of receiving a second circle. Remove the cluster marker
 line to hide this layer without changing ordinary quake markers.
 
+If the optional cluster layer cannot be built or written, ordinary quake
+markers still refresh. The run reports a `cluster_warning` and retains the
+last good cluster layer. Invalid feed responses do not replace either layer.
+TotalMarker retires unused sprites from known managed layers after a later
+successful cluster refresh, giving an in-progress render time to finish.
+It does not scan for or remove unrelated images.
+
 ## Quick start
 
 1. Install through the [README one-liner](../README.md#install-on-macos), or clone

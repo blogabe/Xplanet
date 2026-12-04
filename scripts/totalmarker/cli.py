@@ -134,8 +134,10 @@ def _main(argv=None):
         else:
             result = run(fs, settings, label_only=args.command == "labels")
         fields = asdict(result)
-        if args.command == "quake" and fields.get("cluster_count") is None:
-            fields.pop("cluster_count", None)
+        if args.command == "quake":
+            for key in ("cluster_count", "cluster_warning"):
+                if fields.get(key) is None:
+                    fields.pop(key, None)
         print(json.dumps({**fields, "deferred_settings_count": len(settings.deferred_settings)}))
         return 1 if result.outcome == "failed" else 0
     except BrokenPipeError:
