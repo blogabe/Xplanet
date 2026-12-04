@@ -10,6 +10,10 @@ from .errors import ConfigError, DownloadError
 from .marker_text import MAX_MARKER_LINE_BYTES, quoted_label, rgb_color_key, transparency_option
 
 
+QUAKE_CLUSTER_MARKER = "markers/quake-clusters"
+QUAKE_CLUSTER_IMAGES = "images/totalmarker-quake-clusters"
+
+
 def _check_detail_budget(key, detail, minimums, suffix):
     """Reject only impossible rows; variable provider text is checked at emission."""
     if not detail:
@@ -176,6 +180,9 @@ class QuakeOptions:
     detail_color_int: str = "Yellow"
     detail_color_max: str = "Red"
     detail_align: str = "Above"
+    clusters_enabled: bool = False
+    clusters_size_px: int = 24
+    clusters_color: str = "0x865E50"
 
     @property
     def url(self):
@@ -325,6 +332,9 @@ TOML_KEYS = {
     "quake.reporting_duration": "QuakeReportingDuration",
     "quake.reporting_size": "QuakeReportingSize",
     "quake.minimum_magnitude": "QuakeMinimumSize",
+    "quake.clusters_enabled": "QuakeClustersEnabled",
+    "quake.clusters_size_px": "QuakeClustersSizePx",
+    "quake.clusters_color": "QuakeClustersColor",
     "quake.output": "QuakeOutput", "quake.journal": "QuakeJournalFile",
     "quake.check_interval_seconds": "QuakeCheckIntervalSeconds",
     "quake.timeout_seconds": "QuakeTimeoutSeconds",
@@ -430,7 +440,8 @@ SUPPORTED_KEYS = {value.lower() for value in TOML_KEYS.values()} | {
 def _scalar(value, canonical):
     if canonical.lower() in {"labelonoff", "volcanoenabled", "volcanonameonoff", "stormnameonoff",
                              "stormtrackonoff", "noradenabled", "eclipseenabled",
-                             "eclipsenoticeenabled", "santaenabled", "auroraenabled"} and isinstance(value, bool):
+                             "eclipsenoticeenabled", "santaenabled", "auroraenabled",
+                             "quakeclustersenabled"} and isinstance(value, bool):
         return "On" if value else "Off"
     if not isinstance(value, (str, int, float, bool)):
         raise ConfigError("A supported configuration setting must be a scalar")
@@ -467,7 +478,8 @@ def _toml_values(raw):
                 elif dotted in {"labels.enabled", "volcano.enabled", "volcano.name_enabled",
                               "storm.name_enabled", "storm.track_enabled",
                               "norad.enabled", "eclipse.enabled", "santa.enabled",
-                              "eclipse.notice_enabled", "aurora.enabled"}:
+                              "eclipse.notice_enabled", "aurora.enabled",
+                              "quake.clusters_enabled"}:
                     valid_type = isinstance(value, bool)
                 elif canonical in {
                         "CloudResolution", "CloudCheckIntervalSeconds",
@@ -477,6 +489,7 @@ def _toml_values(raw):
                         "VolcanoCircleSizeInner", "VolcanoCircleSizeMiddle",
                         "VolcanoCircleSizeOuter", "QuakeCheckIntervalSeconds",
                         "QuakeTimeoutSeconds", "QuakeMaxBytes", "LabelWarningQuake",
+                        "QuakeClustersSizePx",
                         "StormCheckIntervalSeconds", "StormTimeoutSeconds",
                         "StormMaxBytes", "LabelWarningStorm",
                         "NoradCheckIntervalSeconds", "NoradTimeoutSeconds",
@@ -809,6 +822,11 @@ def _read_quake(reader):
     if duration not in {"Day", "Week", "Month"} or size not in {
             "all", "1.0", "2.5", "4.5", "significant"}:
         raise ConfigError("Invalid quake reporting duration or size")
+    clusters = reader.get("QuakeClustersEnabled", "Off").lower()
+    if clusters not in {"on", "off"}:
+        raise ConfigError("QuakeClustersEnabled must be On or Off")
+    if clusters == "on" and (duration == "Day" or size not in {"all", "1.0", "2.5"}):
+        raise ConfigError("Quake clusters need a Week or Month feed with reporting size All, 1.0 or 2.5")
     qimage = reader.get("QuakeImageList").strip()
     if qimage and (Path(qimage).is_absolute() or any(part in {".", ".."} or not
             re.fullmatch(r"[A-Za-z0-9_.-]+", part) for part in Path(qimage).parts)):
@@ -819,6 +837,9 @@ def _read_quake(reader):
             r"<[^>]*>", re.sub(r"<(?:date|time|lat|long|depth|mag|quality|location)>",
                                 "", qdetail)):
         raise ConfigError("QuakeDetailList contains unsupported marker text")
+    cluster_color = reader.get("QuakeClustersColor", QuakeOptions.clusters_color)
+    if not re.fullmatch(r"0x[0-9a-fA-F]{6}", cluster_color):
+        raise ConfigError("quake.clusters_color must be 0xRRGGBB")
     return QuakeOptions(
         duration=duration, size=size, minimum=reader.decimal("QuakeMinimumSize", 6),
         marker=reader.get("QuakeOutput") or QuakeOptions.marker,
@@ -837,7 +858,11 @@ def _read_quake(reader):
         detail_color_min=reader.token("QuakeDetailColorMin", "Green"),
         detail_color_int=reader.token("QuakeDetailColorInt", "Yellow"),
         detail_color_max=reader.token("QuakeDetailColorMax", "Red"),
-        detail_align=reader.token("QuakeDetailAlign", "Above"))
+        detail_align=reader.token("QuakeDetailAlign", "Above"),
+        clusters_enabled=clusters == "on",
+        clusters_size_px=reader.number("QuakeClustersSizePx", QuakeOptions.clusters_size_px,
+                                       minimum=8, maximum=64),
+        clusters_color="0x" + cluster_color[2:].upper())
 
 
 def _read_storm(reader):
@@ -1025,6 +1050,17 @@ def load_bytes(fs, raw, path):
         if any(str(fs.resolve(value)).casefold() == source for value in outputs):
             raise ConfigError("Outputs must not overwrite the configuration file")
     resolved = [fs.resolve(value, write=True) for value in outputs]
+    reserved = [fs.root / QUAKE_CLUSTER_MARKER, fs.root / QUAKE_CLUSTER_IMAGES]
+    if quake.clusters_enabled:
+        fs.resolve(QUAKE_CLUSTER_MARKER, write=True, follow_symlinks=False)
+        fs.resolve(QUAKE_CLUSTER_IMAGES, write=True, follow_symlinks=False)
+    for destination in resolved:
+        folded = tuple(part.casefold() for part in destination.parts)
+        for path_reserved in reserved:
+            expected = tuple(part.casefold() for part in path_reserved.parts)
+            common = min(len(folded), len(expected))
+            if folded[:common] == expected[:common]:
+                raise ConfigError("The quake cluster output paths are reserved")
     if any([part.casefold() for part in value.relative_to(fs.root).parts[:3]]
            == [".state", "totalmarker", "aurora"] for value in resolved):
         raise ConfigError("The aurora runtime directory is reserved")

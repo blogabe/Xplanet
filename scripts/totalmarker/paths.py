@@ -51,7 +51,7 @@ class RootFS:
                     break
                 if stat.S_ISLNK(mode):
                     if not follow_symlinks:
-                        raise StorageError("Symlink aliases are not allowed for this write")
+                        raise StorageError("Symlink aliases are not allowed for this access")
                     target = Path(os.readlink(current))
                     target = target if target.is_absolute() else current.parent / target
                     target = Path(os.path.normpath(target))
@@ -85,9 +85,9 @@ class RootFS:
         finally:
             os.close(fd)
 
-    def read(self, path, limit=34 * 1024 * 1024):
+    def read(self, path, limit=34 * 1024 * 1024, *, follow_symlinks=True):
         try:
-            with self.parent(path) as (parent, name):
+            with self.parent(path, follow_symlinks=follow_symlinks) as (parent, name):
                 fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=parent)
                 with os.fdopen(fd, "rb") as file:
                     if not stat.S_ISREG(os.fstat(file.fileno()).st_mode):

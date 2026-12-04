@@ -28,6 +28,28 @@ settings remain supported without rounding. Use only one spelling for a setting.
 The [advanced TotalMarker overrides](technical-notes.md#advanced-totalmarker-overrides)
 are available for deployments such as unusually large cloud maps.
 
+## Show earthquake clusters
+
+Set `clusters_enabled = true` in the existing `[quake]` section of
+`config/totalmarker.toml`. Keep a Week or Month feed with reporting size All,
+1.0 or 2.5 so it includes the smaller events. Existing configurations leave
+clusters off. The next normal quake refresh picks up the change.
+
+A cluster groups at least three M3.0+ earthquakes from the last seven days
+of the USGS feed, all within 15 km of an M4.0+ member. The strongest eligible
+events get first pick of nearby members, and each event is counted at most once.
+To avoid overlapping labels, only the strongest eligible cluster is shown
+within 50 km of a cluster already on the map. Its count is not enlarged.
+Add `marker_file=quake-clusters` alongside `marker_file=quake` in the
+Earth section of your scene to show the separate cluster layer. In `[quake]`,
+`clusters_size_px = 24` sets the circle diameter (8–64), and
+`clusters_color = "0x865E50"` sets its RGB color. The fill is 36% transparent.
+There is one short count per group, not a combined magnitude or hazard alert.
+Overlapping circles are a display symbol anchored at the group location, not
+individual epicenter positions. Events at or above the individual cutoff keep their
+regular rings instead of receiving a second circle. Remove the cluster marker
+line to hide this layer without changing ordinary quake markers.
+
 ## Quick start
 
 1. Install through the [README one-liner](../README.md#install-on-macos), or clone
