@@ -144,9 +144,9 @@ class RootFS:
         except OSError:
             raise StorageError("Contained atomic publication failed") from None
 
-    def unlink(self, path):
+    def unlink(self, path, *, follow_symlinks=True):
         try:
-            with self.parent(path, write=True) as (parent, name):
+            with self.parent(path, write=True, follow_symlinks=follow_symlinks) as (parent, name):
                 os.unlink(name, dir_fd=parent)
                 os.fsync(parent)
         except FileNotFoundError:

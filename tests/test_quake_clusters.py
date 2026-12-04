@@ -2,13 +2,15 @@
 from pathlib import Path
 import re
 import struct
+from unittest.mock import patch
 
 from totalmarker.config import QUAKE_CLUSTER_MARKER
-from totalmarker.errors import ConfigError
+from totalmarker.errors import ConfigError, StorageError
 from totalmarker.features.quake import run
 from totalmarker.http import Fetcher, Response
 from totalmarker.quake_clusters import find_clusters
 from totalmarker.quake_geojson import parse_geojson
+from totalmarker.state import json_bytes
 
 from .support import Sandbox, ScriptedTransport
 from .test_quake import NOW, feature, feed, response
@@ -141,3 +143,137 @@ class QuakeClusterTests(Sandbox):
         self.assertEqual((result.count, result.cluster_count), (1, None))
         self.assertIn(b'"6.0"', marker)
         self.assertNotIn(b"quakes", marker)
+
+    def test_cluster_failures_do_not_block_a_new_large_quake(self):
+        settings = self.toml_config(ON + "minimum_magnitude = 5.0\n")
+        baseline = feed(feature("a", 4.5), feature("b", 3), feature("c", 3))
+        run(self.fs, settings, fetcher=Fetcher(ScriptedTransport(response(baseline))), now=NOW)
+        before = self.fs.read(QUAKE_CLUSTER_MARKER)
+        malformed_small = feature("small", 3.5, lon=181)
+        for i, (data, warning) in enumerate((
+                (feed(feature("large", 7.1), generated=None), "generation time"),
+                (feed(feature("large", 7.2), malformed_small), "longitude"),
+                (feed(feature("large", 7.3), feature("anchor", 4.5),
+                      *(feature(f"small-{i}", 3.1) for i in range(1024))), "drawing size")), 1):
+            with self.subTest(warning=warning):
+                result = run(self.fs, settings, fetcher=Fetcher(ScriptedTransport(response(data))),
+                             now=NOW + i)
+                self.assertEqual((result.outcome, result.count, result.successful_at),
+                                 ("changed", 1, NOW + i))
+                self.assertIn(warning, result.cluster_warning)
+                self.assertIn(f'"7.{i}"'.encode(), self.fs.read(settings.quake.marker))
+                self.assertEqual(self.fs.read(QUAKE_CLUSTER_MARKER), before)
+                self.assertEqual(result.cluster_count, 1)
+        record = self.read_state(settings)["products"]["quake"]
+        self.assertTrue(record["cluster_pending"])
+        self.assertIn("drawing size", record["cluster_warning"])
+        self.assertNotIn("last_error", record)
+        self.assertIn(b'"cluster_warning"', self.fs.read(settings.log))
+
+    def test_unmanaged_cluster_file_does_not_block_fetch_or_quake_publish(self):
+        settings = self.toml_config(ON)
+        unmanaged = b"# My own marker\n"
+        self.fs.write(QUAKE_CLUSTER_MARKER, unmanaged)
+        transport = ScriptedTransport(response(feed(feature(mag=7.1))))
+        result = run(self.fs, settings, fetcher=Fetcher(transport), now=NOW)
+        self.assertEqual(result.outcome, "changed")
+        self.assertIn("unmanaged", result.cluster_warning)
+        self.assertEqual(len(transport.calls), 1)
+        self.assertEqual(self.fs.read(QUAKE_CLUSTER_MARKER), unmanaged)
+        self.assertIn(b'"7.1"', self.fs.read(settings.quake.marker))
+
+    def test_bad_validators_leave_both_marker_files_and_sprites_unchanged(self):
+        settings = self.toml_config(ON)
+        small = (feature("a", 4.5), feature("b", 3), feature("c", 3))
+        first = response(feed(*small, feature("large", 7.1)), etag='"valid"')
+        run(self.fs, settings, fetcher=Fetcher(ScriptedTransport(first)), now=NOW)
+        before = (self.fs.read(settings.quake.marker), self.fs.read(QUAKE_CLUSTER_MARKER))
+        assets = self.fs.root / "images/totalmarker-quake-clusters"
+        sprite_set = set(assets.iterdir())
+        bad = response(feed(*small, feature("new", 3.4), feature("large", 7.2)),
+                       etag="bad\nvalue")
+        result = run(self.fs, settings, fetcher=Fetcher(ScriptedTransport(bad)), now=NOW+1)
+        self.assertEqual(result.outcome, "failed")
+        self.assertIn("invalid HTTP validator", result.message)
+        self.assertEqual((self.fs.read(settings.quake.marker), self.fs.read(QUAKE_CLUSTER_MARKER)),
+                         before)
+        self.assertEqual(set(assets.iterdir()), sprite_set)
+
+    def test_incomplete_optional_publication_forces_unconditional_recovery(self):
+        settings = self.toml_config(ON.replace(" = 0\n", " = 18\n"))
+        data = feed(feature("a", 4.5), feature("b", 3), feature("c", 3))
+        run(self.fs, settings, fetcher=Fetcher(ScriptedTransport(response(data, etag='"v1"'))),
+            now=NOW)
+        state = self.read_state(settings)
+        state["products"]["quake"]["cluster_pending"] = True
+        self.fs.write(settings.state, json_bytes(state))
+        transport = ScriptedTransport(response(data, etag='"v1"'))
+        result = run(self.fs, settings, fetcher=Fetcher(transport), now=NOW+1)
+        self.assertEqual(result.outcome, "unchanged")
+        self.assertNotIn("If-None-Match", transport.calls[0][1])
+        self.assertNotIn("cluster_pending", self.read_state(settings)["products"]["quake"])
+
+    def test_prunes_retired_managed_sprites_but_keeps_current_and_unknown_files(self):
+        settings = self.toml_config(ON)
+        assets = self.fs.root / "images/totalmarker-quake-clusters"
+        paths = []
+        for i, count in enumerate((3, 4, 5)):
+            data = feed(feature("a", 4.5), *(feature(f"q{n}", 3) for n in range(count-1)))
+            result = run(self.fs, settings, fetcher=Fetcher(ScriptedTransport(response(data))),
+                         now=NOW+i)
+            self.assertEqual(result.outcome, "changed")
+            layer = self.fs.read(QUAKE_CLUSTER_MARKER)
+            paths.append(self.fs.root / "images" / re.search(rb"image=([^ ]+)", layer)[1].decode())
+            if i == 0:
+                unknown = assets / ("f" * 64 + ".png")
+                unknown.write_bytes(b"personal data")
+            self.assertTrue(paths[i].is_file())
+            if i >= 1:
+                self.assertTrue(paths[i-1].is_file())
+        self.assertFalse(paths[0].exists())
+        self.assertEqual(unknown.read_bytes(), b"personal data")
+
+    def test_not_modified_can_prune_a_retired_sprite(self):
+        settings = self.toml_config(ON)
+        small = (feature("a", 4.5), feature("b", 3), feature("c", 3))
+        def publish(reply, offset):
+            return run(self.fs, settings, fetcher=Fetcher(ScriptedTransport(reply)), now=NOW+offset)
+
+        def sprite():
+            layer = self.fs.read(QUAKE_CLUSTER_MARKER)
+            return "images/" + re.search(rb"image=([^ ]+)", layer)[1].decode()
+
+        publish(response(feed(*small)), 0)
+        old = sprite()
+        publish(response(feed(*small, feature("d", 3)), etag='"v2"'), 1)
+        active = sprite()
+        self.assertIsNotNone(self.fs.read(old))
+        result = publish(Response(304, {}), 2)
+        self.assertEqual(result.outcome, "unchanged")
+        self.assertIsNone(self.fs.read(old))
+        self.assertIsNotNone(self.fs.read(active))
+        self.assertNotIn("cluster_retired_assets", self.read_state(settings)["products"]["quake"])
+
+    def test_optional_marker_write_failure_leaves_valid_ordinary_result(self):
+        settings = self.toml_config(ON)
+        small = (feature("a", 4.5), feature("b", 3), feature("c", 3))
+        run(self.fs, settings, fetcher=Fetcher(ScriptedTransport(response(feed(*small)))), now=NOW)
+        before = self.fs.read(QUAKE_CLUSTER_MARKER)
+        assets = self.fs.root / "images/totalmarker-quake-clusters"
+        old_assets = set(assets.iterdir())
+        write = self.fs.write
+
+        def write_with_cluster_failure(path, data, **kwargs):
+            if path == QUAKE_CLUSTER_MARKER:
+                raise StorageError("Cannot publish the optional marker")
+            return write(path, data, **kwargs)
+
+        data = feed(*small, feature("d", 3), feature("large", 7.1))
+        with patch.object(self.fs, "write", side_effect=write_with_cluster_failure):
+            result = run(self.fs, settings, fetcher=Fetcher(ScriptedTransport(response(data))),
+                         now=NOW+1)
+        self.assertEqual((result.outcome, result.count), ("changed", 1))
+        self.assertIn("Cannot publish", result.cluster_warning)
+        self.assertIn(b'"7.1"', self.fs.read(settings.quake.marker))
+        self.assertEqual(self.fs.read(QUAKE_CLUSTER_MARKER), before)
+        self.assertEqual(set(assets.iterdir()), old_assets)

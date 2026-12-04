@@ -29,6 +29,7 @@ class Result:
     latest_revision_at: float | None
     count: int | None
     cluster_count: int | None = None
+    cluster_warning: str | None = None
 
 
 def _source_key(fs, options):
@@ -44,13 +45,102 @@ def _source_key(fs, options):
     return hashlib.sha256(json.dumps(style, sort_keys=True).encode()).hexdigest()
 
 
+def _sprite_digests(marker):
+    return {digest.decode() for digest in re.findall(
+        rb" image=totalmarker-quake-clusters/([0-9a-f]{64})\.png ", marker)}
+
+
+def _sprite_path(digest):
+    return f"{QUAKE_CLUSTER_IMAGES}/{digest}.png"
+
+
 def _cluster_assets_valid(fs, marker):
-    for digest in set(re.findall(rb" image=totalmarker-quake-clusters/([0-9a-f]{64})\.png ", marker)):
-        path = f"{QUAKE_CLUSTER_IMAGES}/{digest.decode()}.png"
-        art = fs.read(path, ASSET_LIMIT, follow_symlinks=False)
-        if art is None or hashlib.sha256(art).hexdigest().encode() != digest:
+    for digest in _sprite_digests(marker):
+        art = fs.read(_sprite_path(digest), ASSET_LIMIT, follow_symlinks=False)
+        if art is None or hashlib.sha256(art).hexdigest() != digest:
             return False
     return True
+
+
+def _read_cluster_marker(fs):
+    marker = fs.read(QUAKE_CLUSTER_MARKER, 1024 * 1024, follow_symlinks=False)
+    if marker is not None and not marker.startswith(MARKER_HEADER):
+        raise StorageError("Refusing to replace an unmanaged quake cluster marker file")
+    return marker
+
+
+def _matches_cluster(marker, record):
+    return (marker is not None
+            and hashlib.sha256(marker).hexdigest() == record.get("cluster_marker_sha256"))
+
+
+def _publish_cluster(fs, record, old_marker, marker, assets, count):
+    # Install immutable sprites before swapping the marker. Do not overwrite
+    # an unexpected file even if its name looks like a managed digest.
+    missing = {}
+    for path, art in assets.items():
+        if len(art) > ASSET_LIMIT:
+            raise FeedError("Earthquake cluster image exceeds the size limit")
+        current = fs.read(path, ASSET_LIMIT, follow_symlinks=False)
+        if current is None:
+            missing[path] = art
+        elif current != art:
+            raise StorageError("Refusing to replace an unexpected quake cluster image")
+    changed = marker != old_marker
+    previous = _sprite_digests(old_marker) if _matches_cluster(old_marker, record) else set()
+    active = _sprite_digests(marker) if marker is not None else set()
+    created = []
+    try:
+        for path, art in missing.items():
+            fs.write(path, art, follow_symlinks=False)
+            created.append(hashlib.sha256(art).hexdigest())
+        if changed:
+            fs.write(QUAKE_CLUSTER_MARKER, marker, follow_symlinks=False)
+    except StorageError:
+        # Only roll back newly created files if the original marker is still
+        # in place. A successful rename followed by a failed fsync must never
+        # leave the new marker pointing to deleted sprites.
+        try:
+            if _read_cluster_marker(fs) == old_marker:
+                old_references = _sprite_digests(old_marker) if old_marker is not None else set()
+                for digest in set(created) - old_references:
+                    _remove_owned_sprite(fs, digest)
+        except StorageError:
+            pass  # The original publication error takes priority.
+        raise
+    # Only retire assets from confirmed managed layers, never scan the image
+    # directory. Keep the just-replaced generation for a renderer already
+    # reading the old marker file; a successful later refresh can prune it.
+    warning = _retire_cluster_assets(fs, record, previous, active)
+    if count is None:
+        record.pop("cluster_marker_sha256", None)
+        record.pop("cluster_count", None)
+    else:
+        record["cluster_marker_sha256"] = hashlib.sha256(marker).hexdigest()
+        record["cluster_count"] = count
+    return changed, warning
+
+
+def _remove_owned_sprite(fs, digest):
+    path = _sprite_path(digest)
+    art = fs.read(path, ASSET_LIMIT, follow_symlinks=False)
+    if art is not None and hashlib.sha256(art).hexdigest() == digest:
+        fs.unlink(path, follow_symlinks=False)
+
+
+def _retire_cluster_assets(fs, record, previous, active):
+    pending = set()
+    for digest in set(record.get("cluster_retired_assets", ())) - active - previous:
+        try:
+            _remove_owned_sprite(fs, digest)
+        except StorageError:
+            pending.add(digest)
+    retired = sorted((previous - active) | pending)
+    if retired:
+        record["cluster_retired_assets"] = retired[:512]
+    else:
+        record.pop("cluster_retired_assets", None)
+    return "Could not prune some retired quake cluster images" if pending else None
 
 
 def run(fs, settings, *, fetcher=None, now=None):
@@ -75,22 +165,26 @@ def run(fs, settings, *, fetcher=None, now=None):
         key = _source_key(fs, options)
         matching = valid_existing and record.get("source_key") == key
         existing_cluster = None
+        cluster_warning = None
         if options.clusters_enabled or "cluster_marker_sha256" in record:
-            existing_cluster = fs.read(QUAKE_CLUSTER_MARKER, 1024 * 1024, follow_symlinks=False)
-            if existing_cluster is not None and not existing_cluster.startswith(MARKER_HEADER):
-                raise StorageError("Refusing to replace an unmanaged quake cluster marker file")
-        if options.clusters_enabled:
-            matching = (matching and existing_cluster is not None
-                        and hashlib.sha256(existing_cluster).hexdigest() == record.get("cluster_marker_sha256")
-                        and _cluster_assets_valid(fs, existing_cluster))
-        elif "cluster_marker_sha256" in record:
-            if existing_cluster is not None and existing_cluster != MARKER_HEADER:
-                fs.write(QUAKE_CLUSTER_MARKER, MARKER_HEADER, follow_symlinks=False)
-            record.pop("cluster_marker_sha256")
-            record.pop("cluster_count", None)
+            try:
+                existing_cluster = _read_cluster_marker(fs)
+            except StorageError as error:
+                cluster_warning = str(error)
+            if options.clusters_enabled:
+                matching = (matching and _matches_cluster(existing_cluster, record)
+                            and not record.get("cluster_pending")
+                            and not record.get("cluster_warning"))
+                if matching:
+                    try:
+                        matching = _cluster_assets_valid(fs, existing_cluster)
+                    except StorageError:
+                        matching = False  # A fresh response may not need the old sprite.
         elapsed = now - record.get("fetched_at", -1e20)
         cached = matching and 0 <= elapsed < options.interval
         outcome, message, marker = "unchanged", "Cached quake markers retained", None
+        cluster_response = None
+        not_modified = False
         if not cached:
             before_attempt = copy.deepcopy(record)
             try:
@@ -102,22 +196,15 @@ def run(fs, settings, *, fetcher=None, now=None):
                     if not matching:
                         raise DownloadError("Not-modified response lacks matching quake markers")
                     message = "Source reported no change"
+                    not_modified = True
                 elif response.status == 200:
                     content_type = response.headers.get("content-type", "").split(";")[0].strip().lower()
                     if content_type not in {"", "application/json", "application/geo+json",
                                             "application/octet-stream"}:
                         raise FeedError("Quake response has an unsupported content type")
-                    groups = []
-                    if options.clusters_enabled:
-                        candidates, generated_at = parse_geojson(
-                            response.body, min(options.minimum, MEMBER_MAGNITUDE))
-                        events = [event for event in candidates if event.magnitude >= options.minimum]
-                        groups = find_clusters(candidates, generated_at)
-                    else:
-                        events, generated_at = parse_geojson(response.body, options.minimum)
+                    events, generated_at = parse_geojson(response.body, options.minimum)
                     body = render_body(events, options)
-                    cluster_marker, cluster_assets = (cluster_layer(groups, options)
-                                                      if options.clusters_enabled else (None, {}))
+                    cluster_response = response
                     body_hash = hashlib.sha256(body).hexdigest()
                     if not valid_existing or record.get("body_sha256") != body_hash:
                         marker = render_marker(body, now)
@@ -129,25 +216,7 @@ def run(fs, settings, *, fetcher=None, now=None):
                         outcome, message = "changed", "Changed valid quake markers published"
                     else:
                         message = "Identical quake markers retained"
-                    # The independent layer swaps atomically once all its immutable
-                    # sprites are present. Neither a failed feed nor a partial sprite
-                    # write can replace the old cluster marker.
-                    if cluster_marker is not None:
-                        for path, art in cluster_assets.items():
-                            if len(art) > ASSET_LIMIT:
-                                raise FeedError("Earthquake cluster image exceeds the size limit")
-                            if fs.read(path, ASSET_LIMIT, follow_symlinks=False) != art:
-                                fs.write(path, art, follow_symlinks=False)
-                        if existing_cluster != cluster_marker:
-                            fs.write(QUAKE_CLUSTER_MARKER, cluster_marker, follow_symlinks=False)
-                            if marker is None:
-                                outcome, message = "changed", "Changed valid quake clusters published"
-                        record["cluster_marker_sha256"] = hashlib.sha256(cluster_marker).hexdigest()
                     record["count"] = len(events)
-                    if options.clusters_enabled:
-                        record["cluster_count"] = len(groups)
-                    else:
-                        record.pop("cluster_count", None)
                     record["source_key"] = key
                     record["feed_generated_at"] = generated_at
                     record["latest_origin_at"] = max((e.origin_at for e in events), default=None)
@@ -156,6 +225,10 @@ def run(fs, settings, *, fetcher=None, now=None):
                 else:
                     raise DownloadError("Unexpected quake HTTP response")
                 store_validators(record, response)
+                if options.clusters_enabled and cluster_response is not None:
+                    # A process exit between the two publications must not
+                    # let a cached response strand the old cluster layer.
+                    record["cluster_pending"] = True
                 record["source_modified_at"] = modified_time(record.get("last_modified"))
                 record["fetched_at"] = now
             except (DownloadError, FeedError) as error:
@@ -171,6 +244,46 @@ def run(fs, settings, *, fetcher=None, now=None):
         if label == old_label:
             label = None
         publisher.publish(state, label, marker=marker)
+        # Refresh the optional layer only after the feed, HTTP validators,
+        # and ordinary marker publication have all succeeded. Disabling the
+        # optional layer does not depend on a healthy feed.
+        cluster_before = copy.deepcopy(record)
+        if cluster_warning is None:
+            try:
+                if options.clusters_enabled and outcome != "failed" and cluster_response is not None:
+                    candidates, generated_at = parse_geojson(
+                        cluster_response.body, min(options.minimum, MEMBER_MAGNITUDE))
+                    groups = find_clusters(candidates, generated_at)
+                    cluster_marker, assets = cluster_layer(groups, options)
+                    changed, cluster_warning = _publish_cluster(
+                        fs, record, existing_cluster, cluster_marker, assets, len(groups))
+                    record.pop("cluster_pending", None)
+                    if changed and outcome != "changed":
+                        outcome, message = "changed", "Changed valid quake clusters published"
+                elif not_modified and options.clusters_enabled and "cluster_retired_assets" in record:
+                    cluster_warning = _retire_cluster_assets(
+                        fs, record, set(), _sprite_digests(existing_cluster))
+                elif not options.clusters_enabled and (
+                        "cluster_marker_sha256" in record or "cluster_retired_assets" in record):
+                    # Never create a file merely to turn a missing layer off.
+                    if existing_cluster is None and "cluster_marker_sha256" not in record:
+                        existing_cluster = _read_cluster_marker(fs)
+                    _, cluster_warning = _publish_cluster(
+                        fs, record, existing_cluster,
+                        MARKER_HEADER if existing_cluster is not None else None, {}, None)
+            except (FeedError, StorageError) as error:
+                cluster_warning = str(error)
+        if cluster_warning:
+            record["cluster_warning"] = cluster_warning
+            message += f"; quake clusters: {cluster_warning}"
+        elif (cluster_response is not None and outcome != "failed") or not options.clusters_enabled:
+            record.pop("cluster_warning", None)
+        if not options.clusters_enabled:
+            record.pop("cluster_pending", None)
+        if record != cluster_before or outcome != record.get("last_outcome"):
+            finish(record, now, outcome, message, attempt)
+            publisher.publish(state, None)
+        cluster_warning = record.get("cluster_warning")
         if settings.log:
             event = {"time": now, "feature": "quake", "outcome": outcome,
                      "message": message, "installed_at": record.get("installed_at"),
@@ -181,10 +294,12 @@ def run(fs, settings, *, fetcher=None, now=None):
                      "count": record.get("count")}
             if "cluster_count" in record:
                 event["cluster_count"] = record["cluster_count"]
+            if cluster_warning:
+                event["cluster_warning"] = cluster_warning
             if not append_event(fs, settings.log, event):
                 message += "; diagnostic log unavailable"
         return Result(outcome, message, record.get("installed_at"),
                       record.get("successful_at"),
                       record.get("feed_generated_at"), record.get("latest_origin_at"),
                       record.get("latest_revision_at"), record.get("count"),
-                      record.get("cluster_count"))
+                      record.get("cluster_count"), cluster_warning)
