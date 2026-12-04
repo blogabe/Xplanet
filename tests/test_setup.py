@@ -578,6 +578,7 @@ class SetupTests(Sandbox):
         skipped = self._setup_tty(scripts, env, answer)
         self.assertIn("Existing fpath directory", skipped)
         self.assertIn("Setup complete.", skipped)
+        self.assertLess(skipped.index("Setup complete."), skipped.index("Existing fpath directory"))
         self.assertFalse(target.exists())
         installed = self._setup_tty(scripts, env, answer, completion="~/functions with spaces/")
         self.assertIn("Installed zsh completion:", installed)
@@ -658,6 +659,10 @@ class SetupTests(Sandbox):
                 (b"./scripts/xplanet.sh conf", b"./scripts/xplanet.sh config"),
                 (b"xplanet.sh --he", b"xplanet.sh --help"),
                 (b"xplanet.sh hel", b"xplanet.sh help"),
+                (b"xplanet.sh config --view /bin/zs", b"xplanet.sh config --view /bin/zsh"),
+                (b"xplanet.sh config --renderer /bin/zs", b"xplanet.sh config --renderer /bin/zsh"),
+                (b"./scripts/xplanet.sh setup --check-handoff /bin/zs",
+                 b"./scripts/xplanet.sh setup --check-handoff /bin/zsh"),
             ):
                 os.write(master, prefix + b"\t\x07")
                 read_until(b"REPORT:" + expanded + b" :ENDMARK")

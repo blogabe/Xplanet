@@ -1,5 +1,10 @@
 #compdef xplanet.sh
 
+if (( CURRENT != 2 )); then
+    _default
+    return
+fi
+
 # Keep this list in sync with the public commands in scripts/xplanet.sh.
 local -a subcommands=(
     'aurora:refresh the aurora overlay'
@@ -31,7 +36,6 @@ local -a subcommands=(
     'volcano:refresh volcano markers'
 )
 
-(( CURRENT == 2 )) || return 1
 case "$words[CURRENT]" in
     -*) compadd -- -h --help ;;
     *) _describe -t commands 'Xplanet command' subcommands ;;

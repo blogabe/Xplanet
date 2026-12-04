@@ -979,10 +979,6 @@ offer_zsh_completion() (
     print -r -- "Installed zsh completion: $directory/_xplanet.sh"
     print -- 'Open a new zsh session that already runs compinit to use it. No shell configuration was changed.'
 )
-if [[ "$interactive_setup" == true ]]; then
-    offer_zsh_completion
-fi
-
 if (( ${#skipped_automation} && ${#refresh_products} )); then
     print -- "Setup complete with refresh and automation warnings."
 elif (( ${#skipped_automation} )); then
@@ -994,4 +990,8 @@ else
 fi
 if [[ "$automation_requested" == true ]]; then
     print -- "Allow a few minutes for the first desktop update to appear."
+fi
+
+if [[ "$interactive_setup" == true ]]; then
+    offer_zsh_completion
 fi
