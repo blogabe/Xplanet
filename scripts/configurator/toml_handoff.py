@@ -11,8 +11,7 @@ import subprocess
 import sys
 import uuid
 
-from .declarative import SOURCE_LIMIT, SceneSession
-from .handoff import canonical, digest, file_record, real_path
+from .handoff import digest, real_path
 from .selection import prepare_state, read_file, UncertainSelection
 
 SELECTOR = "desktop-v2.scene"
@@ -54,31 +53,22 @@ def require_mode(root):
 
 
 def read_record(raw):
+    """Read display metadata only; native verification is authoritative."""
     try:
         value = json.loads(raw)
         if (
-            set(value) != {"schema", "root", "scene", "renderer", "source", "binary"}
-            or type(value["schema"]) is not int
-            or value["schema"] != 1
-            or any(not isinstance(value[k], str) for k in ("root", "scene", "renderer"))
-            or not Path(value["root"]).is_absolute()
-            or Path(value["scene"]).is_absolute()
-            or not Path(value["renderer"]).is_absolute()
-            or raw != canonical(value)
+            not isinstance(value, dict)
+            or type(value.get("schema")) is not int
+            or value["schema"] != 2
+            or not isinstance(value["scene"], str)
+            or not isinstance(value["renderer"], str)
+            or not HASH.fullmatch(value["source"]["sha256"])
         ):
             raise ValueError
-        for key in ("source", "binary"):
-            stamp = value[key]
-            if (
-                set(stamp) != {"present", "sha256", "size", "fingerprint"}
-                or stamp["present"] is not True
-                or not HASH.fullmatch(stamp["sha256"])
-                or type(stamp["size"]) is not int
-                or not isinstance(stamp["fingerprint"], list)
-            ):
-                raise ValueError
     except (ValueError, TypeError, KeyError, RecursionError) as exc:
-        raise ValueError("Invalid TOML handoff receipt; no custom configuration fallback.") from exc
+        raise ValueError(
+            "Invalid TOML handoff receipt; review and explicitly Apply again."
+        ) from exc
     return value
 
 
@@ -90,7 +80,7 @@ def selected(root):
         if os.path.lexists(path):
             raise
         return None, None
-    read_record(raw)
+    # Read old bytes for compare-and-swap so explicit Apply can replace them.
     return raw, identity
 
 
@@ -98,56 +88,41 @@ def selection_id(raw):
     return "custom" if raw is None else digest(raw)
 
 
-def verify(root, raw, binary):
-    value = read_record(raw)
-    try:
-        scene = scene_path(root, value["scene"])
-        if (
-            value["root"] != str(root)
-            or value["scene"] != scene.relative_to(root).as_posix()
-            or value["renderer"] != str(binary)
-            or value["source"] != file_record(scene, SOURCE_LIMIT)
-            or value["binary"] != file_record(binary)
-        ):
-            raise ValueError("Reviewed identity changed.")
-    except (OSError, ValueError) as exc:
+def native(operation, root, binary, *args, raw=None):
+    completed = subprocess.run(
+        [str(binary), "--toml-handoff-v1", operation, str(root), *args],
+        input=raw if raw is not None else b"",
+        capture_output=True,
+        timeout=30,
+        cwd=root,
+    )
+    if completed.returncode:
         raise ValueError(
-            "Stale TOML Configurator review: renderer or scene changed. "
-            "Export a fresh review and explicitly select it; no custom fallback."
-        ) from exc
+            completed.stderr.decode("utf-8", errors="replace").strip()
+            or "Native TOML receipt command failed; use the matching xplanet2 build."
+        )
+    return completed.stdout
+
+
+def verify(root, raw, binary):
+    path = native("verify-review", root, binary, raw=raw)
+    value = read_record(raw)
+    scene = scene_path(root, value["scene"])
+    if path != (str(scene) + "\n").encode():
+        raise ValueError("Native TOML receipt did not return its reviewed scene.")
     return value, scene
 
 
 async def build_review(root, scene):
-    binary = current_renderer(root)
-    source = file_record(scene, SOURCE_LIMIT)
-    executable = file_record(binary)
-    raw, _ = read_file(scene, SOURCE_LIMIT)
-    if digest(raw) != source["sha256"]:
-        raise ValueError("Scene changed while opening; review it again.")
-    session = SceneSession(scene, str(binary), root)
-    try:
-        valid, diagnostics = await session.validate(raw.decode("utf-8"))
-    finally:
-        await session.close()
-    if not valid:
-        raise ValueError(
-            "Renderer rejected TOML scene: " + json.dumps(diagnostics, ensure_ascii=True)
-        )
-    receipt = canonical(
-        {
-            "schema": 1,
-            "root": str(root),
-            "scene": scene.relative_to(root).as_posix(),
-            "renderer": str(binary),
-            "source": source,
-            "binary": executable,
-        }
-    )
-    if len(receipt) > RECEIPT_LIMIT:
-        raise ValueError("Review is too large to save.")
-    verify(root, receipt, current_renderer(root))
-    return receipt
+    def review():
+        binary = current_renderer(root)
+        receipt = native("review", root, binary, scene.relative_to(root).as_posix())
+        verify(root, receipt, current_renderer(root))
+        return receipt
+
+    # A cancelled UI review may finish its read-only subprocess; publishing
+    # still requires a separate explicit Apply.
+    return await asyncio.to_thread(review)
 
 
 @contextmanager
@@ -184,7 +159,13 @@ def export(destination, raw):
 def switch(root, raw, expected):
     prepare_state(root)
     lock = root / ".state/xplanet/toml-selection.lock.d"
-    lock.mkdir(mode=0o700)
+    try:
+        lock.mkdir(mode=0o700)
+    except FileExistsError as exc:
+        raise ValueError(
+            "Another TOML selection may be in progress. Inspect the checkout's "
+            ".state/xplanet/toml-selection.lock.d before retrying."
+        ) from exc
     identity = lock.lstat()
     published = False
     try:
@@ -233,7 +214,6 @@ def main():
     commands.add_argument("--select-toml-handoff", type=Path, metavar="RECEIPT.json")
     commands.add_argument("--use-custom-toml", action="store_true")
     commands.add_argument("--show-toml-selection", action="store_true")
-    commands.add_argument("--toml-handoff-runtime", type=Path, metavar="RENDERER")
     parser.add_argument("--receipt", type=Path, metavar="NEW.json")
     parser.add_argument("--expect-selected", metavar="custom_OR_REVIEW_ID")
     args = parser.parse_args()
@@ -270,15 +250,6 @@ def main():
                     print(f"Scene: {value['scene']} (review current)")
                 except (OSError, ValueError) as exc:
                     print(f"Review unavailable: {exc}")
-        else:
-            require_mode(root)
-            before = selected(root)
-            if before[0] is None:
-                raise ValueError("The TOML selection was removed concurrently; retry explicitly.")
-            value, scene = verify(root, before[0], args.toml_handoff_runtime)
-            if selected(root) != before:
-                raise ValueError("The TOML selection changed during startup; retry explicitly.")
-            print(scene)
         return 0
     except UncertainSelection as exc:
         print(f"Uncertain TOML selection: {exc}", file=sys.stderr)

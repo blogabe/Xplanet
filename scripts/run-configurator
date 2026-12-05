@@ -41,7 +41,7 @@ case "${1:-}" in
     --export-handoff|--check-handoff|--apply-handoff|--select-revision|--use-legacy|--show-selection)
         python_bin=$("$script_dir/run-totalmarker" --python-path)
         exec "$python_bin" -P -s -B -m configurator.handoff_cli --root "$project_root" "$@" ;;
-    --review-toml-handoff|--select-toml-handoff|--use-custom-toml|--show-toml-selection|--toml-handoff-runtime)
+    --review-toml-handoff|--select-toml-handoff|--use-custom-toml|--show-toml-selection)
         python_bin=$("$script_dir/run-totalmarker" --python-path)
         exec "$python_bin" -P -s -B -m configurator.toml_handoff --root "$project_root" "$@" ;;
     --preview-pack)

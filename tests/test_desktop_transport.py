@@ -377,6 +377,48 @@ class DesktopTransportTests(unittest.TestCase):
         self.assertIsNone(self.records()[-1]["mode"])
         self.assertIn("using one-shot PNG", result.stderr)
 
+    def test_selected_toml_lifecycle_never_needs_configurator_python(self):
+        from .configurator.test_toml_handoff import BASE, fixture_renderer
+
+        self.prepare_v2()
+        fixture_renderer(self.package)
+        (self.root / "config/xplanet.toml").write_text(BASE)
+        scene = self.root / "config/reviewed.toml"
+        scene.write_text(BASE.replace("width = 64", "width = 96"))
+        receipt = subprocess.run(
+            [str(self.package), "--toml-handoff-v1", "review", str(self.root), "config/reviewed.toml"],
+            env=self.fixture.environment,
+            cwd=self.root,
+            capture_output=True,
+            check=True,
+            timeout=30,
+        )
+        (self.root / "config/desktop-v2.scene").write_bytes(receipt.stdout)
+        invoked = self.fixture.base / "python-bootstrap-called"
+        for wrapper in ("run-configurator", "run-totalmarker"):
+            (self.root / "scripts" / wrapper).write_text(
+                "#!/bin/sh\n" + f'touch "{invoked}"\nexit 99\n'
+            )
+        # Fixture launchctl owns simulated lifecycle state: no real desktop job.
+        for command in ("preview", "render", "start", "restart"):
+            result = self.invoke_with_args(command, TOTALMARKER_PYTHON="/no-python-runtime")
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertFalse(invoked.exists())
+        job = self.fixture.desktop_bin / "launchctl.json"
+        plist = self.fixture.base / "Library/LaunchAgents/local.xplanet.desktop.plist"
+        saved = job.read_bytes(), plist.read_bytes(), plist.stat().st_ino
+        old_output = (self.root / "output/preview/earth-render.png").read_bytes()
+        replacement = self.package.with_suffix(".replacement")
+        shutil.copy2(self.package, replacement)
+        replacement.replace(self.package)
+        for command in ("preview", "render", "start", "restart"):
+            refused = self.invoke_with_args(command, TOTALMARKER_PYTHON="/no-python-runtime")
+            self.assertEqual(refused.returncode, 2, refused.stdout + refused.stderr)
+            self.assertIn("Stale TOML Configurator review", refused.stderr)
+        self.assertEqual((job.read_bytes(), plist.read_bytes(), plist.stat().st_ino), saved)
+        self.assertEqual((self.root / "output/preview/earth-render.png").read_bytes(), old_output)
+        self.assertFalse(invoked.exists())
+
     def test_v2_rejects_an_unknown_policy_version_before_rendering(self):
         self.prepare_v2()
         (self.root / "config/xplanet.toml").write_text("fixture")

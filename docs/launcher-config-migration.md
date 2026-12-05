@@ -74,3 +74,10 @@ not take `.conf` as launcher runtime configuration.
 Move settings you still use from the old xp.def into launcher.toml
 or the relevant TOML file by hand, using the examples. The importer
 does not read or execute xp.def.
+
+After a Configurator review, Apply stores a native versioned receipt for
+the saved scene and the effective renderer. The launcher verifies that
+receipt without the Configurator or its Python environment. A changed
+scene, a replaced renderer (even with identical bytes), or an old
+pre-native receipt requires a fresh review and explicit Apply. Restart
+refuses before stopping the current desktop in these cases.

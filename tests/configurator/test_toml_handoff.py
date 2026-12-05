@@ -26,6 +26,7 @@ width = 64
 height = 64
 """
 FAKE = """#!/usr/bin/env python3
+import hashlib
 import json
 from pathlib import Path
 import struct
@@ -41,6 +42,34 @@ elif "--launcher-policy-v1" in a:
     print("policy\\t1\\nscene\\tconfig/xplanet.toml\\nlive\\ttrue\\ntransport\\tone-shot")
     if renderer:
         print("renderer\\t" + renderer)
+elif a[0] == "--toml-handoff-v1":
+    operation, root, *rest = a[1:]
+    root = Path(root)
+    binary = Path(sys.argv[0]).resolve()
+    def stamp(path):
+        st = path.stat()
+        return {"sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                "size": st.st_size, "identity": [st.st_dev, st.st_ino, st.st_mtime_ns, st.st_ctime_ns]}
+    def record(relative):
+        return {"schema": 2, "root": str(root), "scene": relative, "renderer": str(binary),
+                "source": stamp(root / relative), "binary": stamp(binary)}
+    if operation == "review":
+        if tomllib.loads((root / rest[0]).read_text()).get("schema_version") != 1:
+            sys.exit(2)
+        print(json.dumps(record(rest[0]), separators=(",", ":")))
+    else:
+        try:
+            raw = sys.stdin.buffer.read() if operation == "verify-review" else (root / "config/desktop-v2.scene").read_bytes()
+            value = json.loads(raw)
+            if value["schema"] != 2:
+                raise ValueError
+        except (OSError, ValueError, TypeError, KeyError):
+            print("Invalid TOML handoff receipt", file=sys.stderr)
+            sys.exit(2)
+        if value != record(value["scene"]):
+            print("Stale TOML Configurator review", file=sys.stderr)
+            sys.exit(2)
+        print(root / value["scene"])
 elif "--validate" in a:
     data = tomllib.loads(sys.stdin.read() if "--stdin" in a else Path(a[a.index("--scene")+1]).read_text())
     valid = data.get("schema_version") == 1
@@ -182,6 +211,18 @@ class NativeTomlHandoffTests(unittest.TestCase):
         self.selector.write_bytes(b"not JSON")
         self.assertIn("Invalid TOML handoff receipt", self.call("render", status=2))
         self.assertFalse(self.png.exists())
+
+    def test_explicit_fresh_review_can_replace_obsolete_receipt(self):
+        from hashlib import sha256
+
+        old = b'{"schema":1}'
+        self.selector.write_bytes(old)
+        self.assertIn("Invalid TOML handoff receipt", self.call("render", status=2))
+        self.review(self.receipt)
+        self.assertEqual(self.selector.read_bytes(), old)
+        self.choose(self.receipt, sha256(old).hexdigest())
+        self.call("render")
+        self.assertEqual(self.width(), 96)
 
     def test_no_v2_policy_never_executes_legacy_when_native_state_exists(self):
         self.custom.unlink()

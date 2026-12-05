@@ -146,8 +146,11 @@ v2_desktop_command() {
     v2_load_policy
     if [[ -e "$selector" || -L "$selector" ]]; then
         XPLANET_BIN=${XPLANET_BIN:A}
-        V2_SCENE=$("$script_dir/run-configurator" --toml-handoff-runtime "$XPLANET_BIN") ||
+        V2_SCENE=$("$XPLANET_BIN" --toml-handoff-v1 verify "$project_root") ||
             fail "TOML selection could not be verified; no custom scene was substituted"
+        [[ "$V2_SCENE" == "$project_root/"*.toml && "$V2_SCENE" != *[[:cntrl:]]* &&
+           -f "$V2_SCENE" && ! -L "$V2_SCENE" && "${V2_SCENE:A}" == "$V2_SCENE" ]] ||
+            fail "native TOML receipt did not return a real checkout scene"
         V2_REACTIVE=''
         desktop_args=(--scene "$V2_SCENE" --project-root "$project_root")
     elif [[ -n "$V2_REACTIVE" ]]; then

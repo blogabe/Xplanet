@@ -256,6 +256,38 @@ def check(launcher, renderer, zsh, reference=None, require_toml_runtime=False):
             "launcher render differs from the imported TOML in a minimal PATH",
         )
         require(not legacy_called.exists(), "TOML path ran the legacy renderer")
+
+        selected = config / "desktop-v2.scene"
+        selected.write_bytes(
+            run(
+                [renderer, "--toml-handoff-v1", "review", project, scene.name],
+                project,
+                env,
+            )
+        )
+        forbidden = scratch / "python-bootstrap-called"
+        wrappers = {project / "scripts" / name for name in ("run-configurator", "run-totalmarker")}
+        saved = {path: path.read_bytes() for path in wrappers}
+        for path in wrappers:
+            path.write_text("#!/bin/sh\n" + f": > {shlex.quote(str(forbidden))}\nexit 99\n")
+        run([*launch, "render"], project, env | {"TOTALMARKER_PYTHON": "/missing-python"})
+        require(not forbidden.exists(), "selected TOML invoked a Python bootstrap")
+        last_good = (project / "output/preview/earth-render.png").read_bytes()
+        original_scene = scene.read_bytes()
+        scene.write_bytes(original_scene + b"\n# stale\n")
+        refused = subprocess.run([*launch, "render"], cwd=project, env=env, capture_output=True)
+        require(
+            refused.returncode == 2
+            and b"Stale TOML Configurator review" in refused.stderr
+            and last_good == (project / "output/preview/earth-render.png").read_bytes()
+            and not forbidden.exists(),
+            "stale native receipt changed the last output or used Python",
+        )
+        scene.write_bytes(original_scene)
+        selected.unlink()
+        for path, content in saved.items():
+            path.write_bytes(content)
+
         require(
             asyncio.run(edit_preview(launcher, scene, renderer)) == baseline,
             "Configurator preview differs from the imported TOML",
