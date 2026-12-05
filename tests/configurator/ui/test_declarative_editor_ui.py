@@ -9,6 +9,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
+from textual.css.query import NoMatches
 from textual.widgets import Button, Input, Static, TextArea
 
 from configurator.declarative import DEFAULT_SOURCE, DEFAULT_TOML_SOURCE
@@ -18,6 +19,22 @@ from tests.configurator.test_toml_handoff import BASE, SOURCES, fixture_renderer
 
 
 class DeclarativeEditorUITest(unittest.IsolatedAsyncioTestCase):
+    async def click_review_dialog(self, pilot, selector):
+        # Finishing the review worker queues the modal; it does not wait for
+        # Textual to mount and lay out the modal's buttons.
+        async with asyncio.timeout(10):
+            while True:
+                await pilot.pause()
+                try:
+                    button = pilot.app.screen.query_one(selector, Button)
+                except NoMatches:
+                    await asyncio.sleep(0.01)
+                    continue
+                if button.is_mounted and button.region.width and button.region.height:
+                    break
+                await asyncio.sleep(0.01)
+        self.assertTrue(await pilot.click(selector))
+
     async def test_opt_in_editor_edits_validates_and_saves_copy(self):
         with tempfile.TemporaryDirectory() as path:
             root = Path(path).resolve()
@@ -99,7 +116,7 @@ class DeclarativeEditorUITest(unittest.IsolatedAsyncioTestCase):
                 async with app.run_test(size=(106, 34)) as pilot:
                     await pilot.click("#review-apply")
                     await app.active_worker.wait()
-                    await pilot.click("#cancel-apply")
+                    await self.click_review_dialog(pilot, "#cancel-apply")
                     self.assertFalse(selector.exists())
 
                     app.query_one("#scene-source", TextArea).load_text(
@@ -120,7 +137,7 @@ class DeclarativeEditorUITest(unittest.IsolatedAsyncioTestCase):
                     replacement = renderer.with_name("replacement")
                     shutil.copy2(renderer, replacement)
                     replacement.replace(renderer)
-                    await pilot.click("#confirm-apply")
+                    await self.click_review_dialog(pilot, "#confirm-apply")
                     self.assertFalse(selector.exists())
                     self.assertIn(
                         "Apply refused", str(app.query_one("#scene-status", Static).content)
@@ -128,7 +145,7 @@ class DeclarativeEditorUITest(unittest.IsolatedAsyncioTestCase):
 
                     await pilot.click("#review-apply")
                     await app.active_worker.wait()
-                    await pilot.click("#confirm-apply")
+                    await self.click_review_dialog(pilot, "#confirm-apply")
                     self.assertEqual(
                         json.loads(selector.read_bytes())["scene"], "config/" + output.name
                     )
