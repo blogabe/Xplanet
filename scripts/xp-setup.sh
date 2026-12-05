@@ -436,9 +436,34 @@ fi
 
 # The migration prompt is a handoff: plan from the files that exist after it.
 real_dir config
-personal_names=(config/xp.conf config/xp.def config/totalmarker.toml config/earth)
-personal_examples=(config/xp.conf.example config/xp.def.example
-                   config/totalmarker.example.toml config/earth.example)
+setup_v2=false
+missing_v2_binding=0
+if [[ -f "$script_dir/lib/xplanet/v2-policy.zsh" ]]; then
+    source "$script_dir/lib/xplanet/v2-policy.zsh" || exit 2
+    if v2_desktop_requested; then
+        setup_v2=true
+        v2_load_policy
+    fi
+fi
+if [[ "$setup_v2" == true ]]; then
+    personal_names=(config/totalmarker.toml config/earth)
+    personal_examples=(config/totalmarker.example.toml config/earth.example)
+    if [[ -n "$V2_REACTIVE" ]]; then
+        [[ -f "$V2_REACTIVE" && ! -L "$V2_REACTIVE" && "${V2_REACTIVE:A}" == "$V2_REACTIVE" ]] ||
+            fail "the configured reactive policy must already exist: $V2_REACTIVE"
+    elif [[ "$V2_SCENE" == "$project_root/config/xplanet.toml" ]]; then
+        personal_names=(config/xplanet.toml "${personal_names[@]}")
+        personal_examples=(config/xplanet.example.toml "${personal_examples[@]}")
+    else
+        [[ -f "$V2_SCENE" && ! -L "$V2_SCENE" && "${V2_SCENE:A}" == "$V2_SCENE" ]] ||
+            fail "the configured TOML scene must already exist: $V2_SCENE"
+    fi
+    [[ -f "$project_root/.state/xplanet/renderer.path" ]] || missing_v2_binding=1
+else
+    personal_names=(config/xp.conf config/xp.def config/totalmarker.toml config/earth)
+    personal_examples=(config/xp.conf.example config/xp.def.example
+                       config/totalmarker.example.toml config/earth.example)
+fi
 missing_personal=()
 existing_personal=()
 for (( index=1; index<=${#personal_names}; index++ )); do
@@ -455,37 +480,50 @@ for (( index=1; index<=${#personal_names}; index++ )); do
     fi
 done
 
-definition="$project_root/config/xp.def"
-if ! entry_exists "$definition"; then
-    definition="$project_root/config/xp.def.example"
-    [[ "$(grep -c '^XPLANET_BIN=' "$definition")" == 1 &&
-       "$(grep -c '^XPLANET_BIN=$' "$definition")" == 1 ]] ||
-        fail "config/xp.def.example needs one blank XPLANET_BIN= line; restore the shipped example"
-fi
-map_count=0
-stock_maps=false
-while IFS= read -r line || [[ -n "$line" ]]; do
-    [[ "$line" =~ '^[[:space:]]*#' ]] && continue
-    if [[ "$line" =~ '^[[:space:]]*(export[[:space:]]+)?EARTH_MAP_PRE[[:space:]]*=(.*)$' ]]; then
-        (( map_count += 1 ))
-        value="$match[2]"
-        value="${value#"${value%%[![:space:]]*}"}"
-        value="${value%"${value##*[![:space:]]}"}"
-        if [[ ${#value} -ge 2 && "$value[1]" == "$value[-1]" && ( "$value[1]" == "'" || "$value[1]" == '"' ) ]]; then
-            value="$value[2,-2]"
-        fi
-        if [[ "$value" == stock ]]; then
-            stock_maps=true
-        elif [[ "$value" =~ '^([A-Za-z0-9][A-Za-z0-9_.-]*)/([A-Za-z0-9][A-Za-z0-9_.-]*)$' ]]; then
-            stock_maps=false
-            map_folder="$match[1]"
-            map_name="$match[2]"
-        else
-            fail "EARTH_MAP_PRE must be stock or one literal safe folder/name"
-        fi
+if [[ "$setup_v2" == true ]]; then
+    stock_maps=true
+    if [[ "$EARTH_MAP_PRE" != stock ]]; then
+        stock_maps=false
+        map_folder="$EARTH_MAP_PRE"
+        map_name="$EARTH_MAP_PRE"
     fi
-done < "$definition"
-(( map_count == 1 )) || fail "$definition needs one literal EARTH_MAP_PRE=stock or folder/name setting"
+else
+    definition="$project_root/config/xp.def"
+    if ! entry_exists "$definition"; then
+        definition="$project_root/config/xp.def.example"
+        [[ "$(grep -c '^XPLANET_BIN=' "$definition")" == 1 &&
+           "$(grep -c '^XPLANET_BIN=$' "$definition")" == 1 ]] ||
+            fail "config/xp.def.example needs one blank XPLANET_BIN= line; restore the shipped example"
+    fi
+    map_count=0
+    stock_maps=false
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        [[ "$line" =~ '^[[:space:]]*#' ]] && continue
+        if [[ "$line" =~ '^[[:space:]]*(export[[:space:]]+)?EARTH_MAP_PRE[[:space:]]*=(.*)$' ]]; then
+            (( map_count += 1 ))
+            value="$match[2]"
+            value="${value#"${value%%[![:space:]]*}"}"
+            value="${value%"${value##*[![:space:]]}"}"
+            if [[ ${#value} -ge 2 && "$value[1]" == "$value[-1]" && ( "$value[1]" == "'" || "$value[1]" == '"' ) ]]; then
+                value="$value[2,-2]"
+            fi
+            if [[ "$value" == stock ]]; then
+                stock_maps=true
+            elif [[ "$value" =~ '^[A-Za-z0-9][A-Za-z0-9_.-]*$' ]]; then
+                stock_maps=false
+                map_folder="$value"
+                map_name="$value"
+            elif [[ "$value" =~ '^([A-Za-z0-9][A-Za-z0-9_.-]*)/([A-Za-z0-9][A-Za-z0-9_.-]*)$' ]]; then
+                stock_maps=false
+                map_folder="$match[1]"
+                map_name="$match[2]"
+            else
+                fail "EARTH_MAP_PRE must be stock, a literal map set name, or a safe folder/name (legacy)"
+            fi
+        fi
+    done < "$definition"
+    (( map_count == 1 )) || fail "$definition needs one literal EARTH_MAP_PRE=stock or map set setting"
+fi
 
 directories=(arcs images logs markers satellites logs/totalmarker .state .state/totalmarker)
 missing_dirs=()
@@ -556,10 +594,11 @@ if [[ "$setup_mode" == --dry-run ]]; then
     for index in "${missing_personal[@]}"; do
         print -- "Would copy $personal_names[index] <- $personal_examples[index]"
     done
+    if (( missing_v2_binding )); then print -- "Would record v2 renderer binding"; fi
     exit 0
 elif [[ "$setup_mode" == --check ]]; then
-    if (( ${#missing_dirs} || ${#missing_links} || ${#migration_links} || ${#missing_personal} )); then
-        print -- "Preparation needed: $((${#missing_dirs} + ${#missing_links} + ${#migration_links} + ${#missing_personal})) entries"
+    if (( ${#missing_dirs} || ${#missing_links} || ${#migration_links} || ${#missing_personal} || missing_v2_binding )); then
+        print -- "Preparation needed: $((${#missing_dirs} + ${#missing_links} + ${#migration_links} + ${#missing_personal} + missing_v2_binding)) entries"
         [[ -z "$solar_notice" ]] || print -- "$solar_notice"
         exit 1
     fi
@@ -568,27 +607,29 @@ elif [[ "$setup_mode" == --check ]]; then
     exit 0
 fi
 
-XPLANET_BIN=''
-XPLANET_HOME=''
-XPLANET_CONFIG=''
-source "$definition"
-configured_bin="$XPLANET_BIN"
-installed_bin="${XPLANET_INSTALLED_BIN:-}"
-if [[ -n "$installed_bin" && "$definition" != "$project_root/config/xp.def.example" ]]; then
-    [[ "$(grep -c '^[[:space:]]*XPLANET_BIN=' "$definition")" == 1 ]] ||
-        fail "config/xp.def needs exactly one XPLANET_BIN assignment; review it before setup"
+if [[ "$setup_v2" == false ]]; then
+    XPLANET_BIN=''
+    XPLANET_HOME=''
+    XPLANET_CONFIG=''
+    source "$definition"
+    configured_bin="$XPLANET_BIN"
+    installed_bin="${XPLANET_INSTALLED_BIN:-}"
+    if [[ -n "$installed_bin" && "$definition" != "$project_root/config/xp.def.example" ]]; then
+        [[ "$(grep -c '^[[:space:]]*XPLANET_BIN=' "$definition")" == 1 ]] ||
+            fail "config/xp.def needs exactly one XPLANET_BIN assignment; review it before setup"
+    fi
+    if [[ -n "$installed_bin" ]]; then
+        # Install hands off its exact binary; setup owns the personal config edit.
+        XPLANET_BIN="$installed_bin"
+    elif [[ "$definition" == "$project_root/config/xp.def.example" ]]; then
+        XPLANET_BIN=$(command -v xplanet) ||
+            fail "No Xplanet executable found; run scripts/xplanet.sh install or put xplanet on PATH before setup"
+    fi
+    [[ "$XPLANET_HOME" == "$project_root" ]] || fail "$definition: XPLANET_HOME must equal this project root"
+    [[ "$XPLANET_CONFIG" == "$project_root/config" ]] || fail "$definition: XPLANET_CONFIG must equal this project's config directory"
+    [[ "$XPLANET_BIN" == /* && -x "$XPLANET_BIN" ]] ||
+        fail "$definition: XPLANET_BIN must name an absolute installed executable; edit that setting or run scripts/xplanet.sh install"
 fi
-if [[ -n "$installed_bin" ]]; then
-    # Install hands off its exact binary; setup owns the personal config edit.
-    XPLANET_BIN="$installed_bin"
-elif [[ "$definition" == "$project_root/config/xp.def.example" ]]; then
-    XPLANET_BIN=$(command -v xplanet) ||
-        fail "No Xplanet executable found; run scripts/xplanet.sh install or put xplanet on PATH before setup"
-fi
-[[ "$XPLANET_HOME" == "$project_root" ]] || fail "$definition: XPLANET_HOME must equal this project root"
-[[ "$XPLANET_CONFIG" == "$project_root/config" ]] || fail "$definition: XPLANET_CONFIG must equal this project's config directory"
-[[ "$XPLANET_BIN" == /* && -x "$XPLANET_BIN" ]] ||
-    fail "$definition: XPLANET_BIN must name an absolute installed executable; edit that setting or run scripts/xplanet.sh install"
 
 volcano_helper="$script_dir/lib/xplanet/volcano-setup.py"
 [[ -f "$volcano_helper" && ! -L "$volcano_helper" ]] || fail "Missing regular volcano setup helper; restore it before setup"
@@ -611,7 +652,7 @@ for index in "${existing_personal[@]}"; do
     [[ -f "$entry" && ! -L "$entry" ]] ||
         fail "Preparation stopped: $personal_names[index] changed during confirmation"
 done
-if [[ -n "$installed_bin" && "$definition" != "$project_root/config/xp.def.example" &&
+if [[ "$setup_v2" == false && -n "$installed_bin" && "$definition" != "$project_root/config/xp.def.example" &&
       "$configured_bin" != "$installed_bin" ]]; then
     print -- "Installed Xplanet differs from config/xp.def; review the proposed binary change."
     if ! ask "Set XPLANET_BIN in config/xp.def to $installed_bin?"; then
@@ -703,13 +744,36 @@ if [[ ! -e "$project_root/config/totalmarker.python" && ! -L "$project_root/conf
         fail "Could not record the TotalMarker interpreter; prior preparation was retained"
     print -- "Recorded TotalMarker interpreter: $shared_python"
 fi
+if [[ "$setup_v2" == true ]]; then
+    v2_save_renderer_binding || exit $?
+fi
 # The separate exploration flow never silently applies proposed desktop files.
 print -- "Explore sample views with scripts/xplanet.sh config; saving there does not apply setup settings."
 print -- "Review or edit $project_root/config/totalmarker.toml now."
 print -- "The file controls feed sources, styling and cloud credentials."
 print -- "Existing personal settings are preserved; no credentials are collected here."
 aurora_bound() {
-    grep -Fqx 'night_map=.state/totalmarker/aurora/night-current' "$project_root/config/xp.conf"
+    if [[ "$setup_v2" == false ]]; then
+        grep -Fqx 'night_map=.state/totalmarker/aurora/night-current' "$project_root/config/xp.conf"
+        return $?
+    fi
+    # A reactive policy can switch away from any single managed night map.
+    [[ -z "$V2_REACTIVE" && -f "$V2_SCENE" && ! -L "$V2_SCENE" && "${V2_SCENE:A}" == "$V2_SCENE" ]] || return 1
+    "$python_bin" -I -B -c '
+import os, stat, sys, tomllib
+try:
+    fd = os.open(sys.argv[1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise ValueError
+        raw = stream.read(2**20 + 1)
+    if len(raw) > 2**20:
+        raise ValueError
+    night = tomllib.loads(raw.decode("utf-8"))["maps"]["night"]
+    sys.exit(0 if night == ".state/totalmarker/aurora/night-current" else 1)
+except (KeyError, OSError, TypeError, ValueError):
+    sys.exit(1)
+' "$V2_SCENE"
 }
 local_reply=''
 read -r "local_reply?Press Enter after reviewing the TOML, or type q to stop: " ||

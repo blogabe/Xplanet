@@ -1,0 +1,103 @@
+import Foundation
+
+@main
+enum DisplayPlanChecks {
+    static func main() throws {
+        var count = 0
+        func check(_ result: @autoclosure () -> Bool, _ message: String, line: UInt = #line) {
+            count += 1
+            precondition(result(), "Line \(line): \(message)")
+        }
+        let retina = try Canvas(width: 5120, height: 2880)
+        let nonRetina = try Canvas(width: 1920, height: 1080)
+        let portrait = try Canvas(width: 1080, height: 1920)
+        let primary = DisplayTarget(id: "primary-uuid", canvas: retina)
+        let external = DisplayTarget(id: "external-uuid", canvas: nonRetina)
+        let third = DisplayTarget(id: "third-uuid", canvas: retina)
+        let rotated = DisplayTarget(id: external.id, canvas: portrait)
+        check(retina.argument == "5120x2880", "use drawable pixels (not 2560x1440 points)")
+        check((try? Canvas(width: 0, height: 480)) == nil, "zero dimensions rejected")
+        check((try? Canvas(width: 7680, height: 4320)) == nil, "do not bypass renderer pixel cap")
+        check((try? Canvas(argument: "32768x32768")) == nil, "oversize dimensions rejected")
+        check((try? Canvas(argument: "1x2x3")) == nil, "malformed dimensions rejected")
+
+        var plan = DisplayPlan()
+        check(plan.next() == nil, "empty inventory has no work")
+        check(plan.reconcile([primary, external, third]), "inventory changed")
+        check(!plan.reconcile([primary, external, third]), "identical inventory stays stable")
+        let first = plan.next()!
+        check(first.ids == [primary.id, third.id] && first.canvas == retina, "share one 5K render")
+        check(plan.next() == nil, "exactly one render in flight")
+        plan.requestRefresh()
+        plan.requestRefresh()
+        check(plan.complete(first), "publish valid first render")
+        let second = plan.next()!
+        check(second.ids == [external.id] && second.canvas == nonRetina, "render 1x screen separately")
+        check(!plan.complete(first), "duplicate completion cannot clear current render")
+        check(plan.active == second, "current render still tracked")
+        check(plan.complete(second), "publish valid secondary frame")
+        check(plan.passes == 1, "two canvases form one pass")
+        let followUp = plan.next()!
+        check(plan.passes == 2, "repeated timer requests coalesce into one follow-up")
+
+        check(plan.reconcile([primary, rotated]), "rotation and unplug replace inventory")
+        check(plan.next() == nil, "no restart until cancelled work is reaped")
+        check(!plan.complete(followUp), "unplugged display cannot receive stale frame")
+        let resized1 = plan.next()!
+        check(resized1.ids == [primary.id], "removed display not in new render")
+        check(plan.complete(resized1), "primary renders after reconcile")
+        let resized2 = plan.next()!
+        check(resized2.ids == [external.id] && resized2.canvas == portrait, "stable ID, rotated pixel size")
+        check(plan.complete(resized2), "new secondary frame accepted")
+        check(plan.next() == nil, "invalidated work and refresh queue are drained")
+
+        plan.requestRefresh()
+        let beforeSleep = plan.next()!
+        check(plan.sleep(.system), "system sleep starts suspension")
+        check(!plan.sleep(.system), "duplicate sleep does not change state")
+        check(plan.sleep(.screens), "display sleep also tracked")
+        check(!plan.complete(beforeSleep), "sleep invalidates in-flight frame")
+        check(!plan.wake(.system), "do not render until screen sleep clears")
+        check(!plan.isAwake && plan.next() == nil, "no work while displays asleep")
+        check(plan.wake(.screens), "resume after both sleep holds clear")
+        let afterSleep = plan.next()!
+        check(afterSleep.epoch != beforeSleep.epoch, "wake creates a fresh generation")
+        check(!plan.complete(beforeSleep), "late abort cannot affect post-wake work")
+        check(plan.complete(afterSleep), "post-wake frame can publish")
+
+        // Losing the entire inventory drops old tickets and leaves a new
+        // refresh pending until an eligible screen reconnects.
+        let pendingSecondary = plan.next()!
+        check(plan.reconcile([]), "disconnect all displays")
+        check(!plan.complete(pendingSecondary), "reject completion for disconnected last display")
+        check(plan.next() == nil, "never run without targets")
+        check(plan.reconcile([external]), "rediscover independent display")
+        let reconnected = plan.next()!
+        check(reconnected.ids == [external.id] && reconnected.canvas == nonRetina, "reconnect renders current size")
+        check(plan.complete(reconnected), "reconnect completion accepted")
+        plan.invalidate()
+        check(plan.next() != nil, "topology notification can refresh even if backing stays identical")
+
+        var limited = DisplayPlan()
+        limited.reconcile([primary, external])
+        var ticket = limited.next(attemptLimit: 1)!
+        check(limited.complete(ticket), "bounded preview renders first canvas")
+        ticket = limited.next(attemptLimit: 1)!
+        check(limited.complete(ticket), "bounded preview renders second canvas in same pass")
+        limited.requestRefresh()
+        check(limited.next(attemptLimit: 1) == nil, "limit prevents another pass")
+
+        // Budget is on distinct images, not simply screen count.
+        var budget = DisplayPlan()
+        let one = DisplayTarget(id: "1", canvas: try Canvas(width: 6000, height: 4000))
+        let two = DisplayTarget(id: "2", canvas: try Canvas(width: 4800, height: 5000))
+        let three = DisplayTarget(id: "3", canvas: try Canvas(width: 4000, height: 6000))
+        let clone = DisplayTarget(id: "4", canvas: two.canvas)
+        budget.reconcile([one, two, three, clone, one])
+        check(budget.targets.map(\.id) == ["1", "2", "4"], "oversized mixed set omitted, identical size still admitted")
+        budget.reconcile((1...20).map { DisplayTarget(id: String($0), canvas: retina) })
+        check(budget.targets.count == DisplayPlan.displayLimit, "cap bounds windows even when images share")
+
+        print("PASS: \(count) display planning assertions")
+    }
+}

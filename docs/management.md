@@ -488,6 +488,27 @@ compatible textures in the active scene. With a reduced-codec renderer, start,
 restart and setup's automation step check resolved map files for unsupported
 formats before changing the desktop or job registrations.
 
+For a local trial with the packaged macOS v2 renderer and helper, set
+`XPLANET_DESKTOP_TRANSPORT=warm-png` in your own `config/xp.def` and run
+`scripts/xplanet.sh restart`. The default is `one-shot` PNG. The optional
+`warm-rgbx` value tries uncompressed RGBX on the preferred canvas; other
+canvases and frames over its byte limit use one-shot PNG. If the adjacent
+helper does not advertise warm transport, or the warm renderer is unavailable,
+the desktop uses the one-shot path. The launcher ignores injected warm
+environment variables. Reviewed Configurator desktop revisions and finite
+`render`/`preview` commands remain unchanged. This setting does not alter
+the selected renderer, presenter's refresh schedule, or LaunchAgent.
+
+To refresh early when specific local assets change, add
+`XPLANET_DESKTOP_REFRESH_WATCH=images/earth.png` to the same owned local
+`config/xp.def`. For several files, supply up to 64 project-relative
+paths in a newline-separated quoted value. The helper checks after a
+30-second minimum and keeps the five-minute refresh as a fallback.
+Paths may point to symlinks inside the checkout, such as a monthly map
+link. Without this setting, or with an older helper, refresh remains
+on the fixed interval. This option is not applied to reviewed
+Configurator desktop revisions.
+
 If a previous config contains `XPLANET_WALLPAPER_BACKEND`, remove that former
 setting from `xp.def`. It no longer selects a backend. After updating, run
 `scripts/xplanet.sh restart` to replace an existing desktop job. To use an old system

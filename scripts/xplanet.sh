@@ -61,10 +61,12 @@ Redirected input or output prints usage instead.
 
 Explore and configure
   config       Open the scene studio; save and selection are separate
-  preview      Render one custom Earth frame at 1920x1080
+  preview      Render one custom Earth frame or the active v2 scene
+               Legacy preview size: 1920x1080
                Output: output/preview/earth-manual.png
-  render       Render one custom Earth frame at the configured size
+  render       Render the current scene at its configured size
                Output: output/preview/earth-render.png
+               TOML only: either command accepts --at YYYY-MM-DDTHH:MM:SSZ
 
 Install and maintain
   bootstrap    Clone into ~/.xplanet, then run install (Homebrew required)
@@ -144,7 +146,7 @@ Workflow notes (macOS)
 USAGE
 }
 
-if (( $# > 1 )) && [[ "$1" != setup && "$1" != health && "$1" != log-trim && "$1" != log-view && "$1" != config && "$1" != diagnostics && "$1" != install && "$1" != update && "$1" != aurora && "$1" != cleanup && "$1" != restart ]]; then
+if (( $# > 1 )) && [[ "$1" != setup && "$1" != health && "$1" != log-trim && "$1" != log-view && "$1" != config && "$1" != diagnostics && "$1" != install && "$1" != update && "$1" != aurora && "$1" != cleanup && "$1" != restart && "$1" != preview && "$1" != render ]]; then
     fail "expected exactly one command; use --help"
 fi
 if (( $# == 0 )); then
@@ -175,6 +177,7 @@ case "$switch" in
     install) load_helpers install build-options ;;
     update) load_helpers display update build-options ;;
     preview|render|start|stop|earth) load_helpers display ;;
+    --v2-renderer-path) load_helpers v2-policy ;;
     cleanup) load_helpers display wallpaper-cleanup ;;
     health) [[ "${2:-}" != --wallpaper ]] || load_helpers wallpaper-cleanup ;;
     restart)
@@ -220,7 +223,19 @@ case "$switch" in
     test)
         "$script_dir/run-totalmarker" --test
         ;;
+    --v2-renderer-path)
+        [[ $# == 1 ]] || fail "--v2-renderer-path takes no arguments"
+        v2_desktop_requested || fail "this checkout has not opted into v2 TOML scenes"
+        v2_load_policy
+        print -r -- "${XPLANET_BIN:A}"
+        ;;
     preview)
+        shift
+        if v2_desktop_requested; then
+            v2_render_preview earth-manual.png "$@"
+            exit $?
+        fi
+        (( $# == 0 )) || fail "legacy preview does not accept arguments"
         load_render_config
         prepare_preview_output earth-manual.png
         TMPDIR="$project_root/output/preview/tmp" \
@@ -229,6 +244,12 @@ case "$switch" in
             "$project_root/output/preview/tmp"
         ;;
     render)
+        shift
+        if v2_desktop_requested; then
+            v2_render_preview earth-render.png "$@"
+            exit $?
+        fi
+        (( $# == 0 )) || fail "legacy render does not accept arguments"
         load_render_config
         [[ -n "$XPLANET_GEOMETRY" ]] || fail "xp.def XPLANET_GEOMETRY is required for render"
         prepare_preview_output earth-render.png

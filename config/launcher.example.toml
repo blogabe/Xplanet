@@ -1,0 +1,25 @@
+# Optional Xplanet launcher overrides.
+# Copy to launcher.toml only when you want to override a default.
+schema_version = 1
+
+[desktop]
+# The normal scene is config/xplanet.toml and wallpaper follows the live clock.
+# scene = "config/xplanet.toml"
+# live = false
+# Optional persistent CPU renderer; default is one-shot PNG.
+# transport = "warm-png" # or "warm-rgbx"
+# A reactive policy always uses one-shot PNG.
+# Optional: refresh early when a project asset changes.
+# watch = ["images/earth.png"]
+# Optional, opt-in event policy. The policy names its own initial and event scenes.
+# reactive_policy = "reactive.toml"
+
+[maps]
+# Leave unset for stock/nonrotating maps.
+# Pick one shipped set name and point maps.day in the scene at images/earth.png.
+# monthly_set = "world.topo"
+
+[renderer]
+# The packaged xplanet2 is used by default. Override for a different build.
+# Setup/start record local renderer discovery, independently of launchd PATH.
+# path = "/path/to/alternate/xplanet2"

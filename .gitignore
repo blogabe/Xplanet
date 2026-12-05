@@ -10,6 +10,7 @@
 !/docs/management.md
 !/docs/python-runtime.md
 !/docs/totalmarker-standalone.md
+!/docs/v2-layer-inventory.md
 !/docs/asset-credits.md
 !/docs/resources.md
 !/.github/
@@ -75,3 +76,8 @@
 # Explicit optional installed-icon import tool and public guide.
 !/scripts/import-satellite-icons
 !/docs/installed-satellite-icons.md
+
+# V2 migration tooling and examples, not active launcher or scene settings.
+!/docs/launcher-config-migration.md
+!/config/launcher.example.toml
+!/config/xplanet.example.toml

@@ -1,5 +1,7 @@
 # Scene studio user guide
 
+For the current Configurator JSON editor, see [Edit renderer v2 scenes](declarative-scenes.md).
+
 The configurator lets you explore Earth, planets and supported moons, preview a
 scene, and save a new native Xplanet configuration. It is an editor, not an installer
 or a desktop supervisor. **Save**, **select for next start**, and **restart** are
@@ -277,3 +279,29 @@ labels, constellation lines, Apollo sites and historical Mars names. Import is
 explicit and read-only for the installed package; saved scenes own bounded snapshots.
 Read the [advanced astronomy limits](advanced-astronomy-assessment.md) before
 interpreting atmosphere, flyby or external-ephemeris examples.
+
+
+### Work with authored Xplanet 2 scenes
+
+Open a renderer TOML document, including one written by the legacy importer:
+
+```sh
+scripts/xplanet.sh config --scene /absolute/earth.scene.toml \
+  --renderer /absolute/path/to/xplanet2
+```
+
+The [declarative editor](declarative-scenes.md) validates and previews
+the draft without changing the desktop. Save Copy keeps its TOML format.
+JSON scenes remain supported. Use [scene packs](scene-packs.md) to share
+the exact scene and only the assets you have explicitly approved.
+
+### Preview a scene pack without applying it
+
+```sh
+scripts/xplanet.sh config --preview-pack /absolute/scene.zip \
+  --renderer /absolute/path/to/xplanet2 --destination /absolute/new-preview.png
+```
+
+This verifies the pack and renders it to a new PNG using an explicitly
+chosen local v2 renderer. It does not open the editor, change desktop
+selection, or overwrite an existing file.

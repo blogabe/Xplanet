@@ -1,0 +1,93 @@
+#!/bin/sh
+# Run pure planning tests and the real helper's headless renderer path.
+set -eu
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+case "${1:-}" in ""|/*) renderer=${1:-} ;; *) echo 'Give an absolute renderer path' >&2; exit 2;; esac
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/xplanet-macos-check.XXXXXXXX")
+trap 'rm -rf -- "$scratch"' EXIT
+trap 'exit 1' HUP INT TERM
+mkdir "$scratch/home" "$scratch/scene" "$scratch/scene/images"
+export HOME="$scratch/home" LC_ALL=C
+"$here/../build.sh" "$scratch"
+xcrun swiftc -swift-version 6 -warnings-as-errors -module-cache-path "$scratch/swift-module-cache" \
+    -O -o "$scratch/planner" "$here/../DisplayPlan.swift" "$here/DisplayPlanChecks.swift"
+"$scratch/planner"
+xcrun swiftc -swift-version 6 -warnings-as-errors -module-cache-path "$scratch/swift-module-cache" \
+    -o "$scratch/refresh-policy" "$here/../DisplayPlan.swift" "$here/../RefreshPolicy.swift" "$here/RefreshPolicyChecks.swift"
+mkdir "$scratch/refresh-fixture"
+"$scratch/refresh-policy" "$scratch/refresh-fixture"
+helper="$scratch/xplanet-desktop"
+"$helper" --help | grep -q '^Usage: xplanet-desktop'
+[ "$("$helper" --capabilities)" = 'Warm frame transport: 1' ]
+printf '%s\n' 'PASS: headless helper advertises exact warm transport capability'
+cd "$scratch/scene"
+
+if [ -n "$renderer" ]; then
+    # Small asymmetric image with varied channels, no dependency on
+    # system maps, Python imaging packages, or live user state.
+    python3 - "$PWD" <<'PY'
+from pathlib import Path
+import struct, sys, zlib
+scene = Path(sys.argv[1])
+def chunk(tag, data):
+    return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
+def write(name, phase):
+    pixels = bytearray()
+    for y in range(32):
+        pixels.append(0)
+        for x in range(64):
+            pixels.extend(((x * 4 + phase) % 256, y * 8, (x * 8 + y * 3) % 256))
+    ihdr = struct.pack(">IIBBBBB", 64, 32, 8, 2, 0, 0, 0)
+    (scene / "images" / name).write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr)
+        + chunk(b"IDAT", zlib.compress(pixels)) + chunk(b"IEND", b""))
+write("fixture-day.png", 0)
+write("fixture-night.png", 31)
+(scene / "fixture.conf").write_text("[earth]\nmap=fixture-day.png\nnight_map=fixture-night.png\n")
+PY
+    for canvas in 160x80 81x161 5120x2160; do
+        set -- -config "$PWD/fixture.conf" -searchdir "$PWD" -target earth \
+            -date 20261125.120000 -starfreq 0 -latitude 15 -longitude 30
+        "$renderer" --frame-pipe "$canvas" "$@" > "$scratch/direct.png"
+        sha=$(/usr/bin/shasum -a 256 "$scratch/direct.png" | cut -d " " -f 1)
+        digest=$("$helper" --check-frame "$canvas" "$renderer" "$PWD" 1 30 1 -- "$@")
+        [ "$sha" = "$digest" ]
+        warm=$("$helper" --check-warm-frames "$canvas" "$renderer" "$PWD" 1 30 1 -- "$@")
+        [ "$warm" = "$(printf '%s\n%s\n%s' "$sha" "$sha" "$sha")" ]
+        printf 'PASS: %s cold and warm PNG digests match (%s)\n' "$canvas" "$sha"
+    done
+    printf F | "$renderer" --frame-worker-rgbx 81x161 "$@" > "$scratch/direct.rgbx"
+    raw_sha=$(python3 - "$scratch/direct.rgbx" <<'PYRAW'
+import hashlib, struct, sys
+with open(sys.argv[1], 'rb') as stream:
+    header = stream.read(16)
+    assert struct.unpack(">4sB3xII", header) == (b"XPW1", 2, 81, 161)
+    size, = struct.unpack(">I", stream.read(4))
+    samples = stream.read()
+    assert size == len(samples) == 81*161*4
+    print(hashlib.sha256(samples).hexdigest())
+PYRAW
+)
+    raw=$("$helper" --check-raw-frames 81x161 "$renderer" "$PWD" 1 30 1 -- "$@")
+    [ "$raw" = "$(printf '%s\n%s\n%s' "$raw_sha" "$raw_sha" "$raw_sha")" ]
+    printf '%s\n' 'PASS: raw RGBX payloads accepted without PNG encoding'
+fi
+
+failure() {
+    reason=$1
+    timeout=$2
+    program=$3
+    printf '#!/bin/sh\n%s\n' "$program" > "$scratch/worker"
+    chmod 700 "$scratch/worker"
+    if "$helper" --check-frame 160x80 "$scratch/worker" "$PWD" 1 "$timeout" 1 -- > "$scratch/out" 2> "$scratch/err"; then
+        echo "unexpected success: $reason" >&2
+        exit 1
+    fi
+    [ ! -s "$scratch/out" ]
+    grep -Fq "$reason" "$scratch/err"
+}
+failure 'no fresh frame' 5 'exit 0'
+failure 'incomplete or invalid PNG' 5 'printf not-a-png'
+failure 'renderer terminated (4)' 5 'exit 4'
+failure 'renderer timed out' 0.25 'exec /bin/sleep 10'
+failure 'frame pipe exceeded byte limit' 10 'exec /bin/dd if=/dev/zero bs=1048576 count=65'
+printf '%s\n' 'PASS: five malformed/failed frame transport cases'

@@ -58,12 +58,25 @@ def main():
         "--renderer",
         help="Explicit local Xplanet executable; otherwise use literal project setting, PATH or standard Homebrew locations",
     )
-    parser.add_argument(
+    inputs = parser.add_mutually_exclusive_group()
+    inputs.add_argument(
         "--view",
         type=Path,
         help="Reopen a generated named .conf/.def or legacy scene directory as a snapshot.",
     )
+    inputs.add_argument(
+        "--scene",
+        type=Path,
+        help="Edit a renderer v2 TOML or JSON scene without opening or changing a legacy view.",
+    )
+    parser.add_argument(
+        "--project-root",
+        type=Path,
+        help="With --scene, resolve assets from this project instead of beside the scene.",
+    )
     args = parser.parse_args()
+    if args.project_root is not None and args.scene is None:
+        parser.error("--project-root is only available with --scene.")
     if args.guide:
         from .guide import read_guide
 
@@ -75,6 +88,18 @@ def main():
             return 2
     if not sys.stdin.isatty() or not sys.stdout.isatty():
         parser.error("The configurator requires an interactive terminal.")
+    if args.scene is not None:
+        from .declarative_ui import run_editor
+        from .renderer_discovery import discover_authored
+
+        renderer, note = discover_authored(args.root.resolve(), args.renderer)
+        try:
+            return run_editor(args.scene, renderer, note, project_root=args.project_root)
+        except (OSError, ValueError) as exc:
+            from .resources import safe
+
+            print("Cannot open scene: " + safe(exc), file=sys.stderr)
+            return 2
     from .app import ConfiguratorApp
     from .display_geometry import detect
     from .workspace import Workspace, open_view

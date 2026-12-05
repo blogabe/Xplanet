@@ -133,10 +133,12 @@ class MonthlyMapTests(Sandbox):
         selected.mkdir()
         image = selected / f"world.topo.bathy.2004{self.current:02d}.3x5400x2700.png"
         image.write_bytes(b"bathy fixture")
-        self.write_definition("world.topo.bathy/world.topo.bathy")
-        done = self.run_earth()
-        self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual(self.link.readlink(), Path("../maps/world.topo.bathy/" + image.name))
+        for selector in ("world.topo.bathy", "world.topo.bathy/world.topo.bathy"):
+            with self.subTest(selector=selector):
+                self.write_definition(selector)
+                done = self.run_earth()
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertEqual(self.link.readlink(), Path("../maps/world.topo.bathy/" + image.name))
         image.unlink()
         missing = self.run_earth()
         self.assertEqual(missing.returncode, 2)

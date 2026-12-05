@@ -115,6 +115,12 @@ def export_scene(source, destination, *, preview=None):
         "files": {name: {"bytes": len(raw), "sha256": digest(raw)} for name, raw in files.items()},
     }
     files["exchange.json"] = encode(manifest)
+    raw = write_stored_archive(files)
+    return publish(destination, [("scene.xplanet.zip", raw)])
+
+
+def write_stored_archive(files):
+    """Encode deterministic, regular-file-only exchange members."""
     stream = io.BytesIO()
     with zipfile.ZipFile(stream, "w", compression=zipfile.ZIP_STORED) as archive:
         for name, raw in sorted(files.items()):
@@ -125,7 +131,7 @@ def export_scene(source, destination, *, preview=None):
     raw = stream.getvalue()
     if len(raw) > LIMIT:
         raise ValueError("Exchange exceeds 20 MiB.")
-    return publish(destination, [("scene.xplanet.zip", raw)])
+    return raw
 
 
 def unique_object(pairs):
@@ -137,54 +143,60 @@ def unique_object(pairs):
     return result
 
 
+def read_stored_archive(raw, *, min_files=3, max_files=MAX_FILES, member_limit=PREVIEW_LIMIT):
+    """Verify bounded flat ZIP members without extracting any paths."""
+    # Bound central-directory allocation before ZipFile builds its index.
+    # Our format uses no ZIP64, multi-disk records, prefix or ZIP comments.
+    if len(raw) < 22 or raw[:4] != b"PK\x03\x04":
+        raise ValueError("Not a supported scene archive.")
+    signature, disk, directory_disk, local_count, count, size, offset, comment = struct.unpack(
+        "<4s4H2IH", raw[-22:]
+    )
+    if (
+        signature != b"PK\x05\x06"
+        or disk
+        or directory_disk
+        or comment
+        or local_count != count
+        or not min_files <= count <= max_files
+        or size > count * 110
+        or offset + size != len(raw) - 22
+    ):
+        raise ValueError("Unsupported or oversized archive directory.")
+    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+        infos = archive.infolist()
+        if not min_files <= len(infos) <= max_files or len({row.filename for row in infos}) != len(
+            infos
+        ):
+            raise ValueError("Invalid exchange member count or duplicate names.")
+        files = {}
+        total = 0
+        for row in infos:
+            name = row.filename
+            mode = row.external_attr >> 16
+            if (
+                Path(name).name != name
+                or name in ("", ".", "..")
+                or "\\" in name
+                or any(not c.isprintable() for c in name)
+                or row.is_dir()
+                or stat.S_IFMT(mode) not in (0, stat.S_IFREG)
+                or row.flag_bits & 1
+                or row.compress_type != zipfile.ZIP_STORED
+                or row.file_size > member_limit
+            ):
+                raise ValueError("Unsupported exchange member, path, type or compression.")
+            total += row.file_size
+            if total > LIMIT:
+                raise ValueError("Exchange expands beyond 20 MiB.")
+            files[name] = archive.read(row)
+    return files
+
+
 def import_scene(source, destination, *, renderer, asset_root=ROOT):
     raw = read_file(source, LIMIT)
     try:
-        # Bound central-directory allocation before ZipFile builds its index.
-        # Our format uses no ZIP64, multi-disk records, prefix or ZIP comments.
-        if len(raw) < 22 or raw[:4] != b"PK\x03\x04":
-            raise ValueError("Not a supported scene archive.")
-        signature, disk, directory_disk, local_count, count, size, offset, comment = struct.unpack(
-            "<4s4H2IH", raw[-22:]
-        )
-        if (
-            signature != b"PK\x05\x06"
-            or disk
-            or directory_disk
-            or comment
-            or local_count != count
-            or not 3 <= count <= MAX_FILES
-            or size > count * 110
-            or offset + size != len(raw) - 22
-        ):
-            raise ValueError("Unsupported or oversized archive directory.")
-        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
-            infos = archive.infolist()
-            if not 3 <= len(infos) <= MAX_FILES or len({row.filename for row in infos}) != len(
-                infos
-            ):
-                raise ValueError("Invalid exchange member count or duplicate names.")
-            files = {}
-            total = 0
-            for row in infos:
-                name = row.filename
-                mode = row.external_attr >> 16
-                if (
-                    Path(name).name != name
-                    or name in ("", ".", "..")
-                    or "\\" in name
-                    or any(not c.isprintable() for c in name)
-                    or row.is_dir()
-                    or stat.S_IFMT(mode) not in (0, stat.S_IFREG)
-                    or row.flag_bits & 1
-                    or row.compress_type != zipfile.ZIP_STORED
-                    or row.file_size > PREVIEW_LIMIT
-                ):
-                    raise ValueError("Unsupported exchange member, path, type or compression.")
-                total += row.file_size
-                if total > LIMIT:
-                    raise ValueError("Exchange expands beyond 20 MiB.")
-                files[name] = archive.read(row)
+        files = read_stored_archive(raw, max_files=MAX_FILES, member_limit=PREVIEW_LIMIT)
         manifest_raw = files.pop("exchange.json")
         if len(manifest_raw) > 16384:
             raise ValueError("Exchange metadata too large.")

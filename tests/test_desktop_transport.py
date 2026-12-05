@@ -1,0 +1,356 @@
+"""Fixture-only launchd and foreground tests for the local warm mode."""
+
+import json
+import plistlib
+import shutil
+import subprocess
+import sys
+import unittest
+
+from .support import prepare_fixture
+from . import test_launcher_render
+
+
+class DesktopTransportTests(unittest.TestCase):
+    def setUp(self):
+        self.fixture = prepare_fixture(self, test_launcher_render.LauncherRenderTests)
+        self.root = self.fixture.root
+        self.definition = self.root / "config/xp.def"
+        self.original = self.definition.read_text()
+        self.log = self.fixture.base / "helper.jsonl"
+        self.helper = self.fixture.mock.with_name("xplanet-desktop")
+        self.helper.write_text(
+            "#!" + sys.executable + "\n"
+            "import json, os, sys\n"
+            "with open(os.environ['MOCK_HELPER_LOG'], 'a') as handle:\n"
+            "    handle.write(json.dumps({'args': sys.argv[1:], "
+            "'mode': os.environ.get('XPLANET_V2_WARM'), "
+            "'watch': os.environ.get('XPLANET_V2_REFRESH_WATCH'), "
+            "'motion': os.environ.get('XPLANET_V2_REFRESH_MOTION'), "
+            "'definition_entry': os.environ.get('XPLANET_DESKTOP_TRANSPORT')}) + '\\n')\n"
+            "if sys.argv[1:] == ['--capabilities']:\n"
+            "    print(os.environ.get('MOCK_HELPER_CAPABILITIES', ''))\n"
+            "    sys.exit(int(os.environ.get('MOCK_CAPABILITY_EXIT', '0')))\n"
+        )
+        self.helper.chmod(0o700)
+        self.fixture.environment["MOCK_HELPER_LOG"] = str(self.log)
+        self.fixture.environment["MOCK_HELPER_CAPABILITIES"] = "Warm frame transport: 1"
+
+    def write_mode(self, value, *, direct_export=False):
+        text = self.original + f"XPLANET_DESKTOP_TRANSPORT={value}\n"
+        if direct_export:
+            text += "export XPLANET_V2_WARM=raw\n"
+        self.definition.write_text(text)
+
+    def foreground(self, **environment):
+        return subprocess.run(
+            ["/bin/zsh", "-f", str(self.root / "scripts/lib/xplanet/desktop.zsh")],
+            cwd=self.root,
+            env=self.fixture.environment | environment,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+
+    def records(self):
+        return (
+            [json.loads(line) for line in self.log.read_text().splitlines()]
+            if self.log.exists()
+            else []
+        )
+
+    def test_default_skips_probe_and_drops_inherited_or_raw_opt_in(self):
+        for specified in (False, True):
+            with self.subTest(specified=specified):
+                if specified:
+                    self.write_mode("one-shot", direct_export=True)
+                self.log.unlink(missing_ok=True)
+                result = self.foreground(
+                    XPLANET_V2_WARM="raw", XPLANET_DESKTOP_TRANSPORT="warm-rgbx"
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                (launch,) = self.records()
+                self.assertEqual(
+                    launch["args"][:6],
+                    [
+                        str(self.fixture.mock),
+                        str(self.root),
+                        "300",
+                        "120",
+                        "0",
+                        "--",
+                    ],
+                )
+                self.assertIsNone(launch["mode"])
+                self.assertIsNone(launch["definition_entry"])
+
+    def test_valid_local_settings_use_exactly_the_adjacent_helpers_protocol(self):
+        rogue = self.fixture.desktop_bin / "xplanet-desktop"
+        rogue.write_text('#!/bin/sh\nprintf "wrong helper" >&2\nexit 5\n')
+        rogue.chmod(0o700)
+        for configured, expected in (("warm-png", "1"), ("warm-rgbx", "raw")):
+            with self.subTest(configured=configured):
+                self.write_mode(configured, direct_export=True)
+                self.log.unlink(missing_ok=True)
+                result = self.foreground(
+                    XPLANET_V2_WARM="neither", XPLANET_DESKTOP_TRANSPORT="one-shot"
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                probe, launch = self.records()
+                self.assertEqual(probe["args"], ["--capabilities"])
+                self.assertIsNone(probe["mode"])
+                self.assertIsNone(launch["definition_entry"])
+                self.assertEqual(launch["mode"], expected)
+                self.assertIn("-projection=lambert", launch["args"])
+                self.assertNotIn("wrong helper", result.stderr)
+
+    def test_unsupported_or_failed_capability_probe_falls_back_without_env(self):
+        self.write_mode("warm-png", direct_export=True)
+        for capabilities, status in (
+            ("", "0"),
+            ("Warm frame transport: 10", "0"),
+            (" prefix Warm frame transport: 1", "0"),
+            ("Warm frame transport: 1", "2"),
+        ):
+            with self.subTest(capabilities=capabilities, status=status):
+                self.log.unlink(missing_ok=True)
+                result = self.foreground(
+                    MOCK_HELPER_CAPABILITIES=capabilities, MOCK_CAPABILITY_EXIT=status
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("using one-shot PNG", result.stderr)
+                probe, launch = self.records()
+                self.assertIsNone(probe["mode"])
+                self.assertIsNone(launch["mode"])
+
+    def test_opt_in_requires_owned_nonlinked_and_not_group_writable_definition(self):
+        self.write_mode("warm-rgbx")
+        outside = self.fixture.base / "separate-xp.def"
+        self.definition.rename(outside)
+        self.definition.symlink_to(outside)
+        result = self.foreground()
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("without symlinks", result.stderr)
+        self.assertEqual(self.records(), [])
+        self.definition.unlink()
+        outside.rename(self.definition)
+        self.definition.chmod(0o664)
+        result = self.foreground()
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("not writable by group", result.stderr)
+        self.assertEqual(self.records(), [])
+        self.assertEqual(self.definition.stat().st_mode & 0o777, 0o664)
+        self.write_mode("one-shot")
+        self.assertEqual(self.foreground().returncode, 0)
+
+    def test_invalid_setting_is_rejected_before_restarting_owned_job(self):
+        self.write_mode("warm-png")
+        first = self.fixture.invoke("start")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        launchctl = self.fixture.desktop_bin / "launchctl.json"
+        plist = self.fixture.base / "Library/LaunchAgents/local.xplanet.desktop.plist"
+        saved = launchctl.read_bytes(), plist.read_bytes(), plist.stat().st_ino
+        document = plistlib.loads(saved[1])
+        self.assertEqual(
+            document["ProgramArguments"],
+            [
+                "/bin/zsh",
+                str(self.root / "scripts/lib/xplanet/desktop.zsh"),
+            ],
+        )
+        self.assertNotIn("EnvironmentVariables", document)
+        self.assertEqual([row["mode"] for row in self.records()], [None, "1"])
+        self.write_mode("bad-variable")
+        result = self.fixture.invoke("restart")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("XPLANET_DESKTOP_TRANSPORT must be", result.stderr)
+        self.assertEqual((launchctl.read_bytes(), plist.read_bytes(), plist.stat().st_ino), saved)
+        self.assertEqual([row["mode"] for row in self.records()], [None, "1"])
+
+    def test_refresh_watch_is_explicit_and_probes_only_the_paired_helper(self):
+        ignored = self.foreground(
+            XPLANET_DESKTOP_REFRESH_WATCH="injected.png",
+            XPLANET_V2_REFRESH_WATCH="injected.png",
+            XPLANET_V2_REFRESH_MOTION="1",
+        )
+        self.assertEqual(ignored.returncode, 0, ignored.stderr)
+        (launch,) = self.records()
+        self.assertIsNone(launch["watch"])
+        self.assertIsNone(launch["motion"])
+        self.log.unlink()
+        self.definition.write_text(
+            self.original + "XPLANET_DESKTOP_TRANSPORT=warm-png\n"
+            "XPLANET_DESKTOP_REFRESH_WATCH='images/earth.png\nimages/cloud.jpg'\n"
+        )
+        result = self.foreground(
+            MOCK_HELPER_CAPABILITIES="Warm frame transport: 1\nAsset refresh watch: 1"
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        probe, launch = self.records()
+        self.assertEqual(probe["args"], ["--capabilities"])
+        self.assertIsNone(probe["watch"])
+        self.assertEqual(launch["watch"], "images/earth.png\nimages/cloud.jpg")
+        self.assertEqual(launch["mode"], "1")
+        self.assertIsNone(launch["motion"])
+        self.log.unlink()
+        old = self.foreground()
+        self.assertEqual(old.returncode, 0, old.stderr)
+        self.assertIn("using the fixed refresh interval", old.stderr)
+        self.assertIsNone(self.records()[-1]["watch"])
+
+    def test_unsafe_watch_is_refused_before_the_helper_is_run(self):
+        folder = self.root / "images"
+        folder.mkdir(exist_ok=True)
+        outside = self.fixture.base / "outside.png"
+        outside.write_bytes(b"outside")
+        (folder / "outside.png").symlink_to(outside)
+        for path in ("../outside.png", "/tmp/anything", "images//earth.png", "images/outside.png"):
+            with self.subTest(path=path):
+                self.definition.write_text(
+                    self.original + f"XPLANET_DESKTOP_REFRESH_WATCH='{path}'\n"
+                )
+                result = self.foreground()
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn("XPLANET_DESKTOP_REFRESH_WATCH", result.stderr)
+                self.assertEqual(self.records(), [])
+
+
+    def prepare_v2(self, rows=None):
+        self.package = self.fixture.desktop_bin / "xplanet2"
+        self.v2_calls = self.fixture.base / "v2.jsonl"
+        self.fixture.environment["MOCK_V2_CALLS"] = str(self.v2_calls)
+        self.fixture.environment["MOCK_V2_ROWS"] = rows or (
+            "scene\tconfig/xplanet.toml\nlive\ttrue\ntransport\twarm-png\n"
+        )
+        self.fixture.environment["MOCK_V2_CAPABILITIES"] = "Authored frame worker: 1"
+        self.package.write_text(
+            "#!" + sys.executable + "\n"
+            "import json, os, sys\n"
+            "args = sys.argv[1:]\n"
+            "with open(os.environ['MOCK_V2_CALLS'], 'a') as stream:\n"
+            "    stream.write(json.dumps(args) + '\\n')\n"
+            "if args == ['-version']:\n"
+            "    print('Frame pipe: 1')\n"
+            "    print(os.environ['MOCK_V2_CAPABILITIES'])\n"
+            "elif args[0] == '--launcher-policy':\n"
+            "    print(os.environ['MOCK_V2_ROWS'], end='')\n"
+            "elif args[0] == '--frame-pipe':\n"
+            "    print('fake frame')\n"
+            "    sys.exit(int(os.environ.get('MOCK_V2_RENDER_EXIT', '0')))\n"
+            "elif args[0] != '--validate':\n"
+            "    sys.exit(1)\n"
+        )
+        self.package.chmod(0o700)
+        shutil.copy2(self.helper, self.package.with_name("xplanet-desktop"))
+
+    def v2_argv(self):
+        return (
+            [json.loads(line) for line in self.v2_calls.read_text().splitlines()]
+            if self.v2_calls.exists()
+            else []
+        )
+
+    def invoke_with_args(self, *args, **environment):
+        return subprocess.run(
+            [str(self.fixture.wrapper), *args],
+            cwd=self.fixture.base,
+            env=self.fixture.environment | environment,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+
+    def test_path_only_v2_package_never_changes_legacy_preview_or_jobs(self):
+        self.prepare_v2()
+        result = self.invoke_with_args("preview")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("xp.conf", self.fixture.capture.read_text())
+        self.assertEqual(self.v2_argv(), [])
+        self.assertFalse((self.root / ".state/xplanet/renderer.path").exists())
+        result = self.invoke_with_args("--v2-renderer-path")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("not opted", result.stderr)
+
+    def test_start_binds_path_once_and_job_uses_minimal_path_without_second_decode(self):
+        self.prepare_v2()
+        (self.root / "config/xplanet.toml").write_text("fixture")
+        self.definition.write_text("print -u2 'legacy load'; exit 99\n")
+        result = self.invoke_with_args("start")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("legacy load", result.stderr)
+        self.assertEqual(
+            [args[0] for args in self.v2_argv()].count("--validate"),
+            1,
+            self.v2_argv(),
+        )
+        # Even a caller with the default launchd PATH resolves the same
+        # complete executable path. The desktop fixture isn't a real GUI.
+        self.log.unlink()
+        result = self.foreground(PATH="/usr/bin:/bin:/usr/sbin:/sbin")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        probe, launch = self.records()
+        self.assertEqual(probe["args"], ["--capabilities"])
+        self.assertEqual(launch["mode"], "1")
+        self.assertEqual(launch["args"][0], str(self.package))
+        self.assertEqual(
+            [args[0] for args in self.v2_argv()].count("--validate"),
+            1,
+        )
+        binding = self.root / ".state/xplanet/renderer.path"
+        self.assertEqual(binding.read_text(), str(self.package) + "\n")
+        self.assertEqual(binding.stat().st_mode & 0o777, 0o600)
+        result = self.invoke_with_args(
+            "--v2-renderer-path", PATH="/usr/bin:/bin:/usr/sbin:/sbin"
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), str(self.package))
+
+    def test_v2_preview_follows_reactive_policy_and_keeps_last_success_on_failure(self):
+        self.prepare_v2(
+            "scene\tconfig/xplanet.toml\nlive\ttrue\nreactive\tpolicy.toml\n"
+            "transport\twarm-rgbx\n"
+        )
+        (self.root / "config/launcher.toml").write_text("fixture")
+        policy = self.root / "policy.toml"
+        policy.write_text("fixture")
+        self.definition.write_text("print -u2 'legacy load'; exit 99\n")
+        at = "2026-12-05T01:02:03Z"
+        result = self.invoke_with_args("preview", "--at", at)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("legacy load", result.stderr)
+        self.assertEqual(
+            self.v2_argv()[-1],
+            ["--frame-pipe", "scene", "--reactive", str(policy), "--at", at],
+        )
+        out = self.root / "output/preview/earth-manual.png"
+        self.assertEqual(out.read_text(), "fake frame\n")
+        result = self.invoke_with_args("preview", MOCK_V2_RENDER_EXIT="17")
+        self.assertEqual(result.returncode, 17, result.stderr)
+        self.assertEqual(out.read_text(), "fake frame\n")
+        self.assertEqual(list(out.parent.glob(".frame.*")), [])
+        self.assertFalse((self.root / "config/xplanet.toml").exists())
+        result = self.foreground()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIsNone(self.records()[-1]["mode"])
+        self.assertIn("reactive scenes currently use one-shot", result.stderr)
+
+    def test_v2_frame_worker_must_be_advertised_by_the_selected_renderer(self):
+        self.prepare_v2()
+        (self.root / "config/xplanet.toml").write_text("fixture")
+        result = self.foreground(MOCK_V2_CAPABILITIES="Authored frame worker: 10")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIsNone(self.records()[-1]["mode"])
+        self.assertIn("using one-shot PNG", result.stderr)
+
+    def test_v2_renderer_binding_refuses_a_symlink_without_executing_it(self):
+        self.prepare_v2()
+        (self.root / "config/xplanet.toml").write_text("fixture")
+        outside = self.fixture.base / "outside"
+        outside.write_text(str(self.package) + "\n")
+        binding = self.root / ".state/xplanet/renderer.path"
+        binding.parent.mkdir(parents=True)
+        binding.symlink_to(outside)
+        result = self.invoke_with_args("preview")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("unsafe", result.stderr)
+        self.assertEqual(self.v2_argv(), [])

@@ -26,6 +26,15 @@ Maps are bundled/installed imagery, not historical photographs at that instant.
 
 `earth-solar-dawn` uses an orthographic view at solar hour 6 and a geographic
 grid. `earth-september` pairs the September 2004 map with Earthlights 2002.
+The [authored v2 September scene](../../scripts/configurator/samples/scenes/earth-september.scene.toml)
+uses that specific map, not the rotating map link. To render it from the
+checkout root with the packaged v2 renderer:
+
+```sh
+xplanet2 --scene scripts/configurator/samples/scenes/earth-september.scene.toml \
+  --project-root . --output september.png
+```
+
 `earth-from-moon` uses FOV framing. The Moon phase, Jupiter cloudtops and Saturn
 ring examples use a 15% shadow brightness; Saturn's observer latitude is 25°.
 

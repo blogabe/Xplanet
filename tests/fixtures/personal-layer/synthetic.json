@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "points": [
+    {
+      "id": "demo-west",
+      "latitude_deg": 38.125,
+      "longitude_deg": -138.875,
+      "label": "Synthetic West 75% # sample",
+      "time_zone": "America/Los_Angeles"
+    },
+    {
+      "id": "demo-clock",
+      "latitude_deg": 13.25,
+      "longitude_deg": -101.575,
+      "label": "Synthetic UTC",
+      "time_zone": "UTC"
+    },
+    {
+      "id": "demo-unlabelled-clock",
+      "latitude_deg": 19.5,
+      "longitude_deg": -118.625,
+      "label": "Synthetic Pacific"
+    }
+  ]
+}

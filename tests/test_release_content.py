@@ -129,22 +129,22 @@ class ReleaseContentTests(unittest.TestCase):
                 and not any(name.startswith(("maps/", "assets/")) for _, name in self.tracked())):
             self.skipTest("optional asset bundle absent from source checkout; validate it in the complete checkout")
         readme = (PROJECT / "README.md").read_text()
-        match = re.search(r"`EARTH_MAP_PRE=([A-Za-z0-9.]+)/([A-Za-z0-9.]+)`", readme)
+        match = re.search(r"`EARTH_MAP_PRE=([A-Za-z0-9.]+)`", readme)
         self.assertIsNotNone(match)
-        folder, stem = match.groups()
-        self.assertIn(f"{folder}/{stem}",
+        (name,) = match.groups()
+        self.assertIn(f"EARTH_MAP_PRE={name}",
                       (PROJECT / "config/xp.def.example").read_text())
         for month in range(1, 13):
-            path = (PROJECT / "maps" / folder /
-                    f"{stem}.2004{month:02d}.3x5400x2700.png")
+            path = (PROJECT / "maps" / name /
+                    f"{name}.2004{month:02d}.3x5400x2700.png")
             self.assertTrue(path.is_file() and not path.is_symlink(), path)
 
     def test_source_only_skip_does_not_hide_an_incomplete_release_bundle(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / "README.md").write_text("`EARTH_MAP_PRE=world.topo/world.topo`")
+            (root / "README.md").write_text("`EARTH_MAP_PRE=world.topo`")
             (root / "config").mkdir()
-            (root / "config/xp.def.example").write_text("world.topo/world.topo")
+            (root / "config/xp.def.example").write_text("EARTH_MAP_PRE=world.topo")
             with patch(__name__ + ".PROJECT", root):
                 with patch.object(self, "tracked", return_value=iter(())):
                     with self.assertRaises(unittest.SkipTest):

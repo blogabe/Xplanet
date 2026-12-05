@@ -1,0 +1,346 @@
+"""Exercise a real renderer and launcher together without starting a desktop job."""
+
+import argparse
+import asyncio
+import hashlib
+import json
+import os
+from pathlib import Path
+import shlex
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import zlib
+
+
+ROOT = Path(__file__).resolve().parents[1]
+WIDTH, HEIGHT = 192, 128
+
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def run(argv, project, env, *, input_bytes=None):
+    result = subprocess.run(
+        [str(item) for item in argv],
+        cwd=project,
+        env=env,
+        input=input_bytes,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        timeout=60,
+        check=False,
+    )
+    require(
+        result.returncode == 0,
+        f"{' '.join(map(str, argv[:3]))}: "
+        f"{result.stderr.decode(errors='replace')} {result.stdout[-4096:].decode(errors='replace')}",
+    )
+    return result.stdout
+
+
+def png_fixture():
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
+
+    scanlines = b"".join(
+        b"\0" + bytes(value for x in range(64) for value in (x * 4, y * 8, (x + y) * 2))
+        for y in range(32)
+    )
+    header = struct.pack(">IIBBBBB", 64, 32, 8, 2, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", header)
+        + chunk(b"IDAT", zlib.compress(scanlines))
+        + chunk(b"IEND", b"")
+    )
+
+
+def rgb_from_png(raw):
+    """Read the tiny RGB8 PNGs emitted by this test; compare pixels, not compression."""
+    require(raw[:8] == b"\x89PNG\r\n\x1a\n", "expected a PNG frame")
+    width, height, depth, kind, comp, filter_mode, interlace = struct.unpack(">IIBBBBB", raw[16:29])
+    require((width, height) == (WIDTH, HEIGHT), "unexpected presenter canvas")
+    require((depth, kind, comp, filter_mode, interlace) == (8, 2, 0, 0, 0), "expected RGB8")
+    compressed = bytearray()
+    offset = 8
+    while offset < len(raw):
+        size = struct.unpack_from(">I", raw, offset)[0]
+        if raw[offset + 4 : offset + 8] == b"IDAT":
+            compressed.extend(raw[offset + 8 : offset + size + 8])
+        offset += size + 12
+    stride = width * 3
+    packed = zlib.decompress(compressed)
+    require(len(packed) == (stride + 1) * height, "unexpected scanline size")
+    previous = bytearray(stride)
+    pixels = bytearray()
+    for offset in range(0, len(packed), stride + 1):
+        method = packed[offset]
+        require(method <= 4, "unexpected PNG scanline filter")
+        row = bytearray(packed[offset + 1 : offset + stride + 1])
+        for x, sample in enumerate(row):
+            left = row[x - 3] if x >= 3 else 0
+            above = previous[x]
+            upper_left = previous[x - 3] if x >= 3 else 0
+            if method == 4:
+                point = left + above - upper_left
+                dl, da, du = (abs(point - value) for value in (left, above, upper_left))
+                bias = left if dl <= da and dl <= du else above if da <= du else upper_left
+            else:
+                bias = (0, left, above, (left + above) // 2)[method]
+            row[x] = (sample + bias) & 255
+        pixels.extend(row)
+        previous = row
+    return bytes(pixels)
+
+
+async def edit_preview(launcher, scene, renderer, *, project_root=None):
+    sys.path.insert(0, str(launcher / "scripts"))
+    try:
+        from configurator import declarative
+
+        anchor, source = declarative.read_scene(scene, allow_new=False)
+        session = declarative.SceneSession(anchor, renderer, project_root=project_root)
+        try:
+            valid, diagnostics = await session.validate(source)
+            require(valid, f"Configurator refused migrated TOML: {diagnostics}")
+            result = await session.preview(source)
+            return rgb_from_png(result.path.read_bytes())
+        finally:
+            await session.close()
+    finally:
+        sys.path.pop(0)
+
+
+def check(launcher, renderer, zsh):
+    with tempfile.TemporaryDirectory(prefix="xplanet-v2-cross-check-") as scratch:
+        scratch = Path(scratch).resolve()
+        project = scratch / "project"
+        project.mkdir()
+        shutil.copytree(
+            launcher / "scripts", project / "scripts", ignore=shutil.ignore_patterns("__pycache__")
+        )
+        home = scratch / "home"
+        home.mkdir()
+        config = project / "config"
+        config.mkdir()
+        bins = scratch / "bin"
+        bins.mkdir()
+        (bins / "xplanet2").symlink_to(renderer)
+        env = {
+            "HOME": str(home),
+            "TMPDIR": str(scratch),
+            "PATH": os.defpath,
+            "TZ": "UTC",
+            "PYTHONPATH": str(launcher / "scripts"),
+            "PYTHONDONTWRITEBYTECODE": "1",
+        }
+
+        # Use a recording legacy stand-in to prove which interface the launcher
+        # selects, even when both executables are present. Do not run launchd.
+        legacy = scratch / "legacy-renderer"
+        legacy_called = scratch / "legacy-called"
+        legacy.write_text(f"#!/bin/sh\n: > {shlex.quote(str(legacy_called))}\n", encoding="utf-8")
+        legacy.chmod(0o700)
+        definition = config / "xp.def"
+        definition.write_text(
+            f"XPLANET_BIN={shlex.quote(str(legacy))}\n"
+            f"XPLANET_HOME={shlex.quote(str(project))}\n"
+            f"XPLANET_CONFIG={shlex.quote(str(config))}\n"
+            "XPLANET_PROJECTION=orthographic\nXPLANET_LONGITUDE=0\n",
+            encoding="utf-8",
+        )
+        launch = [zsh, project / "scripts/xplanet.sh"]
+        legacy_conf = project / "old.conf"
+        config.joinpath("xp.conf").write_text("[earth]\n", encoding="utf-8")
+        run([*launch, "preview"], project, env | {"PATH": f"{bins}{os.pathsep}{os.defpath}"})
+        require(legacy_called.exists(), "PATH alone selected v2 in a legacy checkout")
+        legacy_called.unlink()
+
+        # Use an actual imported scene with a redistributable synthetic texture.
+        directory = project / "images"
+        directory.mkdir()
+        texture = directory / "day.png"
+        texture.write_bytes(png_fixture())
+        legacy_conf.write_text("[earth]\nmap=day.png\n", encoding="utf-8")
+        scene = project / "earth.scene.toml"
+        run(
+            [
+                renderer,
+                "--import-legacy",
+                legacy_conf,
+                "--write",
+                scene.name,
+                "--",
+                "-target",
+                "earth",
+                "-projection",
+                "orthographic",
+                "-latitude",
+                "18",
+                "-longitude",
+                "-70",
+                "-date",
+                "20261204.034200",
+                "-geometry",
+                f"{WIDTH}x{HEIGHT}",
+                "-starfreq",
+                "0",
+            ],
+            project,
+            env,
+        )
+        # Pin an absolute renderer outside PATH and a fixed clock. Opening the
+        # workspace in v2 must not read the legacy definition.
+        definition.write_text("return 74\n", encoding="utf-8")
+        managed = config / "xplanet.toml"
+        shutil.copy2(scene, managed)
+        config.joinpath("launcher.toml").write_text(
+            "schema_version = 1\n[desktop]\nlive = false\n"
+            f"[renderer]\npath = {json.dumps(str(renderer))}\n",
+            encoding="utf-8",
+        )
+        packaged = project / ".state/xplanet/bin"
+        packaged.mkdir(parents=True)
+        shutil.copy2(renderer, packaged / "xplanet2")
+        baseline = rgb_from_png(run([renderer, "--scene", scene, "--output", "-"], project, env))
+        run([*launch, "render"], project, env)
+        require(
+            rgb_from_png((project / "output/preview/earth-render.png").read_bytes()) == baseline,
+            "launcher render differs from the imported TOML in a minimal PATH",
+        )
+        require(not legacy_called.exists(), "TOML path ran the legacy renderer")
+        require(
+            asyncio.run(edit_preview(launcher, scene, renderer)) == baseline,
+            "Configurator preview differs from the imported TOML",
+        )
+        require(
+            asyncio.run(edit_preview(launcher, managed, renderer, project_root=project))
+            == baseline,
+            "Configurator did not use checkout-root assets for the installed TOML",
+        )
+
+        provenance = scratch / "provenance.json"
+        provenance.write_text(
+            json.dumps(
+                {
+                    "images/day.png": {
+                        "redistribution_confirmed": True,
+                        "sha256": hashlib.sha256(texture.read_bytes()).hexdigest(),
+                        "source": "Synthetic test asset",
+                        "license": "CC0-1.0",
+                    }
+                }
+            ),
+            encoding="utf-8",
+        )
+        archive = scratch / "earth.xplanet.zip"
+        pack_cli = [sys.executable, "-B", "-m", "configurator.scene_pack"]
+        run(
+            [
+                *pack_cli,
+                "--export",
+                managed,
+                "--project-root",
+                project,
+                "--provenance",
+                provenance,
+                "--destination",
+                archive,
+            ],
+            project,
+            env,
+        )
+        destination = scratch / "pack-preview.png"
+        run(
+            [
+                *launch,
+                "config",
+                "--preview-pack",
+                archive,
+                "--renderer",
+                renderer,
+                "--destination",
+                destination,
+            ],
+            project,
+            env | {"TOTALMARKER_PYTHON": sys.executable},
+        )
+        require(rgb_from_png(destination.read_bytes()) == baseline, "packed scene pixels changed")
+        canvas = f"{WIDTH}x{HEIGHT}"
+        cold = rgb_from_png(run([renderer, "--frame-pipe", canvas, "--scene", scene], project, env))
+        require(cold == baseline, "fast PNG pipe changed authored pixels")
+        stream = run(
+            [renderer, "--frame-worker", canvas, "--scene", scene],
+            project,
+            env,
+            input_bytes=b"FF",
+        )
+        require(stream.startswith(b"XPW1"), "renderer did not return a warm frame stream")
+        offset = 16
+        for _ in range(2):
+            count = struct.unpack_from(">I", stream, offset)[0]
+            offset += 4
+            require(count > 0, "warm worker withheld a valid frame")
+            require(
+                rgb_from_png(stream[offset : offset + count]) == cold,
+                "warm worker changed authored pixels",
+            )
+            offset += count
+        require(offset == len(stream), "extra bytes after both warm frames")
+        managed.unlink()
+        # A policy owns its scene choice. No dummy config/xplanet.toml is needed.
+        alternate = project / "reactive.scene.toml"
+        alternate.write_text(
+            'schema_version = 1\n[target]\nbody = "earth"\n'
+            '[camera]\nprojection = "orthographic"\n'
+            '[clock]\nutc = "2026-12-04T03:42:00Z"\n'
+            "[maps]\nsolid_rgb = [200, 30, 80]\n"
+            f"[output]\nwidth = {WIDTH}\nheight = {HEIGHT}\n",
+            encoding="utf-8",
+        )
+        policy = project / "reactive.toml"
+        policy.write_text(
+            'schema_version = 1\nbaseline = "reactive.scene.toml"\nevents = []\n',
+            encoding="utf-8",
+        )
+        config.joinpath("launcher.toml").write_text(
+            'schema_version = 1\n[desktop]\nreactive_policy = "reactive.toml"\n'
+            f"[renderer]\npath = {json.dumps(str(renderer))}\n",
+            encoding="utf-8",
+        )
+        instant = "2026-12-04T03:42:00Z"
+        run([*launch, "preview", "--at", instant], project, env)
+        expected = rgb_from_png(
+            run(
+                [renderer, "--frame-pipe", canvas, "--reactive", policy, "--at", instant],
+                project,
+                env,
+            )
+        )
+        require(expected != baseline, "reactive negative control did not change pixels")
+        require(
+            rgb_from_png((project / "output/preview/earth-manual.png").read_bytes()) == expected,
+            "launcher preview differs from the reactive selection",
+        )
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--renderer", required=True, type=Path)
+    parser.add_argument("--zsh", default=shutil.which("zsh"))
+    args = parser.parse_args(argv)
+    if not args.zsh:
+        parser.error("zsh is required")
+    check(ROOT, args.renderer.resolve(strict=True), args.zsh)
+    print(
+        "PASS: explicit opt-in, minimal PATH, legacy import, TOML editor/pack, reactive preview, exact authored pipe"
+    )
+
+
+if __name__ == "__main__":
+    main()

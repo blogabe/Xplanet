@@ -1,0 +1,20 @@
+# Standalone Earth scene for Xplanet 2. No maps or provider data needed.
+schema_version = 1
+
+[target]
+body = "earth"
+
+[camera]
+projection = "orthographic"
+latitude_deg = 20
+longitude_deg = -105
+
+[clock]
+utc = "2026-12-05T00:00:00Z"
+
+[maps]
+solid_rgb = [83, 133, 167]
+
+[output]
+width = 1280
+height = 720
