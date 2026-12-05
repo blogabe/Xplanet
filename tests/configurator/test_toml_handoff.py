@@ -34,11 +34,11 @@ import tomllib
 a = sys.argv[1:]
 if a == ["-version"]:
     print("Frame pipe: 1")
-elif "--launcher-policy" in a:
-    root = Path(a[a.index("--launcher-policy") + 1])
+elif "--launcher-policy-v1" in a:
+    root = Path(a[a.index("--launcher-policy-v1") + 1])
     p = root / "config/launcher.toml"
     renderer = tomllib.loads(p.read_text()).get("renderer", {}).get("path") if p.exists() else None
-    print("scene\\tconfig/xplanet.toml\\nlive\\ttrue\\ntransport\\tone-shot")
+    print("policy\\t1\\nscene\\tconfig/xplanet.toml\\nlive\\ttrue\\ntransport\\tone-shot")
     if renderer:
         print("renderer\\t" + renderer)
 elif "--validate" in a:

@@ -235,8 +235,8 @@ class DesktopTransportTests(unittest.TestCase):
             "if args == ['-version']:\n"
             "    print('Frame pipe: 1')\n"
             "    print(os.environ['MOCK_V2_CAPABILITIES'])\n"
-            "elif args[0] == '--launcher-policy':\n"
-            "    print(os.environ['MOCK_V2_ROWS'], end='')\n"
+            "elif args[0] == '--launcher-policy-v1':\n"
+            "    print(os.environ.get('MOCK_V2_HEADER', 'policy\\t1')); print(os.environ['MOCK_V2_ROWS'], end='')\n"
             "elif args[0] == '--scene-size':\n"
             "    print(os.environ.get('MOCK_V2_SCENE_SIZE', '3240x1620'))\n"
             "elif args[0] == '--frame-pipe':\n"
@@ -376,6 +376,17 @@ class DesktopTransportTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIsNone(self.records()[-1]["mode"])
         self.assertIn("using one-shot PNG", result.stderr)
+
+    def test_v2_rejects_an_unknown_policy_version_before_rendering(self):
+        self.prepare_v2()
+        (self.root / "config/xplanet.toml").write_text("fixture")
+        result = self.invoke_with_args("preview", MOCK_V2_HEADER="policy\t2")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("incompatible launcher policy format", result.stderr)
+        self.assertEqual(
+            self.v2_argv(),
+            [["--launcher-policy-v1", str(self.root)]],
+        )
 
     def test_v2_renderer_binding_refuses_a_symlink_without_executing_it(self):
         self.prepare_v2()

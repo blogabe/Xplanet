@@ -240,8 +240,8 @@ sys.exit(4)
         (config / "launcher.toml").write_text("# explicit v2 checkout\n")
         binary = self.prefix / "bin/xplanet2"
         binary.write_text("""#!/bin/sh
-if [ "$1" = --launcher-policy ]; then
-  printf 'scene\tscene.toml\nlive\tfalse\ntransport\tone-shot\n'
+if [ "$1" = --launcher-policy-v1 ]; then
+  printf 'policy\t1\nscene\tscene.toml\nlive\tfalse\ntransport\tone-shot\n'
 else
   printf 'Xplanet 0.1.0 (Rust renderer)\nFrame pipe: 1\n'
 fi

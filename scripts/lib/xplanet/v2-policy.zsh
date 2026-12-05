@@ -23,7 +23,7 @@ v2_private_state() {
 # package-level symlinks so upgrading Homebrew need not rewrite this file.
 v2_policy_binary() {
     local found="$project_root/.state/xplanet/bin/xplanet2"
-    local binding="$project_root/.state/xplanet/renderer.path" python_bin
+    local binding="$project_root/.state/xplanet/renderer.path"
     local LC_ALL=C
     local -A metadata
     if [[ -e "$binding" || -L "$binding" ]]; then
@@ -45,28 +45,6 @@ v2_policy_binary() {
         done
         if [[ -z "$found" ]]; then
             found=$(whence -p xplanet2) || found=''
-        fi
-        if ! v2_executable_path "$found" && [[ -f "$project_root/config/launcher.toml" ]]; then
-            # Only bootstrap a deliberately selected custom build when there
-            # is no default parser. The binary still validates the full policy.
-            python_bin=$("$script_dir/run-totalmarker" --python-path 2>/dev/null) || return 1
-            found=$("$python_bin" -I -B -c '
-import os, stat, sys, tomllib
-try:
-    fd = os.open(sys.argv[1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    with os.fdopen(fd, "rb") as stream:
-        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
-            raise ValueError
-        raw = stream.read(16385)
-    if len(raw) > 16384:
-        raise ValueError
-    value = tomllib.loads(raw.decode("utf-8"))["renderer"]["path"]
-    if not isinstance(value, str) or not value.startswith("/") or not value.isprintable():
-        raise ValueError
-    print(value)
-except (KeyError, OSError, TypeError, ValueError):
-    sys.exit(1)
-' "$project_root/config/launcher.toml") || return 1
         fi
     fi
     v2_executable_path "$found" || return 1
@@ -110,7 +88,7 @@ v2_save_renderer_binding() (
 
 v2_load_policy() {
     local rows key value watch_path
-    v2_policy_binary || fail "install the packaged xplanet2 or set an executable renderer.path to use TOML settings"
+    v2_policy_binary || fail "install the packaged xplanet2 or place a native xplanet2 policy reader on PATH, then rerun setup"
     [[ -z "${XPLANET_V2_MANAGED_BIN:-}" || "$REPLY" == "$XPLANET_V2_MANAGED_BIN" ]] ||
         fail "existing renderer binding differs from the selected xplanet@2 keg"
     V2_POLICY_BIN="$REPLY"
@@ -123,8 +101,12 @@ v2_load_policy() {
     V2_TRANSPORT=one-shot
     EARTH_MAP_PRE=stock
     local -A seen
-    rows=$("$XPLANET_BIN" --launcher-policy "$project_root") ||
-        fail "could not read launcher.toml; no legacy config will be used"
+    rows=$("$XPLANET_BIN" --launcher-policy-v1 "$project_root") ||
+        fail "could not read launcher.toml with the v1 policy reader; use the matching xplanet2 build"
+    local header=$'policy\t1'
+    [[ "$rows" == "$header"$'\n'* ]] ||
+        fail "incompatible launcher policy format; use the matching xplanet2 build"
+    rows=${rows#"$header"$'\n'}
     while IFS=$'\t' read -r key value; do
         [[ -n "$value" && "$value" != *[[:cntrl:]]* && ( "$key" == watch || -z "${seen[$key]:-}" ) ]] ||
             fail "invalid native launcher policy result"

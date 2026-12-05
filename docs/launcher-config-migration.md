@@ -12,7 +12,9 @@ Setup or the first successful start records the discovered v2 executable
 in the checkout's private `.state/xplanet/renderer.path`, so launchd and
 scheduled map jobs do not need your shell's PATH. A project-packaged
 `xplanet2`, a standard Homebrew install, or an executable on PATH can
-provide the initial binding. Set an absolute `[renderer].path` in
+provide the initial binding. The initial executable must support
+the native v1 policy protocol; the launcher does not use Python or source
+a shell file to discover a renderer. Once a policy reader is available, set an absolute `[renderer].path` in
 `launcher.toml` to use a different build. If the bound installation has
 moved or disappeared, review and remove that one state file, then rerun
 setup with the intended executable. This does not change your shell or
@@ -68,3 +70,7 @@ anything that the importer cannot carry over. Copy the resulting TOML scene
 to `config/xplanet.toml` without moving its assets; use the same checkout
 root as its asset base. V2 does not discover or source `xp.def` and does
 not take `.conf` as launcher runtime configuration.
+
+Move settings you still use from the old xp.def into launcher.toml
+or the relevant TOML file by hand, using the examples. The importer
+does not read or execute xp.def.
