@@ -47,7 +47,7 @@ class LauncherUpdateTests(Sandbox):
         self.identity(self.tap)
         self.formula = self.tap / "xplanet.rb"
         self.formula.write_text("class Xplanet < Formula\n  revision 99\nend\n")
-        self.git(self.tap, "add", "xplanet.rb")
+        self.git(self.tap, "add", self.formula.name)
         self.git(self.tap, "commit", "-m", "initial formula")
         self.prefix = self.base / "opt/xplanet"
         self.prefix.mkdir(parents=True)
@@ -202,9 +202,9 @@ sys.exit(4)
 
     def change_formula(self):
         self.formula.write_text(
-            "class Xplanet < Formula\n  revision 99\n"
+            f"class {'XplanetAT2' if self.formula.name == 'xplanet@2.rb' else 'Xplanet'} < Formula\n  revision 99\n"
             "  patch do\n    sha256 'updated-pin'\n  end\nend\n")
-        self.git(self.tap, "add", "xplanet.rb")
+        self.git(self.tap, "add", self.formula.name)
         self.git(self.tap, "commit", "-m", "change patch pin without revision bump")
 
     def brew_calls(self):
@@ -229,11 +229,128 @@ sys.exit(4)
         self.git(self.publisher, "commit", "-m", f"add {relative}")
         self.git(self.publisher, "push", "origin", "main")
 
-    def update(self, **overrides):
+    def update(self, *arguments, **overrides):
         return subprocess.run(
-            [str(self.launcher), "update"], cwd=self.base,
+            [str(self.launcher), "update", *arguments], cwd=self.base,
             env={**self.environment, **overrides},
             text=True, capture_output=True, timeout=10)
+
+    def prepare_managed_v2(self):
+        config = self.root / "config"
+        (config / "launcher.toml").write_text("# explicit v2 checkout\n")
+        binary = self.prefix / "bin/xplanet2"
+        binary.write_text("""#!/bin/sh
+if [ "$1" = --launcher-policy ]; then
+  printf 'scene\tscene.toml\nlive\tfalse\ntransport\tone-shot\n'
+else
+  printf 'Xplanet 0.1.0 (Rust renderer)\nFrame pipe: 1\n'
+fi
+""")
+        binary.chmod(0o700)
+        brew = self.fake_bin / "brew"
+        text = brew.read_text().replace("blogabe/xplanet/xplanet", "blogabe/xplanet/xplanet@2")
+        brew.write_text(text.replace('"xplanet.rb"', '"xplanet@2.rb"'))
+        self.formula = self.tap / "xplanet@2.rb"
+        self.formula.write_text("class XplanetAT2 < Formula\nend\n")
+        self.git(self.tap, "add", self.formula.name)
+        self.git(self.tap, "commit", "-m", "stage opt-in formula")
+        self.write_receipt(self.git(self.tap, "rev-parse", "HEAD"), options=())
+        self.environment["TM_FORMULA_INFO"] = json.dumps({"formulae": [
+            {"full_name": "blogabe/xplanet/xplanet@2", "options": []}
+        ]})
+
+    def test_opted_in_checkout_never_falls_through_to_stable_update(self):
+        self.prepare_managed_v2()
+        result = self.update()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("--homebrew-v2", result.stderr)
+        self.assertEqual(self.brew_calls(), [])
+
+    def test_missing_managed_v2_never_uses_stable_or_path(self):
+        self.prepare_managed_v2()
+        brew = self.fake_bin / "brew"
+        script = brew.read_text()
+        a = 'elif args == ["--prefix", "--installed", "blogabe/xplanet/xplanet@2"]:\n    print(prefix)'
+        self.assertIn(a, script)
+        brew.write_text(script.replace(a, a.rsplit("    ", 1)[0] + "    sys.exit(1)"))
+        result = self.update("--homebrew-v2")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("not installed", result.stderr)
+        self.assertFalse(any("blogabe/xplanet/xplanet" in args for args in self.brew_calls()))
+        self.assertFalse(any("reinstall" in args for args in self.brew_calls()))
+
+    def test_managed_v2_refresh_uses_versioned_formula_and_empty_flags(self):
+        self.prepare_managed_v2()
+        stable = (self.tap / "xplanet.rb").read_bytes()
+        self.change_formula()
+        self.publish("new.txt", "upstream\n")
+        # Fresh package provenance and sync should each refer to the same v2 lane.
+        result = self.update("--homebrew-v2", "--keep-options")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(["reinstall", "--formula", "--build-from-source",
+                       "blogabe/xplanet/xplanet@2"], self.brew_calls())
+        self.assertFalse(any("blogabe/xplanet/xplanet" in args for args in self.brew_calls()))
+        self.assertEqual((self.tap / "xplanet.rb").read_bytes(), stable)
+        self.assertEqual((self.root / "new.txt").read_text(), "upstream\n")
+
+    def test_managed_v2_selected_scene_unchanged_recipe_does_not_touch_desktop(self):
+        self.prepare_managed_v2()
+        selector = self.root / "config/desktop-v2.scene"
+        selector.write_text("native selection fixture")
+        self.running.write_text(json.dumps(["101"]))
+        before = self.receipt.read_bytes()
+        result = self.update("--homebrew-v2", "--keep-options")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("formula unchanged", result.stdout)
+        self.assertEqual(self.receipt.read_bytes(), before)
+        self.assertEqual(selector.read_text(), "native selection fixture")
+        self.assertFalse(self.events.exists())
+        self.assertFalse(any(call[0] == "reinstall" for call in self.brew_calls()))
+
+    def test_managed_v2_rebuild_refuses_selected_scene_even_with_desktop_stopped(self):
+        self.prepare_managed_v2()
+        self.change_formula()
+        self.publish("new.txt", "upstream\n")
+        selector = self.root / "config/desktop-v2.scene"
+        selector.write_text("native selection fixture")
+        before = self.receipt.read_bytes()
+        head = self.git(self.root, "rev-parse", "HEAD")
+        for running in ([], ["101"]):
+            with self.subTest(running=running):
+                self.running.write_text(json.dumps(running))
+                result = self.update("--homebrew-v2", "--keep-options")
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn("a TOML Configurator scene is selected", result.stderr)
+                self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), head)
+                self.assertEqual(self.receipt.read_bytes(), before)
+                self.assertEqual(selector.read_text(), "native selection fixture")
+                self.assertFalse(self.events.exists())
+                self.assertFalse(any(call[0] == "reinstall" for call in self.brew_calls()))
+
+    def test_managed_v2_interrupted_reinstall_recovers_only_selected_keg(self):
+        self.prepare_managed_v2()
+        original = self.git(self.root, "rev-parse", "HEAD")
+        self.change_formula()
+        self.publish("new.txt", "upstream\n")
+        status, _, error = self.interrupt_rebuild(
+            signal.SIGTERM, arguments=("--homebrew-v2", "--keep-options"))
+        self.assertEqual(status, 143, error)
+        self.assertIn("restored the previous launcher", error)
+        self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), original)
+        self.assertFalse(any("blogabe/xplanet/xplanet" in args for args in self.brew_calls()))
+
+    def test_managed_v2_failed_reinstall_recovers_its_original_keg(self):
+        self.prepare_managed_v2()
+        original = self.git(self.root, "rev-parse", "HEAD")
+        self.change_formula()
+        self.publish("new.txt", "upstream\n")
+        result = self.update("--homebrew-v2", "--keep-options", TM_BREW_REINSTALL_FAIL="1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("restored the previous launcher", result.stderr)
+        self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), original)
+        prefix_query = ["--prefix", "--installed", "blogabe/xplanet/xplanet@2"]
+        self.assertGreaterEqual(self.brew_calls().count(prefix_query), 2)
+        self.assertFalse(any("blogabe/xplanet/xplanet" in args for args in self.brew_calls()))
 
     def test_fast_forwards_configured_upstream_only(self):
         selection = self.root / "config/totalmarker.python"
@@ -440,12 +557,12 @@ sys.exit(4)
         self.assertEqual(self.events.read_text().splitlines(), ["reinstall", "TERM 202", "start"])
         self.assertEqual(json.loads(self.running.read_text()), [])
 
-    def interrupt_rebuild(self, signum, while_running=None, launcher_only=False, after_interrupt=None):
+    def interrupt_rebuild(self, signum, while_running=None, launcher_only=False, after_interrupt=None, arguments=()):
         ready = self.base / "rebuilding"
         resume = self.base / "finish-rebuild"
         overrides = {"TM_BREW_REBUILD_RESUME": str(resume)} if launcher_only else {}
         process = subprocess.Popen(
-            [str(self.launcher), "update"], cwd=self.base,
+            [str(self.launcher), "update", *arguments], cwd=self.base,
             env={**self.environment, "TM_BREW_REBUILD_READY": str(ready), **overrides},
             text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             start_new_session=True,

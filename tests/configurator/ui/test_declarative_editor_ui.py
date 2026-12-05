@@ -1,6 +1,10 @@
 """Opt-in declarative editor interactions with the pinned Textual runtime."""
 
+import asyncio
 import json
+import shutil
+import struct
+import sys
 from pathlib import Path
 import tempfile
 import unittest
@@ -10,6 +14,7 @@ from textual.widgets import Button, Input, Static, TextArea
 from configurator.declarative import DEFAULT_SOURCE, DEFAULT_TOML_SOURCE
 from configurator.declarative_ui import SceneEditor
 from tests.configurator.test_declarative_editor import fake_renderer
+from tests.configurator.test_toml_handoff import BASE, SOURCES, fixture_renderer
 
 
 class DeclarativeEditorUITest(unittest.IsolatedAsyncioTestCase):
@@ -68,5 +73,80 @@ class DeclarativeEditorUITest(unittest.IsolatedAsyncioTestCase):
                     await app.active_worker.wait()
                     self.assertEqual(anchor.read_text(), DEFAULT_TOML_SOURCE)
                     self.assertEqual((root / filename).read_text(), updated)
+            finally:
+                await app.session.close()
+
+    @unittest.skipUnless(sys.platform == "darwin", "requires the native launcher")
+    async def test_review_cancel_refuse_stale_then_apply_saved_toml(self):
+        with tempfile.TemporaryDirectory(dir="/private/tmp") as path:
+            root = Path(path).resolve()
+            shutil.copytree(
+                SOURCES / "scripts",
+                root / "scripts",
+                ignore=shutil.ignore_patterns("__pycache__"),
+            )
+            folder = root / "config"
+            folder.mkdir()
+            (folder / "xplanet.toml").write_text(BASE)
+            anchor = folder / "source.scene.toml"
+            anchor.write_text(BASE)
+            renderer = root / ".state/xplanet/bin/xplanet2"
+            renderer.parent.mkdir(parents=True, mode=0o700)
+            fixture_renderer(renderer)
+            selector = folder / "desktop-v2.scene"
+            app = SceneEditor(anchor, BASE, renderer, project_root=root, launcher_root=root)
+            try:
+                async with app.run_test(size=(106, 34)) as pilot:
+                    await pilot.click("#review-apply")
+                    await app.active_worker.wait()
+                    await pilot.click("#cancel-apply")
+                    self.assertFalse(selector.exists())
+
+                    app.query_one("#scene-source", TextArea).load_text(
+                        BASE.replace("width = 64", "width = 96")
+                    )
+                    await pilot.click("#review-apply")
+                    await app.active_worker.wait()
+                    self.assertIn(
+                        "Save a copy", str(app.query_one("#scene-report", Static).content)
+                    )
+                    await pilot.click("#save")
+                    await app.active_worker.wait()
+                    output = app.last_save
+                    self.assertIsNotNone(output)
+
+                    await pilot.click("#review-apply")
+                    await app.active_worker.wait()
+                    replacement = renderer.with_name("replacement")
+                    shutil.copy2(renderer, replacement)
+                    replacement.replace(renderer)
+                    await pilot.click("#confirm-apply")
+                    self.assertFalse(selector.exists())
+                    self.assertIn(
+                        "Apply refused", str(app.query_one("#scene-status", Static).content)
+                    )
+
+                    await pilot.click("#review-apply")
+                    await app.active_worker.wait()
+                    await pilot.click("#confirm-apply")
+                    self.assertEqual(
+                        json.loads(selector.read_bytes())["scene"], "config/" + output.name
+                    )
+                    self.assertEqual(anchor.read_text(), BASE)
+                    self.assertIn(
+                        "Running display unchanged",
+                        str(app.query_one("#scene-status", Static).content),
+                    )
+                    completed = await asyncio.create_subprocess_exec(
+                        str(root / "scripts/xplanet.sh"),
+                        "render",
+                        cwd=root,
+                        stdout=asyncio.subprocess.PIPE,
+                        stderr=asyncio.subprocess.STDOUT,
+                    )
+                    (diagnostics, _) = await asyncio.wait_for(completed.communicate(), timeout=30)
+                    self.assertEqual(completed.returncode, 0, diagnostics.decode())
+                    frame = (root / "output/preview/earth-render.png").read_bytes()
+                    self.assertEqual(struct.unpack(">I", frame[16:20])[0], 96)
             finally:
                 await app.session.close()

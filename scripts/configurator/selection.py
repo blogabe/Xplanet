@@ -5,7 +5,16 @@ from dataclasses import dataclass, field
 from pathlib import Path
 import os, plistlib, re, stat, uuid
 from .fileio import fingerprint, new_directory
-from .handoff import digest, real_path, file_record, check_bundle, command, geometry, LEGACY
+from .handoff import (
+    digest,
+    real_path,
+    file_record,
+    check_bundle,
+    command,
+    geometry,
+    LEGACY,
+    require_legacy_handoff,
+)
 from .workspace import open_view, read_bounded, renderer_path
 
 SELECTOR = "config/desktop.scene"
@@ -274,6 +283,7 @@ def select_revision(root, identity, expected, *, _fault=lambda point: None):
         raise ValueError("Review the current selection first.")
     root = real_path(root)
     if identity is not None:
+        require_legacy_handoff(root)
         read_revision(root, revision_id(identity))
     prepare_state(root)
     lock = root / ".state/xplanet/scene-selection.lock.d"
@@ -306,6 +316,8 @@ def select_revision(root, identity, expected, *, _fault=lambda point: None):
                 stream.flush()
                 os.fsync(stream.fileno())
         _fault("before-publish")
+        if identity is not None:
+            require_legacy_handoff(root)
         if inspect_selection(root) != expected:
             raise ValueError("Scene selection changed before publication; no overwrite.")
         current = os.stat(root / "config", follow_symlinks=False)
@@ -381,6 +393,7 @@ def select_revision(root, identity, expected, *, _fault=lambda point: None):
 
 
 def apply_bundle(root, bundle, expected):
+    require_legacy_handoff(root)
     if inspect_selection(root) != expected:
         raise ValueError("Selection changed since review; no Apply.")
     identity = stage_revision(root, bundle)

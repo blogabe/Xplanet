@@ -6,7 +6,7 @@ configure_xplanet() {
     case "$configurator_status" in
         0) case "${1:-}" in
                --prepare) configuration_result=prepared ;;
-               --help|-h|--guide|--review-scene|--preview-pack|--export-handoff|--check-handoff|--apply-handoff|--select-revision|--use-legacy|--show-selection) configuration_result=info ;;
+               --help|-h|--guide|--review-scene|--preview-pack|--export-handoff|--check-handoff|--apply-handoff|--select-revision|--use-legacy|--show-selection|--review-toml-handoff|--select-toml-handoff|--use-custom-toml|--show-toml-selection) configuration_result=info ;;
                *) configuration_result=saved ;;
            esac ;;
         5) configuration_result=uncertain ;;

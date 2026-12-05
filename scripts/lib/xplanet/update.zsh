@@ -5,6 +5,15 @@ update_xplanet() {
     local update_remote update_source_ref update_tracking_ref update_fetched_target
     local update_git_dir update_lock_fd update_recovery update_result
     local rollback_start='' rollback_target='' rollback_package=''
+    local package_formula=blogabe/xplanet/xplanet package_binary=xplanet
+    if [[ "${local_package:-v1}" == v2 ]]; then
+        v2_desktop_requested || fail "xplanet@2 update requires a v2 TOML checkout"
+        package_formula=blogabe/xplanet/xplanet@2
+        package_binary=xplanet2
+    elif v2_desktop_requested; then
+        fail "this checkout uses v2 TOML; use update --homebrew-v2 for a Homebrew-managed renderer"
+    fi
+    local package_file="${package_formula:t}.rb"
     update_git_dir=$(git -C "$project_root" rev-parse --absolute-git-dir) ||
         fail "update requires a Git checkout"
     update_recovery="$update_git_dir/xplanet-update-recovery"
@@ -44,15 +53,18 @@ write_update_record() {
 
 read_update_recovery() {
     [[ -e "$update_recovery" || -L "$update_recovery" ]] || return 0
-    local format branch extra=''
+    local format branch extra='' recorded_package=''
     [[ -f "$update_recovery" && ! -L "$update_recovery" && -O "$update_recovery" ]] &&
         {
             IFS= read -r format && IFS= read -r branch && IFS= read -r rollback_start &&
                 IFS= read -r rollback_target && IFS= read -r rollback_package &&
+                { if [[ "$format" == 2 ]]; then IFS= read -r recorded_package; else true; fi; } &&
                 ! IFS= read -r extra && [[ -z "$extra" ]]
         } < "$update_recovery" ||
         fail "invalid update recovery record; review $update_recovery before retrying"
-    [[ "$format" == 1 && "$branch" == "$update_branch" &&
+    [[ ( ( "$format" == 1 && "$package_binary" == xplanet ) ||
+         ( "$format" == 2 && "$recorded_package" == "$package_formula" ) ) &&
+       "$branch" == "$update_branch" &&
        "$rollback_start" =~ '^[0-9a-f]{40,64}$' &&
        "$rollback_target" =~ '^[0-9a-f]{40,64}$' &&
        ( "$rollback_package" == unavailable || "$rollback_package" =~ '^[0-9a-f]{64}$' ) ]] &&
@@ -86,8 +98,8 @@ update_package_digest() {
 rollback_update_worker() {
     local project_root="$1" git_bin="$2" brew_bin="$3" update_branch="$4"
     local rollback_start="$5" rollback_target="$6" rollback_package="$7" update_recovery="$8"
-    local prefix digest
-    prefix=$(HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" --prefix --installed blogabe/xplanet/xplanet) &&
+    local package_formula="$9" package_binary="${10}" prefix digest
+    prefix=$(HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" --prefix --installed "$package_formula") &&
         digest=$(update_package_digest "$prefix") &&
         [[ "$digest" == "$rollback_package" ]] || return 10
     restore_launcher_after_reinstall_failure "$git_bin" || return $?
@@ -123,7 +135,7 @@ raise SystemExit(subprocess.run(
     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
 ).returncode)
 ' /bin/zsh -f -c "$program" xplanet-rollback "$project_root" "$git_bin" "$brew_bin" "$update_branch" \
-        "$rollback_start" "$rollback_target" "$rollback_package" "$update_recovery"
+        "$rollback_start" "$rollback_target" "$rollback_package" "$update_recovery" "$package_formula" "$package_binary"
     worker_status=$?
     case "$worker_status" in
         0) return 0 ;;
@@ -159,11 +171,11 @@ interrupted_update_rebuild() {
 # No package is restored here; Homebrew must have preserved the original one.
 update_package_fingerprint() {
     local prefix="$1" helper="$1/bin/xplanet-desktop"
-    [[ -x "$prefix/bin/xplanet" ]] || return 1
-    "$prefix/bin/xplanet" -version >/dev/null 2>&1 || return 1
+    [[ -x "$prefix/bin/$package_binary" ]] || return 1
+    "$prefix/bin/$package_binary" -version >/dev/null 2>&1 || return 1
     print -r -- "${prefix:A}"
-    shasum -a 256 "$prefix/INSTALL_RECEIPT.json" "$prefix/bin/xplanet" || return 1
-    if [[ -e "$helper" || -L "$helper" ]]; then
+    shasum -a 256 "$prefix/INSTALL_RECEIPT.json" "$prefix/bin/$package_binary" || return 1
+    if [[ "$package_binary" == xplanet2 || -e "$helper" || -L "$helper" ]]; then
         [[ -x "$helper" ]] || return 1
         shasum -a 256 "$helper" || return 1
     fi
@@ -259,6 +271,10 @@ advance_update_repository() {
 
 guard_update_scene_selection() {
     local selector="$project_root/config/desktop.scene"
+    local toml_selector="$project_root/config/desktop-v2.scene"
+    if [[ -e "$toml_selector" || -L "$toml_selector" ]]; then
+        fail "a TOML Configurator scene is selected. Use 'config --show-toml-selection' and explicitly clear it with --use-custom-toml before a managed rebuild; then re-review. The selection and renderer were not changed."
+    fi
     if [[ -e "$selector" || -L "$selector" ]]; then
         fail "a Configurator scene is selected and may be bound to the renderer Homebrew is about to replace. Use 'config --show-selection' and explicitly return to the custom configuration before updating; re-review and select the scene again after rebuilding. The selection and renderer were not changed."
     fi
@@ -299,13 +315,17 @@ update_tap_formula() {
     [[ "$brew_bin" == /* && -x "$brew_bin" ]] || fail "Homebrew must be an executable on PATH"
     git_bin=$(command -v git) || fail "Git is required to compare the installed Xplanet formula"
     [[ -x /usr/bin/plutil ]] || fail "macOS plutil is required to read the installed Xplanet receipt"
-    print -- "Checking the blogabe/xplanet Homebrew formula..."
+    if [[ "$package_binary" == xplanet2 ]]; then
+        print -- "Checking the $package_formula Homebrew formula..."
+    else
+        print -- "Checking the blogabe/xplanet Homebrew formula..."
+    fi
     "$brew_bin" update || fail "Homebrew could not update its taps; the launcher checkout was not advanced"
     tap_root=$(HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" --repository blogabe/xplanet) ||
         fail "the blogabe/xplanet tap is unavailable"
-    prefix=$(HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" --prefix --installed blogabe/xplanet/xplanet) ||
+    prefix=$(HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" --prefix --installed "$package_formula") ||
         fail "the tap's Xplanet formula is not installed; use install"
-    formula_path=$(HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" formula blogabe/xplanet/xplanet) ||
+    formula_path=$(HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" formula "$package_formula") ||
         fail "the tap's Xplanet formula is unavailable"
     [[ "$tap_root" == /* && -d "$tap_root" && "$prefix" == /* &&
        "$formula_path" == "$tap_root/"* ]] || fail "Homebrew returned an unexpected tap or formula path"
@@ -324,9 +344,9 @@ update_tap_formula() {
         fail "installed Xplanet formula provenance is not verifiable"
     installed_rel="${installed_path#$tap_root/}"
     current_rel="${formula_path#$tap_root/}"
-    [[ "$installed_rel" == xplanet.rb || "$installed_rel" == Formula/xplanet.rb ]] ||
+    [[ "$installed_rel" == "$package_file" || "$installed_rel" == "Formula/$package_file" ]] ||
         fail "installed Xplanet receipt names an unexpected formula file"
-    [[ "$current_rel" == xplanet.rb || "$current_rel" == Formula/xplanet.rb ]] ||
+    [[ "$current_rel" == "$package_file" || "$current_rel" == "Formula/$package_file" ]] ||
         fail "the tap names an unexpected Xplanet formula file"
     tap_dirty=$("$git_bin" -C "$tap_root" status --porcelain=v1 -- "$current_rel") ||
         fail "could not inspect the tap formula checkout"
@@ -337,6 +357,10 @@ update_tap_formula() {
         fail "installed Xplanet formula commit is unavailable; review its build options and reinstall manually"
     current_blob=$("$git_bin" -C "$tap_root" rev-parse --verify "HEAD:$current_rel") ||
         fail "current tap formula is not committed; cannot compare recipes"
+    if [[ "$package_binary" == xplanet2 ]]; then
+        local XPLANET_V2_MANAGED_BIN="$prefix/bin/$package_binary" V2_POLICY_BIN
+        v2_load_policy
+    fi
     local receipt_digest
     receipt_digest=$(shasum -a 256 "$receipt") || fail "could not snapshot the installed build choices"
     local build_options_changed=false build_png_migration=false allow_png_migration=true
@@ -356,7 +380,7 @@ update_tap_formula() {
         fail "the tap formula changed during review; run update again"
     if [[ "$formula_rebuild" == false && "$build_options_changed" == false ]]; then
         if [[ "$update_target" != "$update_starting_head" || -n "$rollback_start" ]]; then
-            resolve_desktop_layer_helper "$prefix/bin/xplanet" ||
+            resolve_desktop_layer_helper "$prefix/bin/$package_binary" ||
                 fail "$REPLY; the launcher checkout was not advanced"
         fi
         advance_update_repository
@@ -392,14 +416,20 @@ update_tap_formula() {
         rollback_start=$update_starting_head
         rollback_target=$update_target
         rollback_package=$(update_package_digest "$prefix") || rollback_package=unavailable
-        write_update_record "$update_recovery" 1 "$update_branch" "$rollback_start" \
-            "$rollback_target" "$rollback_package" || fail "could not save the launcher rollback point"
+        if [[ "$package_binary" == xplanet2 ]]; then
+            write_update_record "$update_recovery" 2 "$update_branch" "$rollback_start" \
+                "$rollback_target" "$rollback_package" "$package_formula" ||
+                fail "could not save the launcher rollback point"
+        else
+            write_update_record "$update_recovery" 1 "$update_branch" "$rollback_start" \
+                "$rollback_target" "$rollback_package" || fail "could not save the launcher rollback point"
+        fi
     fi
     advance_update_repository
     print -- "Xplanet tap formula changed; rebuilding from source with installed options."
     rebuild_started=true
     if ! HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" reinstall --formula --build-from-source \
-        blogabe/xplanet/xplanet "${build_options[@]}"; then
+        "$package_formula" "${build_options[@]}"; then
         if recover_update_rebuild; then
             fail "Xplanet formula reinstall failed; restored the previous launcher and verified the previous renderer is intact"
         fi
@@ -421,13 +451,22 @@ clear_verified_update_record() {
 
 verify_updated_package() {
     local refreshed_prefix refreshed_receipt refreshed_commit refreshed_blob
-    refreshed_prefix=$(HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" --prefix --installed blogabe/xplanet/xplanet) ||
+    refreshed_prefix=$(HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" --prefix --installed "$package_formula") ||
         { REPLY="Xplanet reinstall returned success, but no installed formula was found"; return 1; }
+    if [[ "$package_binary" == xplanet2 && "$refreshed_prefix" != "$prefix" ]]; then
+        REPLY="Homebrew changed the previously bound xplanet@2 prefix; rerun setup before restarting"
+        return 1
+    fi
     refreshed_receipt="$refreshed_prefix/INSTALL_RECEIPT.json"
     [[ -f "$refreshed_receipt" ]] ||
         { REPLY="Xplanet reinstall returned success without an installed receipt"; return 1; }
     [[ "$(/usr/bin/plutil -extract source.tap raw -o - "$refreshed_receipt")" == blogabe/xplanet ]] ||
         { REPLY="Xplanet reinstall did not retain the blogabe/xplanet tap"; return 1; }
+    if [[ "$package_binary" == xplanet2 &&
+          "$(/usr/bin/plutil -extract source.path raw -o - "$refreshed_receipt")" != "$formula_path" ]]; then
+        REPLY="Xplanet reinstall receipt names a different formula; no automatic restart was attempted"
+        return 1
+    fi
     refreshed_commit=$(/usr/bin/plutil -extract source.tap_git_head raw -o - "$refreshed_receipt") ||
         { REPLY="Xplanet reinstall did not record tap provenance"; return 1; }
     refreshed_blob=$("$git_bin" -C "$tap_root" rev-parse --verify "$refreshed_commit:$current_rel") ||
@@ -435,7 +474,7 @@ verify_updated_package() {
     [[ "$refreshed_blob" == "$current_blob" ]] ||
         { REPLY="Xplanet reinstall did not record the updated formula; check Homebrew before retrying"; return 1; }
     verify_build_options "$refreshed_receipt" || { REPLY="Xplanet rebuild options could not be verified; no automatic restart was attempted"; return 1; }
-    resolve_desktop_layer_helper "$refreshed_prefix/bin/xplanet" ||
+    resolve_desktop_layer_helper "$refreshed_prefix/bin/$package_binary" ||
         { REPLY="$REPLY; no automatic restart was attempted"; return 1; }
     if [[ "$build_png_migration" == true ]] && ! desktop_report_has_codec PNG; then
         { REPLY="the rebuilt renderer did not report mandatory PNG support; no automatic restart was attempted"; return 1; }

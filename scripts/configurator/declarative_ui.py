@@ -13,6 +13,8 @@ from textual.widgets import Button, Footer, Input, Static, TextArea
 
 from .declarative import SceneSession, copy_name, read_scene, source_bytes
 from .resources import safe
+from .selection import UncertainSelection
+from . import toml_handoff
 
 
 class DiscardDraft(ModalScreen):
@@ -36,6 +38,38 @@ class DiscardDraft(ModalScreen):
         self.dismiss(False)
 
 
+class ConfirmDesktopSelection(ModalScreen[bool]):
+    CSS = """
+    ConfirmDesktopSelection { align: center middle; }
+    ConfirmDesktopSelection Vertical { width: 72; max-width: 95%; height: auto;
+        border: round $warning; padding: 1 2; background: $surface; }
+    ConfirmDesktopSelection Horizontal { height: 3; }
+    """
+
+    def __init__(self, scene, renderer):
+        super().__init__()
+        self.scene = scene
+        self.renderer = renderer
+
+    def compose(self) -> ComposeResult:
+        with Vertical():
+            yield Static(
+                f"Scene: {safe(self.scene)}\nDesktop renderer: {safe(self.renderer)}\n\n"
+                "Apply selects this saved TOML for the next desktop start or restart. "
+                "It does not change the running display.",
+                markup=False,
+            )
+            with Horizontal():
+                yield Button("Cancel", id="cancel-apply")
+                yield Button("Apply selection", id="confirm-apply", variant="warning")
+
+    def on_button_pressed(self, event):
+        self.dismiss(event.button.id == "confirm-apply")
+
+    def key_escape(self):
+        self.dismiss(False)
+
+
 class SceneEditor(App):
     TITLE = "Xplanet Declarative Scene Editor"
     CSS = """
@@ -54,13 +88,17 @@ class SceneEditor(App):
         Binding("ctrl+q", "close_scene", "Exit", priority=True),
     ]
 
-    def __init__(self, anchor, text, renderer, renderer_note="", project_root=None):
+    def __init__(
+        self, anchor, text, renderer, renderer_note="", project_root=None, launcher_root=None
+    ):
         super().__init__()
         self.anchor = anchor
         self.text = text
         self.saved_text = text
         self.session = SceneSession(anchor, renderer, project_root)
         self.renderer_note = renderer_note
+        self.launcher_root = launcher_root
+        self.last_selection = None
         self.last_save = None
         self.active_worker = None
 
@@ -71,6 +109,12 @@ class SceneEditor(App):
             yield Button("Validate", id="validate", variant="primary")
             yield Button("Preview", id="preview")
             yield Button("Open PNG", id="open-png", disabled=True)
+            if (
+                self.launcher_root is not None
+                and self.anchor.suffix == ".toml"
+                and self.anchor.is_relative_to(self.launcher_root)
+            ):
+                yield Button("Review desktop Apply", id="review-apply")
             yield Button("Exit", id="exit")
         with Horizontal(id="save-row"):
             name = self.anchor.name
@@ -127,6 +171,26 @@ class SceneEditor(App):
                 if text != self.current_text():
                     state += " Image is for an earlier draft."
                 self.status(state, f"{preview.path}\n{preview.warnings}".strip())
+            elif mode == "review-apply":
+                root = self.launcher_root
+                toml_handoff.require_mode(root)
+                if text != self.saved_text:
+                    raise ValueError("Save a copy of the current edits before reviewing Apply.")
+                scene = toml_handoff.scene_path(root, self.last_save or self.anchor)
+                current, _ = toml_handoff.selected(root)
+                expected = toml_handoff.selection_id(current)
+                receipt = await toml_handoff.build_review(root, scene)
+                record = toml_handoff.read_record(receipt)
+                if (
+                    record["source"]["sha256"] != hashlib.sha256(source_bytes(text)).hexdigest()
+                    or text != self.current_text()
+                ):
+                    raise ValueError("The saved file and editor differ. Reopen or save a new copy.")
+                self.status("Review ready. Nothing selected.")
+                self.push_screen(
+                    ConfirmDesktopSelection(record["scene"], record["renderer"]),
+                    lambda confirmed: self.finish_apply(confirmed, receipt, expected, text),
+                )
             else:
                 self.last_save = await self.session.save(name, text)
                 self.saved_text = text
@@ -136,12 +200,32 @@ class SceneEditor(App):
         except asyncio.CancelledError:
             self.status("Operation cancelled. Last successful preview is retained.")
             raise
-        except (OSError, ValueError) as exc:
+        except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
             self.status(f"{mode.capitalize()} failed.", str(exc))
+
+    def finish_apply(self, confirmed, receipt, expected, text):
+        if not confirmed:
+            self.status("Apply cancelled. Desktop selection unchanged.")
+            return
+        if text != self.current_text():
+            self.status("Draft changed after review. Review Apply again.")
+            return
+        try:
+            toml_handoff.switch(self.launcher_root, receipt, expected)
+        except UncertainSelection as exc:
+            self.status("Apply result uncertain. Inspect the selection before retrying.", str(exc))
+        except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+            self.status("Apply refused.", str(exc))
+        else:
+            self.last_selection = toml_handoff.read_record(receipt)["scene"]
+            self.status(
+                "Selected for the next desktop start or restart. Running display unchanged.",
+                self.last_selection,
+            )
 
     def on_button_pressed(self, event):
         mode = event.button.id
-        if mode in ("validate", "preview", "save"):
+        if mode in ("validate", "preview", "save", "review-apply"):
             self.start_operation(mode)
         elif mode == "exit":
             self.action_close_scene()
@@ -198,9 +282,9 @@ class SceneEditor(App):
             self.exit()
 
 
-def run_editor(path, renderer, note, *, project_root=None):
+def run_editor(path, renderer, note, *, project_root=None, launcher_root=None):
     anchor, text = read_scene(path)
-    app = SceneEditor(anchor, text, renderer, note, project_root)
+    app = SceneEditor(anchor, text, renderer, note, project_root, launcher_root)
 
     async def run():
         try:
@@ -212,6 +296,11 @@ def run_editor(path, renderer, note, *, project_root=None):
         asyncio.run(run())
     except KeyboardInterrupt:
         return 130
+    if app.last_selection is not None:
+        print(
+            "Desktop scene selected: " + safe(app.last_selection) + ". Running display unchanged."
+        )
+        return 0
     if app.last_save is None:
         print("Scene editor closed without saving a copy. Desktop unchanged.")
         return 3

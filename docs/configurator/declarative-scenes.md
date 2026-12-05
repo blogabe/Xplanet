@@ -3,7 +3,7 @@
 Use the declarative editor when you want to work directly with a renderer
 v2 TOML scene, including a `.scene.toml` created by the legacy importer.
 JSON remains supported for machine-authored scenes. The editor does not
-change older `xp.conf`/`xp.def` views, start wallpaper, or update settings.
+change older `xp.conf`/`xp.def` views or start the desktop display.
 
 ```sh
 ./scripts/xplanet.sh config --scene /path/to/earth.scene.toml \
@@ -39,6 +39,18 @@ editor does not automatically save or activate a scene. Preview limits
 are 40 MiB encoded and 16 Mi pixels; for larger scenes, use the renderer
 CLI directly. The original Configurator mode is still available with
 `config` or `config --view`.
+
+### Select a TOML scene for the desktop
+
+In a checkout that has opted into v2, open a TOML scene inside the checkout.
+Save a copy first if you changed the draft, then choose **Review desktop
+Apply**. The review validates the saved file with the launcher’s configured
+renderer and shows the file and renderer before you confirm.
+
+**Apply selection** sets the scene for the next desktop start or restart.
+It leaves the running display alone. If the scene file, renderer, or current
+selection changes after review, review again before applying. JSON drafts
+and scenes outside the checkout are not eligible for desktop Apply.
 
 To share a standalone scene and its explicitly approved assets, use
 [scene packs](scene-packs.md). To list local scenes and packs without opening
