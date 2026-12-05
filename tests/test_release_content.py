@@ -44,7 +44,9 @@ class ReleaseContentTests(unittest.TestCase):
         self.assertEqual(entrypoints, {"scripts/xplanet.sh", "scripts/xp-setup.sh",
                                        "scripts/xp-bootstrap.sh",
                                        "scripts/run-totalmarker", "scripts/run-configurator",
-                                       "scripts/import-satellite-icons"})
+                                       "scripts/import-satellite-icons",
+                                       "scripts/generate-planetary-markers.py"})
+        self.assertTrue(release.PLANETARY_CONFIG <= set(names))
         self.assertFalse(any(name.startswith("examples/") for name in names))
 
     def test_privacy_policy_rejects_private_names_inside_source_directories(self):
@@ -61,6 +63,11 @@ class ReleaseContentTests(unittest.TestCase):
             "output/preview/earth-render.png", "output/exports/copy/export.json",
             "output/future-private-file.txt", "examples/custom.example.toml",
             "scripts/launchd/local.xplanet.desktop.plist", "scripts/launchd/other.plist.template",
+            "config/planetary-markers/mars/private.scene.toml",
+            "config/planetary-markers/mars/texture.jpg",
+            "config/planetary-markers/mars/fonts/FreeMonoBold.ttf",
+            "config/planetary-markers/titan/landmarks.markers",
+            "config/planetary-markers/jupiter/preview.scene.toml",
         )
         for name in unsafe:
             with self.subTest(name=name), self.assertRaisesRegex(RuntimeError, "unsafe source entry"):
@@ -72,10 +79,19 @@ class ReleaseContentTests(unittest.TestCase):
             "scripts/launchd/local.xplanet.start.plist.example", ".gitignore",
             "scripts/launchd/README.md", release.MANAGED_DESKTOP_TEMPLATE,
             ".gitattributes", ".github/workflows/offline-tests.yml",
+            "config/planetary-markers/moon/landmarks.markers",
+            "config/planetary-markers/mars/preview.scene.toml",
         )
         for name in safe:
             with self.subTest(name=name):
                 release.check_source_paths({name: "100644 blob " + "0" * 40})
+
+    def test_planetary_packs_require_regular_nonexecutable_files(self):
+        from . import release_policy as release
+        name = "config/planetary-markers/mars/mission-sites.markers"
+        for mode in ("120000", "160000", "100755"):
+            with self.subTest(mode=mode), self.assertRaisesRegex(RuntimeError, "unsafe source entry"):
+                release.check_source_paths({name: mode + " blob " + "0" * 40})
 
     def test_privacy_policy_rejects_force_tracked_private_fixture(self):
         from . import release_policy as release

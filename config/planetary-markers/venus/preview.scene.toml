@@ -1,0 +1,27 @@
+# Opt-in fixed-date Venus marker preview. No fetch, setup, or wallpaper change.
+schema_version = 1
+
+[target]
+body = "venus"
+
+[camera]
+projection = "rectangular"
+longitude_deg = -54
+
+[clock]
+utc = "2026-12-04T03:02:00Z"
+
+[maps]
+solid_rgb = [131, 97, 63]
+
+[lighting]
+night_shade_percent = 100
+
+[layers]
+markers = ["mission-sites.markers"]
+star_frequency = 0
+
+[output]
+width = 1440
+height = 720
+background_rgb = [0, 0, 0]
