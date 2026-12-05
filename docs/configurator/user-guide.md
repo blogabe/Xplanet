@@ -52,6 +52,9 @@ For a first experiment, choose **Stock scenes…**, filter a name such as
 `moon-from-earth` or `saturn-rings`, inspect its summary and **Open selected**. The scene details scroll
 separately, so **Open selected** and **Back** stay visible.
 Stock files are starting points; your changes save under a new user-scene name.
+For offline Moon, Mars, Titan and Venus overlays on the bundled maps, choose
+**Planetary stock scenes…** in the studio with a v2 renderer; see
+[planetary stock scenes](stock-scenes.md#planetary-stock-scenes-for-xplanet-2).
 Their `.def` files use illustrative `/path/to/xplanet` executable and `/xplanet`
 asset-root metadata, not installation instructions. Opening a scene retains your
 current renderer choice; saving a new copy records that validated executable.

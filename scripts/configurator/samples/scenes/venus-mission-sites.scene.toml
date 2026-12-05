@@ -1,0 +1,29 @@
+# Shipped Xplanet 2 example. Resolve paths from the Xplanet checkout root.
+# Fixed landing-site coordinates, not a reconstruction or a current position.
+schema_version = 1
+
+[target]
+body = "venus"
+
+[camera]
+projection = "rectangular"
+longitude_deg = -54
+
+[clock]
+utc = "2026-12-04T03:02:00Z"
+
+[maps]
+day = "maps/solarsystem/02-00-venus/venussurface__praesepe.jpg"
+
+[lighting]
+night_shade_percent = 100
+
+[layers]
+markers = [
+    "config/planetary-markers/venus/mission-sites.markers",
+]
+star_frequency = 0
+
+[output]
+width = 1920
+height = 960

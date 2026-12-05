@@ -129,6 +129,7 @@ def main():
             document=document,
             display=detect(),
             renderer_note=renderer_note,
+            renderer_explicit=args.renderer is not None,
         )
 
         async def run_editor():

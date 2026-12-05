@@ -21,6 +21,11 @@ are not for navigation or image registration.
 
 ## Try a layer
 
+In the Configurator, [Planetary stock scenes…](configurator/stock-scenes.md#planetary-stock-scenes-for-xplanet-2)
+previews all four bodies with the maps already in Xplanet. These previews
+are optional and do not change any active scene.
+
+
 The supplied `preview.scene.toml` per body uses a plain surface so the
 markers can be tested without a texture. Labels require an Xplanet 2 build
 with FreeType and a font inside the scene directory. The example below uses
