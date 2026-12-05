@@ -173,6 +173,10 @@ class Capabilities:
     exit_code: int | None = None
     truncated: bool = False
 
+    @property
+    def frame_pipe_v1(self):
+        return self.status == "reported" and "Frame pipe: 1" in self.raw.splitlines()
+
     def matches(self, renderer):
         try:
             return (
@@ -309,7 +313,19 @@ def capability_issues(report, view, renderer):
             + ". Compiled support does not certify every runtime feature or data file.",
         )
     ]
-    if sys.platform == "darwin" and "Mac OS X" not in report.features:
+    if (
+        sys.platform == "darwin"
+        and "Mac OS X" not in report.features
+        and report.frame_pipe_v1
+    ):
+        result.append(
+            Issue(
+                "info",
+                "renderer",
+                "This renderer reports frame-pipe support. Desktop display uses the separate Xplanet helper; no desktop probe was performed.",
+            )
+        )
+    elif sys.platform == "darwin" and "Mac OS X" not in report.features:
         result.append(
             Issue(
                 "warning",

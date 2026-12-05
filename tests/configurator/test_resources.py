@@ -118,6 +118,29 @@ class EvidenceTests(unittest.TestCase):
                     )
                 )
 
+    def test_frame_pipe_only_renderer_does_not_warn_about_legacy_mac_display(self):
+        head = (
+            b"Xplanet 0.1.0 (Rust renderer)\nCompiled with support for:\n\tPNG\n\tJPEG\n"
+        )
+        with patch("configurator.resources.sys.platform", "darwin"):
+            current = self.report(head + b"Frame pipe: 1\n")
+            issues = capability_issues(current, View(), self.binary)
+            self.assertTrue(current.frame_pipe_v1)
+            self.assertTrue(
+                any("separate Xplanet helper" in issue.message for issue in issues)
+            )
+            self.assertFalse(any(issue.severity == "warning" for issue in issues))
+            legacy = self.report(head)
+            self.assertTrue(
+                any(
+                    issue.severity == "warning"
+                    for issue in capability_issues(legacy, View(), self.binary)
+                )
+            )
+            self.assertFalse(
+                self.report(head + b"Frame pipe: 1\nFrame pipe: 1\n").frame_pipe_v1
+            )
+
     def test_malformed_reports_are_not_confused_with_missing_features(self):
         raw = (VERSION_REPORTS / "xplanet-version-1.6.0.txt").read_bytes()
         for malformed in (
