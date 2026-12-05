@@ -221,6 +221,14 @@ case "$switch" in
         "$script_dir/run-totalmarker" --test
         ;;
     preview)
+        if v2_desktop_requested; then
+            local -a desktop_args
+            v2_desktop_command
+            prepare_preview_output earth-manual.png
+            "$XPLANET_BIN" --scene "$V2_SCENE" --project-root "$project_root" \
+                --output "$project_root/output/preview/earth-manual.png"
+            exit $?
+        fi
         load_render_config
         prepare_preview_output earth-manual.png
         TMPDIR="$project_root/output/preview/tmp" \
@@ -229,6 +237,14 @@ case "$switch" in
             "$project_root/output/preview/tmp"
         ;;
     render)
+        if v2_desktop_requested; then
+            local -a desktop_args
+            v2_desktop_command
+            prepare_preview_output earth-render.png
+            "$XPLANET_BIN" --scene "$V2_SCENE" --project-root "$project_root" \
+                --output "$project_root/output/preview/earth-render.png"
+            exit $?
+        fi
         load_render_config
         [[ -n "$XPLANET_GEOMETRY" ]] || fail "xp.def XPLANET_GEOMETRY is required for render"
         prepare_preview_output earth-render.png

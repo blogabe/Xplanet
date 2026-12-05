@@ -1,0 +1,145 @@
+// Derived from Xplanet's GPL-2.0-or-later desktop helper.
+import Foundation
+
+struct Failure: Error, CustomStringConvertible {
+    let description: String
+    init(_ description: String) { self.description = description }
+}
+
+struct Canvas: Hashable, Sendable {
+    let width: Int
+    let height: Int
+    var argument: String { "\(width)x\(height)" }
+    var pixels: Int { width * height }
+
+    init(width: Int, height: Int) throws {
+        guard width > 0, height > 0, width <= 32768, height <= 32768,
+              width <= 24_000_000 / height else { throw Failure("unsupported display pixel dimensions") }
+        self.width = width
+        self.height = height
+    }
+
+    init(argument: String) throws {
+        let pieces = argument.split(separator: "x", omittingEmptySubsequences: false)
+        guard pieces.count == 2, let width = Int(pieces[0]), let height = Int(pieces[1]) else {
+            throw Failure("expected a WIDTHxHEIGHT canvas")
+        }
+        try self.init(width: width, height: height)
+    }
+}
+
+struct DisplayTarget: Equatable {
+    // Stable physical/logical display UUID, not a changing screen array index.
+    let id: String
+    let canvas: Canvas
+}
+
+struct DisplayPlan {
+    enum SleepSource: Hashable { case system, screens }
+
+    struct Render: Equatable, Sendable {
+        let serial: UInt64
+        let epoch: UInt64
+        let canvas: Canvas
+        let ids: [String]
+    }
+
+    private struct Group {
+        let canvas: Canvas
+        var ids: [String]
+    }
+
+    private(set) var targets: [DisplayTarget] = []
+    private(set) var active: Render?
+    private(set) var passes = 0
+    private var queue: [Group] = []
+    private var epoch: UInt64 = 0
+    private var serial: UInt64 = 0
+    private var dirty = false
+    private var sleepSources = Set<SleepSource>()
+    var isAwake: Bool { sleepSources.isEmpty }
+
+    // At most eight windows and 48M pixels of distinct last-good frames.
+    // Identical canvases share the same scene render and decoded CGImage.
+    // For a mode change, transient old and replacement frames can coexist.
+    static let displayLimit = 8
+    static let pixelLimit = 48_000_000
+
+    @discardableResult
+    mutating func reconcile(_ inventory: [DisplayTarget]) -> Bool {
+        var ids = Set<String>()
+        var canvases = Set<Canvas>()
+        var pixels = 0
+        var proposed: [DisplayTarget] = []
+        for target in inventory {
+            if proposed.count == Self.displayLimit { break }
+            guard ids.insert(target.id).inserted else { continue }
+            if !canvases.contains(target.canvas) {
+                guard target.canvas.pixels <= Self.pixelLimit - pixels else { continue }
+                canvases.insert(target.canvas)
+                pixels += target.canvas.pixels
+            }
+            proposed.append(target)
+        }
+        guard proposed != targets else { return false }
+        targets = proposed
+        invalidate()
+        return true
+    }
+
+    // Invalidate as soon as AppKit reports a geometry change; a delayed
+    // notification handler will then recapture the final screen inventory.
+    mutating func invalidate() {
+        epoch &+= 1
+        queue = []
+        dirty = true
+    }
+
+    @discardableResult
+    mutating func sleep(_ source: SleepSource) -> Bool {
+        guard sleepSources.insert(source).inserted else { return false }
+        invalidate()
+        return true
+    }
+
+    @discardableResult
+    mutating func wake(_ source: SleepSource) -> Bool {
+        // A wake may be received without the matching sleep (e.g. launched
+        // overnight); re-resolve once when both suspension reasons are clear.
+        sleepSources.remove(source)
+        guard isAwake else { return false }
+        invalidate()
+        return true
+    }
+
+    mutating func requestRefresh() { dirty = true }
+
+    mutating func next(attemptLimit: Int = 0) -> Render? {
+        guard isAwake, active == nil, !targets.isEmpty else { return nil }
+        if queue.isEmpty {
+            guard dirty, attemptLimit == 0 || passes < attemptLimit else { return nil }
+            dirty = false
+            passes += 1
+            for target in targets {
+                if let i = queue.firstIndex(where: { $0.canvas == target.canvas }) {
+                    queue[i].ids.append(target.id)
+                } else {
+                    queue.append(Group(canvas: target.canvas, ids: [target.id]))
+                }
+            }
+        }
+        let group = queue.removeFirst()
+        serial &+= 1
+        let ticket = Render(serial: serial, epoch: epoch, canvas: group.canvas, ids: group.ids)
+        active = ticket
+        return ticket
+    }
+
+    // A cancelled renderer or a resize may race with completion. An older
+    // ticket cannot publish over the last-good image or clear newer work.
+    mutating func complete(_ ticket: Render) -> Bool {
+        guard active == ticket else { return false }
+        active = nil
+        return isAwake && ticket.epoch == epoch
+    }
+}

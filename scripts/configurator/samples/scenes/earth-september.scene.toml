@@ -1,0 +1,29 @@
+# Fixed September Earth texture; the clock can still advance on the desktop.
+schema_version = 1
+
+[target]
+body = "earth"
+
+[camera]
+projection = "orthographic"
+latitude_deg = 25
+longitude_deg = -30
+radius_percent = 45
+
+[clock]
+utc = "2026-12-05T00:00:00Z"
+
+[maps]
+day = "maps/world/world.200409.3x5400x2700.png"
+night = "maps/lights/Earthlights_2002.png"
+
+[lighting]
+twilight_deg = 12
+night_shade_percent = 30
+
+[layers]
+star_frequency = 0
+
+[output]
+width = 1920
+height = 1080

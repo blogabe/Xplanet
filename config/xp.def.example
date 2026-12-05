@@ -1,4 +1,4 @@
-# Copy to ignored config/xp.def. The launcher supplies project_root when sourcing.
+# Legacy launcher template. Copy to ignored config/xp.def. The launcher supplies project_root when sourcing.
 # Setup fills XPLANET_BIN in a new personal copy after confirmation.
 # If this file is copied manually, set an absolute installed executable path.
 XPLANET_BIN=
@@ -10,7 +10,13 @@ XPLANET_LONGITUDE=0
 # Optional Earth renderer label color; default is green2.
 # XPLANET_LABEL_COLOR=0xCDD8E2
 
+# Optional trial for the packaged macOS v2 desktop helper.
+# one-shot uses the normal PNG pipe; warm-png or warm-rgbx opt in to the
+# warmed CPU renderer. Restart the desktop after editing this local option.
+# XPLANET_DESKTOP_TRANSPORT=one-shot
+
 # stock uses earth.jpg and night.jpg from the installed Xplanet package.
 # Included monthly sets are under maps/. For example, select
-# world.topo/world.topo; the earth command and monthly job rotate the link.
+# world.topo; the earth command and monthly job rotate the link.
+# EARTH_MAP_PRE=world.topo
 EARTH_MAP_PRE=stock

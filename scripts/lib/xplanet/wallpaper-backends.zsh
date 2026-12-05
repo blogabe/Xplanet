@@ -19,6 +19,16 @@ resolve_desktop_layer_helper() {
     REPLY="$helper"
 }
 
+# Ask only the helper shipped beside the already resolved renderer, and
+# only on an explicit opt-in. The legacy helper does not implement this.
+desktop_helper_capabilities() {
+    LC_ALL=C "$1" --capabilities 2>/dev/null
+}
+
+desktop_helper_supports() {
+    [[ $'\n'$1$'\n' == *$'\n'"$2"$'\n'* ]]
+}
+
 desktop_report_has_frame_pipe() {
     [[ $'\n'${desktop_renderer_report:-}$'\n' == *$'\nFrame pipe: 1\n'* ]]
 }

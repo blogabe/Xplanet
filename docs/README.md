@@ -26,5 +26,6 @@
 - [Tests and CI boundaries](../tests/README.md)
 - [Cross-repository macOS release verification](release-verification.md)
 - [Project architecture](architecture.md) and [configurator architecture](configurator/architecture.md)
+- [V2 layer inventory](v2-layer-inventory.md): read-only discovery of saved TotalMarker outputs
 - [Potential configurator roadmap](configurator/roadmap.md): future possibilities, not promised features
 - [Asset credits and third-party terms](asset-credits.md) and [code license](../LICENSE)

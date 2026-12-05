@@ -7,6 +7,7 @@ MACOS_MODULES = {
     'tests.test_bootstrap',
     'tests.test_build_options',
     'tests.test_health_launcher',
+    'tests.test_desktop_transport',
     'tests.test_launchd_examples',
     'tests.test_launchd_setup',
     'tests.test_launcher_install',

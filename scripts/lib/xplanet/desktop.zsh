@@ -22,6 +22,30 @@ if [[ -n "${XPLANET_SCENE_DIRECTORY:-}" ]]; then
     cd -- "$XPLANET_SCENE_DIRECTORY" || fail "selected scene revision moved"
     desktop_args+=(-tmpdir "$XPLANET_SCENE_TMPDIR")
 fi
+local warm_transport=''
+case "$XPLANET_DESKTOP_TRANSPORT" in
+    warm-png) warm_transport=1 ;;
+    warm-rgbx) warm_transport=raw ;;
+esac
+local refresh_watch="${V2_WATCH:-$XPLANET_DESKTOP_REFRESH_WATCH}" capabilities=''
+unset XPLANET_DESKTOP_TRANSPORT XPLANET_DESKTOP_REFRESH_WATCH
+if [[ -n "$warm_transport" || -n "$refresh_watch" ]]; then
+    capabilities=$(desktop_helper_capabilities "$XPLANET_DESKTOP_HELPER") || capabilities=''
+fi
+if [[ -n "$warm_transport" ]]; then
+    if desktop_helper_supports "$capabilities" "Warm frame transport: 1"; then
+        export XPLANET_V2_WARM="$warm_transport"
+    else
+        print -u2 -- "xplanet desktop: the packaged helper does not advertise warm transport; using one-shot PNG"
+    fi
+fi
+if [[ -n "$refresh_watch" ]]; then
+    if desktop_helper_supports "$capabilities" "Asset refresh watch: 1"; then
+        export XPLANET_V2_REFRESH_WATCH="$refresh_watch"
+    else
+        print -u2 -- "xplanet desktop: the packaged helper does not advertise asset watching; using the fixed refresh interval"
+    fi
+fi
 renderer_numeric_locale
 # The helper owns pacing, per-frame rendering and the pipe protocol.
 exec "$XPLANET_DESKTOP_HELPER" "$XPLANET_BIN" "${XPLANET_SCENE_DIRECTORY:-$project_root}" \

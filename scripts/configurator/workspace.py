@@ -74,13 +74,25 @@ from .model import (
 class _OutputProtocol(asyncio.SubprocessProtocol):
     """Separate leader exit from inherited pipe EOF using public asyncio APIs."""
 
-    def __init__(self, log):
+    def __init__(self, log, source=None, stdout=None):
         self.log = log
+        self.source = source
+        self.stdout = stdout
         self.exited = asyncio.Event()
         self.closed = asyncio.Event()
 
+    def connection_made(self, transport):
+        if self.source is not None:
+            pipe = transport.get_pipe_transport(0)
+            if pipe is not None:
+                pipe.write(self.source)
+                pipe.close()
+
     def pipe_data_received(self, fd, data):
-        self.log.feed(data)
+        if fd == 1 and self.stdout is not None:
+            self.stdout.feed(data)
+        else:
+            self.log.feed(data)
 
     def process_exited(self):
         self.exited.set()
@@ -527,17 +539,17 @@ class Workspace:
     def image(self):
         return self.latest.path if self.latest else None
 
-    async def _run_child(self, args, work, env, log, timeout):
+    async def _run_child(self, args, work, env, log, timeout, *, source=None, stdout=None):
         async def start():
-            protocol = _OutputProtocol(log)
+            protocol = _OutputProtocol(log, source, stdout)
             transport, _ = await asyncio.get_running_loop().subprocess_exec(
                 lambda: protocol,
                 *args,
                 cwd=work,
                 env=env,
-                stdin=asyncio.subprocess.DEVNULL,
+                stdin=asyncio.subprocess.DEVNULL if source is None else asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.STDOUT,
+                stderr=asyncio.subprocess.STDOUT if stdout is None else asyncio.subprocess.PIPE,
                 start_new_session=True,
             )
             return _CapturedProcess(transport, protocol)

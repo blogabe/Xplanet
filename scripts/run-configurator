@@ -8,6 +8,9 @@ export PYTHONNOUSERSITE=1
 case "${1:-}" in
     --help|-h)
         printf '%s\n' 'Usage: scripts/xplanet.sh config [--view /absolute/scene.conf-or-directory] [--renderer /absolute/path/to/xplanet]' \
+            '       scripts/xplanet.sh config --scene SCENE.json [--renderer /absolute/path/to/xplanet]' \
+            '       scripts/xplanet.sh config --review-scene SOURCE.json --candidate CANDIDATE.json --renderer BINARY' \
+            '       scripts/xplanet.sh config --preview-pack PACK.zip --renderer BINARY --destination NEW.png' \
             '       scripts/xplanet.sh config --prepare' \
             '       scripts/xplanet.sh config --export-handoff NEW_DIRECTORY --view SCENE.conf --renderer BINARY --geometry WIDTHxHEIGHT' \
             '       scripts/xplanet.sh setup --check-handoff DIRECTORY' \
@@ -34,6 +37,12 @@ case "${1:-}" in
     --export-handoff|--check-handoff|--apply-handoff|--select-revision|--use-legacy|--show-selection)
         python_bin=$("$script_dir/run-totalmarker" --python-path)
         exec "$python_bin" -P -s -B -m configurator.handoff_cli --root "$project_root" "$@" ;;
+    --preview-pack)
+        python_bin=$("$script_dir/run-totalmarker" --python-path)
+        exec "$python_bin" -P -s -B -m configurator.scene_pack "$@" ;;
+    --review-scene)
+        python_bin=$("$script_dir/run-totalmarker" --python-path)
+        exec "$python_bin" -P -s -B -m configurator.proposal_review "$@" ;;
     --prepare)
         [ "$#" -eq 1 ] || { printf '%s\n' '--prepare takes no other options' >&2; exit 2; }
         python_bin=$("$script_dir/run-totalmarker" --python-path)

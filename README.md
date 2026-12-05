@@ -83,7 +83,7 @@ clouds in `config/totalmarker.toml` and enable `cloud_map=clouds-2048.jpg` in
 
 The included `maps/` directory has monthly Earth maps and optional lights,
 bump and specular textures. For example, select the included `world.topo` set with
-`EARTH_MAP_PRE=world.topo/world.topo` in `config/xp.def` and `map=earth.png` in
+`EARTH_MAP_PRE=world.topo` in `config/xp.def` and `map=earth.png` in
 `config/xp.conf`. The `earth` command points `images/earth.png` to the current
 month's map. When enabled, the `earth-map` launchd job runs that selection on the
 first day of each month.

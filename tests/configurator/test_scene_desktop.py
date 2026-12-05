@@ -200,7 +200,11 @@ class SceneDesktopTests(unittest.TestCase):
         )
         binary.chmod(0o700)
         helper = self.root / "xplanet-desktop"
-        helper.write_text('#!/bin/sh\nprintf "%s\\0" "$PWD" "$@"\n')
+        helper.write_text(
+            "#!/bin/sh\n"
+            '[ "$1" != --capabilities ] && [ -z "${XPLANET_V2_WARM+x}" ] || exit 5\n'
+            'printf "%s\\0" "$PWD" "$@"\n'
+        )
         helper.chmod(0o700)
         bundle = self.root / "fileless review"
         stage_plan(create_plan(self.root, self.scene, binary, "1280x720"), bundle)
@@ -208,9 +212,14 @@ class SceneDesktopTests(unittest.TestCase):
         revision = self.root / REVISIONS / receipt.after.revision
         definition = self.root / "config/xp.def"
         definition.write_bytes(
-            definition.read_bytes() + b"XPLANET_WALLPAPER_BACKEND=$(touch forbidden)\n"
+            definition.read_bytes()
+            + b"XPLANET_WALLPAPER_BACKEND=$(touch forbidden)\n"
+            + b"XPLANET_DESKTOP_TRANSPORT=warm-rgbx\n"
         )
-        result = self.shell('exec /bin/zsh "$script_dir/lib/xplanet/desktop.zsh"')
+        result = self.shell(
+            "export XPLANET_DESKTOP_TRANSPORT=warm-rgbx XPLANET_V2_WARM=raw; "
+            'exec /bin/zsh "$script_dir/lib/xplanet/desktop.zsh"'
+        )
         self.assertEqual(result.returncode, 0, result.stderr)
         args = result.stdout.split(b"\0")[:-1]
         self.assertEqual(

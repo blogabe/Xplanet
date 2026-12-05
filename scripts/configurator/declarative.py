@@ -1,0 +1,250 @@
+"""Edit the renderer's native JSON as data, independent of legacy desktop views."""
+
+import asyncio
+from dataclasses import dataclass
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import stat
+import struct
+import tempfile
+
+from .fileio import OwnedFiles, fingerprint, same_directory
+from .owned_io import cleanup_io
+from .png import normalize_png
+from .resources import BoundedLog, binary_signature, renderer_environment, safe, verified_identity
+from .workspace import Workspace, renderer_path
+
+SOURCE_LIMIT = 1024 * 1024
+DIAGNOSTIC_LIMIT = 512 * 1024
+PNG_LIMIT = 40 * 1024 * 1024
+PREVIEW_PIXELS = 16 * 1024 * 1024
+DEFAULT_SOURCE = """{
+  "schema_version": 1,
+  "camera": {
+    "body": "earth",
+    "projection": "globe",
+    "latitude_deg": 20,
+    "longitude_deg": -105
+  },
+  "clock": { "utc": "2026-12-04T03:02:00Z" },
+  "maps": { "solid_rgb": [83, 133, 167] },
+  "output": { "width": 640, "height": 480 }
+}
+"""
+
+
+def source_bytes(text):
+    source = text.encode("utf-8")
+    if len(source) > SOURCE_LIMIT:
+        raise ValueError("Scene JSON exceeds 1 MiB.")
+    return source
+
+
+def read_scene(path, *, allow_new=True):
+    """Bound the source file and discover its intended immutable path anchor."""
+    target = Path(path).expanduser().absolute()
+    if target.suffix.lower() != ".json" or any(not c.isprintable() for c in str(target)):
+        raise ValueError("Choose a JSON filename without control characters.")
+    target = target.parent.resolve(strict=True) / target.name
+    try:
+        fd = os.open(target, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        if not allow_new:
+            raise
+        return target, DEFAULT_SOURCE
+    with os.fdopen(fd, "rb") as stream:
+        before = os.fstat(stream.fileno())
+        if not stat.S_ISREG(before.st_mode) or before.st_size > SOURCE_LIMIT:
+            raise ValueError("Open a regular JSON scene of at most 1 MiB.")
+        source = stream.read(SOURCE_LIMIT + 1)
+        if (
+            len(source) > SOURCE_LIMIT
+            or fingerprint(before) != fingerprint(os.fstat(stream.fileno()))
+            or fingerprint(before) != fingerprint(target.lstat())
+        ):
+            raise ValueError("Scene changed while opening; reopen before editing.")
+    return target, source.decode("utf-8")
+
+
+def copy_destination(anchor, name):
+    """Validate a new JSON basename in the same asset directory."""
+    if (
+        not name
+        or Path(name).name != name
+        or "\\" in name
+        or Path(name).suffix.lower() != ".json"
+        or any(not c.isprintable() for c in name)
+    ):
+        raise ValueError("Enter a new JSON filename, not a path.")
+    return anchor.parent / name
+
+
+def save_copy(anchor, name, text):
+    """Publish an exclusive draft copy alongside the input asset paths."""
+    destination = copy_destination(anchor, name)
+    data = source_bytes(text)
+    parent = anchor.parent
+    fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    owned = OwnedFiles(fd)
+    try:
+        same_directory(parent, fd)
+        owned.write(name, data)
+        os.fsync(fd)
+        same_directory(parent, fd)
+    except FileExistsError:
+        raise ValueError(
+            "That filename already exists. Choose a new name; nothing was overwritten."
+        ) from None
+    except BaseException:
+        with cleanup_io():
+            owned.cleanup()
+        raise
+    finally:
+        os.close(fd)
+    return destination
+
+
+class BoundedBytes:
+    def __init__(self, limit, purpose):
+        self.limit = limit
+        self.purpose = purpose
+        self.data = bytearray()
+        self.overflow = False
+
+    def feed(self, chunk):
+        room = self.limit - len(self.data)
+        self.overflow |= len(chunk) > room
+        if room:
+            self.data.extend(chunk[:room])
+
+    def value(self):
+        if self.overflow:
+            raise ValueError(f"Renderer {self.purpose} exceeds the editor's byte limit.")
+        return bytes(self.data)
+
+
+@dataclass(frozen=True)
+class ScenePreview:
+    path: Path
+    width: int
+    height: int
+    digest: str
+    warnings: str
+
+
+class SceneSession:
+    def __init__(self, anchor, renderer):
+        self.anchor = anchor
+        self.renderer = renderer
+        self.workspace = Workspace()
+        self.preview_snapshot = None
+
+    async def _invoke(self, text, *, validate, timeout):
+        if self.workspace.busy:
+            raise ValueError("A scene operation is already running.")
+        if self.renderer is None:
+            raise ValueError(
+                "Choose an installed Rust v2 renderer using config --scene FILE --renderer BINARY."
+            )
+        src = source_bytes(text)
+        binary = renderer_path(self.renderer)
+        self.workspace.busy = True
+        self.workspace.operation = "declarative scene"
+        work = self.workspace.root
+        env = renderer_environment(
+            {**os.environ, "HOME": str(work), "TMPDIR": str(work), "XDG_CACHE_HOME": str(work)}
+        )
+        log = BoundedLog()
+        output = BoundedBytes(
+            DIAGNOSTIC_LIMIT if validate else PNG_LIMIT,
+            "diagnostic report" if validate else "PNG",
+        )
+        try:
+            stamp, digest = await self.workspace.owned_io.run(binary_signature, binary)
+            invocation = [
+                str(binary),
+                *(["--validate"] if validate else []),
+                "--scene",
+                str(self.anchor),
+                "--stdin",
+                *([] if validate else ["--output", "-"]),
+            ]
+            try:
+                code = await self.workspace._run_child(
+                    invocation, work, env, log, timeout, source=src, stdout=output
+                )
+            except asyncio.TimeoutError as exc:
+                raise ValueError(f"Renderer exceeded its {timeout:g}-second wait budget.") from exc
+            await self.workspace.owned_io.run(verified_identity, binary, stamp, digest)
+            return code, output.value(), log.ending()
+        finally:
+            self.workspace.busy = False
+            self.workspace.operation = None
+
+    async def validate(self, text, timeout=20):
+        code, raw, details = await self._invoke(text, validate=True, timeout=timeout)
+        try:
+            result = json.loads(raw)
+            version = result["schema_version"]
+            valid = result["valid"]
+            entries = result["diagnostics"]
+            if (
+                type(version) is not int
+                or version != 1
+                or type(valid) is not bool
+                or valid != (code == 0)
+                or not isinstance(entries, list)
+                or any(not isinstance(item, dict) for item in entries)
+                or (
+                    not valid
+                    and any(
+                        item.get("code") == "arguments" and "--scene" in str(item.get("message"))
+                        for item in entries
+                    )
+                )
+            ):
+                raise ValueError("unrecognized report")
+        except (TypeError, KeyError, ValueError, UnicodeError, RecursionError) as exc:
+            raise ValueError(
+                "Renderer did not return a v2 scene validation report. Choose a compatible binary with --renderer."
+                + (f" {safe(details)}" if details else "")
+            ) from exc
+        return valid, entries
+
+    async def preview(self, text, timeout=30):
+        code, raw, details = await self._invoke(text, validate=False, timeout=timeout)
+        if code != 0:
+            detail = safe(details) or "Choose a renderer that supports --scene."
+            raise ValueError(f"Renderer did not produce a preview (exit {code}). {detail}")
+        output = await self.workspace.owned_io.run(
+            normalize_png,
+            raw,
+            byte_limit=PNG_LIMIT,
+            dimension=32768,
+            pixels_limit=PREVIEW_PIXELS,
+            decode_limit=4 * PREVIEW_PIXELS + 32768,
+        )
+        width, height = struct.unpack(">II", output[16:24])
+        work = Path(tempfile.mkdtemp(prefix="declarative-preview-", dir=self.workspace.root))
+        try:
+            image = work / "preview.png"
+            image.write_bytes(output)
+        except BaseException:
+            shutil.rmtree(work)
+            raise
+        snapshot = ScenePreview(
+            image, width, height, hashlib.sha256(source_bytes(text)).hexdigest(), safe(details)
+        )
+        previous, self.preview_snapshot = self.preview_snapshot, snapshot
+        if previous is not None:
+            shutil.rmtree(previous.path.parent, ignore_errors=True)
+        return snapshot
+
+    async def save(self, name, text):
+        return await self.workspace.file_operation(save_copy, self.anchor, name, text)
+
+    async def close(self):
+        await self.workspace.aclose()

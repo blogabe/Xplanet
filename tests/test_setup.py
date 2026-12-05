@@ -24,7 +24,7 @@ class SetupTests(Sandbox):
         scripts,env,_=self._shell_fixture()
         definition=self.root/'config/xp.def'
         original=definition.read_text()
-        for assignment in ('export EARTH_MAP_PRE="world/world"',"EARTH_MAP_PRE='world/world'",' EARTH_MAP_PRE = world/world '):
+        for assignment in ('export EARTH_MAP_PRE="world/world"',"EARTH_MAP_PRE='world/world'",' EARTH_MAP_PRE = world/world ', 'EARTH_MAP_PRE=world'):
             definition.write_text(original.replace('EARTH_MAP_PRE=world/world',assignment))
             result=self._inspect(scripts,env,'--dry-run')
             self.assertEqual(result.returncode,0,(assignment,result.stderr))
