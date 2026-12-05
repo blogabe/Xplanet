@@ -1,0 +1,7 @@
+# Venus mission sites | catalog v1 (2026-12-05)
+# Signed degrees north and east; venus only.
+# Generated from catalog.toml; see docs/planetary-markers.md for provenance.
+# venera13: https://nssdc.gsfc.nasa.gov/imgcat/html/object_page/v13_yg06847.html (source N/east: -7.5, 303)
+-7.5 -57 "Venera 13" color=0xFFC76E symbolsize=4 fontsize=14 align=left
+# venera14: https://nssdc.gsfc.nasa.gov/imgcat/html/object_page/v14_yg06848.html (source N/east: -13, 310)
+-13 -50 "Venera 14" color=0xFFC76E symbolsize=4 fontsize=14 align=right

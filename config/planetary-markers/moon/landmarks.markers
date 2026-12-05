@@ -1,0 +1,15 @@
+# Moon landmarks | catalog v1 (2026-12-05)
+# Signed degrees north and east; moon only.
+# Generated from catalog.toml; see docs/planetary-markers.md for provenance.
+# copernicus: https://planetarynames.wr.usgs.gov/Feature/1296 (source N/east: 9.62, -20.08)
+9.62 -20.08 "Copernicus" color=0x91E6EF symbolsize=3 fontsize=14 align=left
+# imbrium: https://planetarynames.wr.usgs.gov/Feature/3678 (source N/east: 34.72, -14.91)
+34.72 -14.91 "Mare Imbrium" color=0x91E6EF symbolsize=3 fontsize=14 align=above
+# serenitatis: https://planetarynames.wr.usgs.gov/Feature/3686 (source N/east: 27.29, 18.36)
+27.29 18.36 "Mare Serenitatis" color=0x91E6EF symbolsize=3 fontsize=14 align=above
+# tranquillitatis: https://planetarynames.wr.usgs.gov/Feature/3691 (source N/east: 8.35, 30.83)
+8.35 30.83 "Mare Tranquillitatis" color=0x91E6EF symbolsize=3 fontsize=14 align=right
+# tycho: https://planetarynames.wr.usgs.gov/Feature/6163 (source N/east: -43.30, -11.22)
+-43.3 -11.22 "Tycho" color=0x91E6EF symbolsize=3 fontsize=14 align=left
+# von-karman: https://planetarynames.wr.usgs.gov/Feature/6440 (source N/east: -44.45, 176.25)
+-44.45 176.25 "Von Kármán" color=0x91E6EF symbolsize=3 fontsize=14 align=above

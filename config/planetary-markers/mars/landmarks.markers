@@ -1,0 +1,11 @@
+# Mars landmarks | catalog v1 (2026-12-05)
+# Signed degrees north and west; mars only.
+# Generated from catalog.toml; see docs/planetary-markers.md for provenance.
+# olympus: https://planetarynames.wr.usgs.gov/Feature/4453 (source N/east: 18.40, 226.00)
+18.4 134 "Olympus Mons" color=0x91E6EF symbolsize=3 fontsize=14 align=left
+# marineris: https://planetarynames.wr.usgs.gov/Feature/6288 (source N/east: -13.74, 300.80)
+-13.74 59.2 "Valles Marineris" color=0x91E6EF symbolsize=3 fontsize=14 align=left
+# gale: https://planetarynames.wr.usgs.gov/Feature/2071 (source N/east: -5.44, 137.70)
+-5.44 -137.7 "Gale Crater" color=0x91E6EF symbolsize=3 fontsize=14 align=right
+# jezero: https://planetarynames.wr.usgs.gov/Feature/Jezero (source N/east: 18.41, 77.69)
+18.41 -77.69 "Jezero Crater" color=0x91E6EF symbolsize=3 fontsize=14 align=above

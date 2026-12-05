@@ -81,3 +81,17 @@
 !/docs/launcher-config-migration.md
 !/config/launcher.example.toml
 !/config/xplanet.example.toml
+
+# Versioned, offline planetary assets only. Local textures and fonts stay out.
+!/docs/planetary-markers.md
+!/scripts/generate-planetary-markers.py
+!/config/planetary-markers/
+!/config/planetary-markers/catalog.toml
+!/config/planetary-markers/moon/
+!/config/planetary-markers/mars/
+!/config/planetary-markers/titan/
+!/config/planetary-markers/venus/
+!/config/planetary-markers/*/mission-sites.markers
+!/config/planetary-markers/moon/landmarks.markers
+!/config/planetary-markers/mars/landmarks.markers
+!/config/planetary-markers/*/preview.scene.toml

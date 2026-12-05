@@ -1,0 +1,5 @@
+# Titan mission sites | catalog v1 (2026-12-05)
+# Signed degrees north and west; titan only.
+# Generated from catalog.toml; see docs/planetary-markers.md for provenance.
+# huygens: https://science.nasa.gov/mission/cassini-huygens/ (source N/west: -10.25, 192.32)
+-10.25 -167.68 "Huygens" color=0xFFC76E symbolsize=4 fontsize=14 align=right

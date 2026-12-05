@@ -1,0 +1,88 @@
+# Curated, frozen source facts. Decimal strings preserve the cited precision.
+schema_version = 1
+catalog_version = 1
+as_of = 2026-12-05
+
+[sources]
+apollo = "https://nssdc.gsfc.nasa.gov/planetary/lunar/apolloland.html"
+lunar = "https://nssdc.gsfc.nasa.gov/planetary/lunar/lunar_artifact_impacts.html"
+mars = "https://www.giss.nasa.gov/tools/mars24/help/landers.html"
+huygens = "https://science.nasa.gov/mission/cassini-huygens/"
+venera13 = "https://nssdc.gsfc.nasa.gov/imgcat/html/object_page/v13_yg06847.html"
+venera14 = "https://nssdc.gsfc.nasa.gov/imgcat/html/object_page/v14_yg06848.html"
+copernicus = "https://planetarynames.wr.usgs.gov/Feature/1296"
+tycho = "https://planetarynames.wr.usgs.gov/Feature/6163"
+imbrium = "https://planetarynames.wr.usgs.gov/Feature/3678"
+serenitatis = "https://planetarynames.wr.usgs.gov/Feature/3686"
+tranquillitatis = "https://planetarynames.wr.usgs.gov/Feature/3691"
+von-karman = "https://planetarynames.wr.usgs.gov/Feature/6440"
+olympus = "https://planetarynames.wr.usgs.gov/Feature/4453"
+marineris = "https://planetarynames.wr.usgs.gov/Feature/6288"
+gale = "https://planetarynames.wr.usgs.gov/Feature/2071"
+jezero = "https://planetarynames.wr.usgs.gov/Feature/Jezero"
+
+# Coordinates are [latitude, longitude] as signed N/E or N/W, as noted.
+# Fixed touchdown records only, not rover positions, impacts, or landing targets.
+[moon.mission-sites]
+positive = "east"
+rows = [
+    { label = "Surveyor 1", lat = "-2.4745", lon = "-43.3398", source = "lunar", align = "left" },
+    { label = "Apollo 11", lat = "0.674", lon = "23.473", source = "apollo", align = "below" },
+    { label = "Apollo 12", lat = "-3.013", lon = "-23.422", source = "apollo", align = "left" },
+    { label = "Luna 16", lat = "-0.5137", lon = "56.3638", source = "lunar", align = "right" },
+    { label = "Luna 17", lat = "38.23764", lon = "-35.00163", source = "lunar", align = "left" },
+    { label = "Apollo 14", lat = "-3.646", lon = "-17.472", source = "apollo", align = "right" },
+    { label = "Apollo 15", lat = "26.132", lon = "3.633", source = "apollo", align = "left" },
+    { label = "Apollo 16", lat = "-8.973", lon = "15.501", source = "apollo", align = "left" },
+    { label = "Apollo 17", lat = "20.191", lon = "30.772", source = "apollo", align = "right" },
+    { label = "Chang'e 4", lat = "-45.4561", lon = "177.5885", source = "lunar", align = "left" },
+    { label = "Chandrayaan-3", lat = "-69.3741", lon = "32.32", source = "lunar", align = "right" },
+]
+
+[moon.landmarks]
+positive = "east"
+rows = [
+    { label = "Copernicus", lat = "9.62", lon = "-20.08", source = "copernicus", align = "left" },
+    { label = "Mare Imbrium", lat = "34.72", lon = "-14.91", source = "imbrium", align = "above" },
+    { label = "Mare Serenitatis", lat = "27.29", lon = "18.36", source = "serenitatis", align = "above" },
+    { label = "Mare Tranquillitatis", lat = "8.35", lon = "30.83", source = "tranquillitatis", align = "right" },
+    { label = "Tycho", lat = "-43.30", lon = "-11.22", source = "tycho", align = "left" },
+    { label = "Von Kármán", lat = "-44.45", lon = "176.25", source = "von-karman", align = "above" },
+]
+
+[mars.mission-sites]
+positive = "east"
+rows = [
+    { label = "Viking 1", lat = "22.27", lon = "312.05", source = "mars", align = "above" },
+    { label = "Viking 2", lat = "48.27", lon = "134.28", source = "mars", align = "right" },
+    { label = "Pathfinder", lat = "19.47", lon = "326.75", source = "mars", align = "below" },
+    { label = "Spirit", lat = "-14.57", lon = "175.48", source = "mars", align = "left" },
+    { label = "Opportunity", lat = "-1.95", lon = "354.47", source = "mars", align = "right" },
+    { label = "Phoenix", lat = "68.22", lon = "234.25", source = "mars", align = "right" },
+    { label = "Curiosity", lat = "-4.59", lon = "137.44", source = "mars", align = "below" },
+    { label = "InSight", lat = "4.50", lon = "135.62", source = "mars", align = "left" },
+    { label = "Perseverance", lat = "18.44", lon = "77.45", source = "mars", align = "below" },
+    { label = "Zhurong", lat = "25.07", lon = "109.93", source = "mars", align = "right" },
+]
+
+[mars.landmarks]
+positive = "east"
+rows = [
+    { label = "Olympus Mons", lat = "18.40", lon = "226.00", source = "olympus", align = "left" },
+    { label = "Valles Marineris", lat = "-13.74", lon = "300.80", source = "marineris", align = "left" },
+    { label = "Gale Crater", lat = "-5.44", lon = "137.70", source = "gale", align = "right" },
+    { label = "Jezero Crater", lat = "18.41", lon = "77.69", source = "jezero", align = "above" },
+]
+
+[titan.mission-sites]
+positive = "west"
+rows = [
+    { label = "Huygens", lat = "-10.25", lon = "192.32", source = "huygens", align = "right" },
+]
+
+[venus.mission-sites]
+positive = "east"
+rows = [
+    { label = "Venera 13", lat = "-7.5", lon = "303", source = "venera13", align = "left" },
+    { label = "Venera 14", lat = "-13", lon = "310", source = "venera14", align = "right" },
+]

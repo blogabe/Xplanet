@@ -8,6 +8,13 @@ SOURCE_PRIVATE_SUFFIXES = {".ini", ".log", ".key", ".pem", ".pyc", ".pyo", ".pyd
 SOURCE_PRIVATE_COMPONENTS = {name.casefold() for name in CLUTTER} | {".tmp", ".cache"}
 MANAGED_DESKTOP_TEMPLATE = "scripts/launchd/local.xplanet.desktop.plist.template"
 LAUNCHD_SOURCE = {"scripts/launchd/README.md", MANAGED_DESKTOP_TEMPLATE}
+PLANETARY_CONFIG = {
+    "config/planetary-markers/catalog.toml",
+    *(f"config/planetary-markers/{body}/{name}" for body in ("moon", "mars", "titan", "venus")
+      for name in ("mission-sites.markers", "preview.scene.toml")),
+    "config/planetary-markers/moon/landmarks.markers",
+    "config/planetary-markers/mars/landmarks.markers",
+}
 
 
 def private_source_path(name):
@@ -35,14 +42,15 @@ def check_source_paths(entries):
                  (not metadata.startswith(("100644 ", "100755 ")) or
                   any(excluded_name(part) for part in PurePosixPath(name).parts[1:]))) or
                 name.startswith("examples/") or
-                (name.startswith("config/") and name not in allowed_config) or
+                (name.startswith("config/") and name not in allowed_config and
+                 (name not in PLANETARY_CONFIG or not metadata.startswith("100644 "))) or
                 name.startswith("dev/") or
                 (name.startswith("scripts/launchd/") and
                  not name.endswith(".plist.example") and name not in LAUNCHD_SOURCE)):
             raise RuntimeError(f"unsafe source entry: {name}")
 
 
-TEXT_SUFFIXES={'.py','.zsh','.sh','.md','.txt','.toml','.xml','.conf','.def','.example','.json','.yml','.yaml','.tsv','.html','.origin','.dat','.geojson'}
+TEXT_SUFFIXES={'.py','.zsh','.sh','.md','.txt','.toml','.xml','.conf','.def','.example','.json','.yml','.yaml','.tsv','.html','.origin','.dat','.geojson','.markers'}
 TEXT_LIMIT=5*1024*1024
 TEXT_TOTAL_LIMIT=64*1024*1024
 BINARY_LIMIT=5*1024*1024

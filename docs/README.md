@@ -17,6 +17,7 @@
 - [Configurator user guide](configurator/user-guide.md): workflow, keys, recovery and safety
 - [Configurator topic index](configurator/README.md): detailed feature guides
 - [Installed sky and planetary annotations](configurator/installed-annotations.md): explicit frozen local datasets
+- [Bundled planetary markers](planetary-markers.md): optional offline mission sites and landmarks
 - [Advanced astronomy assessment](configurator/advanced-astronomy-assessment.md): prerequisites and finite-workflow limits
 - [Control reference](configurator/reference.md) and [stock scenes](configurator/stock-scenes.md)
 - [Reviewed selection / Apply](configurator/apply-design.md): selection is separate from restart

@@ -1,0 +1,25 @@
+# Moon mission sites | catalog v1 (2026-12-05)
+# Signed degrees north and east; moon only.
+# Generated from catalog.toml; see docs/planetary-markers.md for provenance.
+# lunar: https://nssdc.gsfc.nasa.gov/planetary/lunar/lunar_artifact_impacts.html (source N/east: -2.4745, -43.3398)
+-2.4745 -43.3398 "Surveyor 1" color=0xFFC76E symbolsize=4 fontsize=14 align=left
+# apollo: https://nssdc.gsfc.nasa.gov/planetary/lunar/apolloland.html (source N/east: 0.674, 23.473)
+0.674 23.473 "Apollo 11" color=0xFFC76E symbolsize=4 fontsize=14 align=below
+# apollo: https://nssdc.gsfc.nasa.gov/planetary/lunar/apolloland.html (source N/east: -3.013, -23.422)
+-3.013 -23.422 "Apollo 12" color=0xFFC76E symbolsize=4 fontsize=14 align=left
+# lunar: https://nssdc.gsfc.nasa.gov/planetary/lunar/lunar_artifact_impacts.html (source N/east: -0.5137, 56.3638)
+-0.5137 56.3638 "Luna 16" color=0xFFC76E symbolsize=4 fontsize=14 align=right
+# lunar: https://nssdc.gsfc.nasa.gov/planetary/lunar/lunar_artifact_impacts.html (source N/east: 38.23764, -35.00163)
+38.23764 -35.00163 "Luna 17" color=0xFFC76E symbolsize=4 fontsize=14 align=left
+# apollo: https://nssdc.gsfc.nasa.gov/planetary/lunar/apolloland.html (source N/east: -3.646, -17.472)
+-3.646 -17.472 "Apollo 14" color=0xFFC76E symbolsize=4 fontsize=14 align=right
+# apollo: https://nssdc.gsfc.nasa.gov/planetary/lunar/apolloland.html (source N/east: 26.132, 3.633)
+26.132 3.633 "Apollo 15" color=0xFFC76E symbolsize=4 fontsize=14 align=left
+# apollo: https://nssdc.gsfc.nasa.gov/planetary/lunar/apolloland.html (source N/east: -8.973, 15.501)
+-8.973 15.501 "Apollo 16" color=0xFFC76E symbolsize=4 fontsize=14 align=left
+# apollo: https://nssdc.gsfc.nasa.gov/planetary/lunar/apolloland.html (source N/east: 20.191, 30.772)
+20.191 30.772 "Apollo 17" color=0xFFC76E symbolsize=4 fontsize=14 align=right
+# lunar: https://nssdc.gsfc.nasa.gov/planetary/lunar/lunar_artifact_impacts.html (source N/east: -45.4561, 177.5885)
+-45.4561 177.5885 "Chang'e 4" color=0xFFC76E symbolsize=4 fontsize=14 align=left
+# lunar: https://nssdc.gsfc.nasa.gov/planetary/lunar/lunar_artifact_impacts.html (source N/east: -69.3741, 32.32)
+-69.3741 32.32 "Chandrayaan-3" color=0xFFC76E symbolsize=4 fontsize=14 align=right

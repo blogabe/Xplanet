@@ -1,0 +1,23 @@
+# Mars mission sites | catalog v1 (2026-12-05)
+# Signed degrees north and west; mars only.
+# Generated from catalog.toml; see docs/planetary-markers.md for provenance.
+# mars: https://www.giss.nasa.gov/tools/mars24/help/landers.html (source N/east: 22.27, 312.05)
+22.27 47.95 "Viking 1" color=0xFFC76E symbolsize=4 fontsize=14 align=above
+# mars: https://www.giss.nasa.gov/tools/mars24/help/landers.html (source N/east: 48.27, 134.28)
+48.27 -134.28 "Viking 2" color=0xFFC76E symbolsize=4 fontsize=14 align=right
+# mars: https://www.giss.nasa.gov/tools/mars24/help/landers.html (source N/east: 19.47, 326.75)
+19.47 33.25 "Pathfinder" color=0xFFC76E symbolsize=4 fontsize=14 align=below
+# mars: https://www.giss.nasa.gov/tools/mars24/help/landers.html (source N/east: -14.57, 175.48)
+-14.57 -175.48 "Spirit" color=0xFFC76E symbolsize=4 fontsize=14 align=left
+# mars: https://www.giss.nasa.gov/tools/mars24/help/landers.html (source N/east: -1.95, 354.47)
+-1.95 5.53 "Opportunity" color=0xFFC76E symbolsize=4 fontsize=14 align=right
+# mars: https://www.giss.nasa.gov/tools/mars24/help/landers.html (source N/east: 68.22, 234.25)
+68.22 125.75 "Phoenix" color=0xFFC76E symbolsize=4 fontsize=14 align=right
+# mars: https://www.giss.nasa.gov/tools/mars24/help/landers.html (source N/east: -4.59, 137.44)
+-4.59 -137.44 "Curiosity" color=0xFFC76E symbolsize=4 fontsize=14 align=below
+# mars: https://www.giss.nasa.gov/tools/mars24/help/landers.html (source N/east: 4.50, 135.62)
+4.5 -135.62 "InSight" color=0xFFC76E symbolsize=4 fontsize=14 align=left
+# mars: https://www.giss.nasa.gov/tools/mars24/help/landers.html (source N/east: 18.44, 77.45)
+18.44 -77.45 "Perseverance" color=0xFFC76E symbolsize=4 fontsize=14 align=below
+# mars: https://www.giss.nasa.gov/tools/mars24/help/landers.html (source N/east: 25.07, 109.93)
+25.07 -109.93 "Zhurong" color=0xFFC76E symbolsize=4 fontsize=14 align=right

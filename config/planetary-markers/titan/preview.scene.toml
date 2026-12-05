@@ -1,0 +1,27 @@
+# Opt-in fixed-date Titan marker preview. No fetch, setup, or wallpaper change.
+schema_version = 1
+
+[target]
+body = "titan"
+
+[camera]
+projection = "rectangular"
+longitude_deg = -167.68
+
+[clock]
+utc = "2026-12-04T03:02:00Z"
+
+[maps]
+solid_rgb = [122, 91, 50]
+
+[lighting]
+night_shade_percent = 100
+
+[layers]
+markers = ["mission-sites.markers"]
+star_frequency = 0
+
+[output]
+width = 1440
+height = 720
+background_rgb = [0, 0, 0]
