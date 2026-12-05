@@ -5,7 +5,7 @@ from pathlib import Path
 from textual.containers import Horizontal, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Button, Input, Label, Static
-from .handoff import create_plan, stage_plan, check_bundle
+from .handoff import create_plan, stage_plan, check_bundle, require_legacy_handoff
 from .fileio import native_error
 from .native_inspection import display
 from .selection import (
@@ -164,6 +164,7 @@ class HandoffScreen(ModalScreen[tuple]):
         try:
             if action == "handoff-review-button":
                 self.invalidate()
+                await io(require_legacy_handoff, self.root)
                 plan = await io(
                     create_plan,
                     self.root,

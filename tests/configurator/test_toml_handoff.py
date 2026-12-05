@@ -1,0 +1,230 @@
+"""Native desktop handoff through the real launcher entry point, without launchd."""
+
+import json
+import os
+from pathlib import Path
+import shutil
+import stat
+import struct
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+
+SOURCES = Path(__file__).resolve().parents[2]
+BASE = """schema_version = 1
+[target]
+body = "earth"
+[camera]
+projection = "orthographic"
+[clock]
+utc = "2026-12-05T00:00:00Z"
+[maps]
+solid_rgb = [80, 100, 130]
+[output]
+width = 64
+height = 64
+"""
+FAKE = """#!/usr/bin/env python3
+import json
+from pathlib import Path
+import struct
+import sys
+import tomllib
+a = sys.argv[1:]
+if a == ["-version"]:
+    print("Frame pipe: 1")
+elif "--launcher-policy" in a:
+    root = Path(a[a.index("--launcher-policy") + 1])
+    p = root / "config/launcher.toml"
+    renderer = tomllib.loads(p.read_text()).get("renderer", {}).get("path") if p.exists() else None
+    print("scene\\tconfig/xplanet.toml\\nlive\\ttrue\\ntransport\\tone-shot")
+    if renderer:
+        print("renderer\\t" + renderer)
+elif "--validate" in a:
+    data = tomllib.loads(sys.stdin.read() if "--stdin" in a else Path(a[a.index("--scene")+1]).read_text())
+    valid = data.get("schema_version") == 1
+    print(json.dumps({"schema_version":1,"valid":valid,"diagnostics":[]}))
+    sys.exit(0 if valid else 2)
+elif "--frame-pipe" in a:
+    data = tomllib.loads(Path(a[a.index("--scene")+1]).read_text())
+    sys.stdout.buffer.write(b"\\x89PNG\\r\\n\\x1a\\n" + b"\\0\\0\\0\\rIHDR" + struct.pack(">II", data["output"]["width"], 64))
+else:
+    sys.exit(77)
+"""
+
+
+def fixture_renderer(path):
+    real = os.getenv("XPLANET_NATIVE_HANDOFF_TEST_RENDERER")
+    if real:
+        shutil.copy2(real, path)
+    else:
+        path.write_text(FAKE)
+        path.chmod(0o755)
+
+
+@unittest.skipUnless(sys.platform == "darwin", "native launcher regression uses macOS tools")
+class NativeTomlHandoffTests(unittest.TestCase):
+    def setUp(self):
+        base = TemporaryDirectory(prefix="xplanet-native-toml-test-", dir="/private/tmp")
+        self.addCleanup(base.cleanup)
+        self.root = Path(base.name).resolve()
+        shutil.copytree(
+            SOURCES / "scripts", self.root / "scripts", ignore=shutil.ignore_patterns("__pycache__")
+        )
+        self.config = self.root / "config"
+        self.config.mkdir()
+        self.custom = self.config / "xplanet.toml"
+        self.custom.write_text(BASE)
+        self.scene = self.config / "candidate.toml"
+        self.scene.write_text(BASE.replace("width = 64", "width = 96"))
+        self.selector = self.config / "desktop-v2.scene"
+        state = self.root / ".state/xplanet/bin"
+        state.mkdir(parents=True, mode=0o700)
+        self.policy_binary = state / "xplanet2"
+        self.binary = self.root / "override-xplanet2"
+        for binary in (self.policy_binary, self.binary):
+            fixture_renderer(binary)
+        # The installed-policy executable and effective renderer intentionally
+        # differ; use the latter for review, replacement and desktop execution.
+        (self.config / "launcher.toml").write_text(
+            'schema_version = 1\n[renderer]\npath = "' + str(self.binary) + '"\n'
+        )
+        self.receipt = self.root / "review.json"
+        self.png = self.root / "output/preview/earth-render.png"
+        self.env = {
+            **os.environ,
+            "TOTALMARKER_PYTHON": sys.executable,
+            "PYTHONDONTWRITEBYTECODE": "1",
+        }
+
+    def call(self, *args, status=0):
+        completed = subprocess.run(
+            ["/bin/zsh", str(self.root / "scripts/xplanet.sh"), *map(str, args)],
+            env=self.env,
+            cwd=self.root,
+            text=True,
+            capture_output=True,
+            timeout=40,
+        )
+        self.assertEqual(completed.returncode, status, completed.stdout + completed.stderr)
+        return completed.stdout + completed.stderr
+
+    def review(self, path):
+        out = self.call("config", "--review-toml-handoff", self.scene, "--receipt", path)
+        return out.split()[2].removesuffix(":")
+
+    def choose(self, receipt, expected, status=0):
+        return self.call(
+            "config", "--select-toml-handoff", receipt, "--expect-selected", expected, status=status
+        )
+
+    def width(self):
+        return struct.unpack(">I", self.png.read_bytes()[16:20])[0]
+
+    def test_native_review_select_render_and_recover_after_same_path_reinstall(self):
+        self.call("render")
+        self.assertEqual(self.width(), 64)
+        first = self.review(self.receipt)
+        self.assertFalse(self.selector.exists())
+        self.assertEqual(stat.S_IMODE(self.receipt.stat().st_mode), 0o600)
+        self.choose(self.receipt, "custom")
+        self.assertEqual(self.selector.read_bytes(), self.receipt.read_bytes())
+        self.assertIn("review current", self.call("config", "--show-toml-selection"))
+        self.call("render")
+        self.assertEqual(self.width(), 96)
+        former = self.png.read_bytes()
+        # Replace the actual renderer's inode while saving identical bytes.
+        replacement = self.binary.with_suffix(".new")
+        shutil.copy2(self.binary, replacement)
+        old_bytes = self.binary.read_bytes()
+        replacement.replace(self.binary)
+        self.assertEqual(self.binary.read_bytes(), old_bytes)
+        self.assertIn("Stale TOML Configurator review", self.call("render", status=2))
+        # Stale start must refuse before touching launchd.
+        self.assertIn("Stale TOML Configurator review", self.call("start", status=2))
+        self.assertEqual(self.png.read_bytes(), former)
+        self.assertIn(first, self.call("config", "--show-toml-selection"))
+        self.assertIn("Stale TOML Configurator review", self.choose(self.receipt, first, status=2))
+        second_receipt = self.root / "fresh.json"
+        second = self.review(second_receipt)
+        self.assertNotEqual(first, second)
+        self.assertIn("differs", self.choose(second_receipt, "custom", status=2))
+        self.choose(second_receipt, first)
+        self.call("render")
+        self.assertEqual(self.width(), 96)
+        self.call("config", "--use-custom-toml", "--expect-selected", second)
+        self.call("render")
+        self.assertEqual(self.width(), 64)
+
+    def test_scene_changes_and_legacy_conflicts_are_refused(self):
+        first = self.review(self.receipt)
+        self.choose(self.receipt, "custom")
+        self.scene.write_text(self.scene.read_text() + "# changed since review\n")
+        self.assertIn("Stale TOML Configurator review", self.call("render", status=2))
+        self.call("config", "--use-custom-toml", "--expect-selected", first)
+        old = self.config / "desktop.scene"
+        old.symlink_to("not-present")
+        self.assertIn(
+            "Clear the legacy",
+            self.call(
+                "config",
+                "--review-toml-handoff",
+                self.scene,
+                "--receipt",
+                self.root / "new.json",
+                status=2,
+            ),
+        )
+        self.assertIn("legacy Configurator", self.call("render", status=2))
+
+    def test_bad_receipt_never_falls_back_to_custom_scene(self):
+        self.selector.write_bytes(b"not JSON")
+        self.assertIn("Invalid TOML handoff receipt", self.call("render", status=2))
+        self.assertFalse(self.png.exists())
+
+    def test_no_v2_policy_never_executes_legacy_when_native_state_exists(self):
+        self.custom.unlink()
+        (self.config / "launcher.toml").unlink()
+        self.selector.symlink_to("not-present")
+        for command in ("preview", "render", "start"):
+            self.assertIn("a TOML Configurator scene is selected", self.call(command, status=2))
+
+    def test_foreground_worker_passes_reviewed_toml_to_packaged_presenter_entry(self):
+        presenter = self.root / "xplanet-desktop"
+        trace = self.root / "presenter.json"
+        presenter.write_text(
+            "#!" + sys.executable + "\n"
+            "import json, sys\n"
+            "from pathlib import Path\n"
+            f"Path({str(trace)!r}).write_text(json.dumps(sys.argv[1:]))\n"
+        )
+        presenter.chmod(0o700)
+        self.review(self.receipt)
+        self.choose(self.receipt, "custom")
+        worker = self.root / "scripts/lib/xplanet/desktop.zsh"
+
+        def run_worker():
+            return subprocess.run(
+                ["/bin/zsh", str(worker)],
+                env=self.env,
+                cwd=self.root,
+                text=True,
+                capture_output=True,
+                timeout=30,
+            )
+
+        outcome = run_worker()
+        self.assertEqual(outcome.returncode, 0, outcome.stdout + outcome.stderr)
+        args = json.loads(trace.read_text())
+        self.assertEqual(args[0:2], [str(self.binary), str(self.root)])
+        self.assertEqual(
+            args[args.index("--") + 1 :],
+            ["--scene", str(self.scene), "--project-root", str(self.root)],
+        )
+        trace.unlink()
+        self.scene.write_text(self.scene.read_text() + "# changed since review\n")
+        outcome = run_worker()
+        self.assertEqual(outcome.returncode, 2, outcome.stdout + outcome.stderr)
+        self.assertIn("Stale TOML Configurator review", outcome.stderr)
+        self.assertFalse(trace.exists())

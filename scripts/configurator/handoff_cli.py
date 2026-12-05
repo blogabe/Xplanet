@@ -2,7 +2,7 @@
 
 import argparse, json, sys
 from pathlib import Path
-from .handoff import create_plan, stage_plan, check_bundle
+from .handoff import create_plan, stage_plan, check_bundle, require_legacy_handoff
 from .fileio import native_error
 from .selection import (
     inspect_selection,
@@ -92,6 +92,7 @@ def main():
         if args.expect_selected is not None:
             parser.error("--expect-selected is only for a selection change.")
         if args.export_handoff:
+            require_legacy_handoff(args.root)
             if args.view is None or not args.renderer or not args.geometry:
                 parser.error("Export requires --view, --renderer and explicit --geometry.")
             plan = create_plan(args.root, args.view, args.renderer, args.geometry)

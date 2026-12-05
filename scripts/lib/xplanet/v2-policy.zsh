@@ -35,6 +35,8 @@ v2_policy_binary() {
                 fail "invalid $binding; review the local renderer binding"
         v2_executable_path "$found" ||
             fail "the bound v2 executable is unavailable; review $binding and rerun setup"
+    elif [[ -n "${XPLANET_V2_MANAGED_BIN:-}" ]]; then
+        found=$XPLANET_V2_MANAGED_BIN
     elif ! v2_executable_path "$found"; then
         local candidate
         found=''
@@ -109,6 +111,8 @@ v2_save_renderer_binding() (
 v2_load_policy() {
     local rows key value watch_path
     v2_policy_binary || fail "install the packaged xplanet2 or set an executable renderer.path to use TOML settings"
+    [[ -z "${XPLANET_V2_MANAGED_BIN:-}" || "$REPLY" == "$XPLANET_V2_MANAGED_BIN" ]] ||
+        fail "existing renderer binding differs from the selected xplanet@2 keg"
     V2_POLICY_BIN="$REPLY"
     XPLANET_BIN="$REPLY"
     V2_SCENE=''
@@ -144,14 +148,25 @@ v2_load_policy() {
     [[ -n "$V2_SCENE" && ( "$V2_LIVE" == true || "$V2_LIVE" == false ) &&
        "$V2_TRANSPORT" == (one-shot|warm-png|warm-rgbx) ]] ||
         fail "incomplete native launcher policy result"
+    [[ -z "${XPLANET_V2_MANAGED_BIN:-}" || "$XPLANET_BIN" == "$XPLANET_V2_MANAGED_BIN" ]] ||
+        fail "launcher.toml renderer.path conflicts with the selected xplanet@2 keg"
     v2_executable_path "$XPLANET_BIN" ||
         fail "the renderer configured in launcher.toml is not executable"
 }
 
 v2_desktop_command() {
     local at="${1:-}"
+    local legacy="$project_root/config/desktop.scene" selector="$project_root/config/desktop-v2.scene"
+    [[ ! -e "$legacy" && ! -L "$legacy" ]] ||
+        fail "legacy Configurator scene selection is not supported by the TOML desktop; return to custom configuration explicitly before starting"
     v2_load_policy
-    if [[ -n "$V2_REACTIVE" ]]; then
+    if [[ -e "$selector" || -L "$selector" ]]; then
+        XPLANET_BIN=${XPLANET_BIN:A}
+        V2_SCENE=$("$script_dir/run-configurator" --toml-handoff-runtime "$XPLANET_BIN") ||
+            fail "TOML selection could not be verified; no custom scene was substituted"
+        V2_REACTIVE=''
+        desktop_args=(--scene "$V2_SCENE" --project-root "$project_root")
+    elif [[ -n "$V2_REACTIVE" ]]; then
         [[ -f "$V2_REACTIVE" && ! -L "$V2_REACTIVE" && "${V2_REACTIVE:A}" == "$V2_REACTIVE" ]] ||
             fail "missing or linked reactive policy: $V2_REACTIVE"
         desktop_args=(--reactive "$V2_REACTIVE")

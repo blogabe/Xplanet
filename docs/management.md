@@ -965,3 +965,47 @@ fetching or restarting. A still-registered job does no network work when
 disabled. To stop the scheduled wake-ups too, unload the aurora LaunchAgent
 after restoring the original map. Check the shared TotalMarker event log
 for `aurora` refresh results and forecast timestamps.
+
+### Homebrew-managed v2 preview
+
+In a checkout already configured for v2 TOML, use
+`scripts/xplanet.sh install --homebrew-v2 --defaults` to select the
+separate `blogabe/xplanet/xplanet@2` formula when that formula is available.
+Setup binds the keg's `xplanet2` and requires the adjacent presenter.
+An existing binding or explicit renderer path must agree with the keg;
+this command does not replace a custom renderer binding. To keep a
+bring-your-own executable, use setup rather than the Homebrew commands.
+
+Use `scripts/xplanet.sh update --homebrew-v2 --keep-options` for that keg.
+The preview has a fixed CPU feature set, so 1.x build flags do not apply.
+A missing v2 keg does not fall back to 1.6.2 or PATH. Update and recovery
+check the selected formula and its recorded installed package. Leave
+the stable checkout and formula in place for rollback.
+
+### Select a reviewed TOML desktop scene (Xplanet 2)
+
+Use the configured v2 renderer to review the saved TOML scene, then explicitly
+select the resulting local receipt. Paths are relative to the checkout root
+in this example:
+
+```sh
+./scripts/xplanet.sh config --review-toml-handoff config/scenes/moon.toml --receipt moon-review.json
+./scripts/xplanet.sh config --show-toml-selection
+./scripts/xplanet.sh config --select-toml-handoff moon-review.json --expect-selected custom
+./scripts/xplanet.sh render
+./scripts/xplanet.sh restart
+```
+
+Replace `custom` with the current selection ID when changing an existing
+selection. Review and selection never start or stop the desktop. The selected
+scene supersedes the custom or reactive desktop scene and uses its own declared
+clock. Other launcher policy is unchanged. The receipt binds the renderer and
+TOML file in this checkout; map and data files the scene references remain live.
+
+Replacing the renderer—even with identical bytes—or editing the selected file
+requires a fresh review. The launcher refuses to start or restart with a stale
+receipt instead of displaying another scene. Export a new receipt, then select
+it against the current ID. To return to the custom settings, use
+`config --use-custom-toml --expect-selected CURRENT_ID`. Managed Homebrew
+rebuilds require clearing the selection before updating; re-review afterwards.
+For interactive selection, use the [declarative scene editor](configurator/declarative-scenes.md#select-a-toml-scene-for-the-desktop).

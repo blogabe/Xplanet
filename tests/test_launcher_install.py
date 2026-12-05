@@ -11,6 +11,54 @@ from .support import copy_launcher, PROJECT, Sandbox, wait_for_prompt
 
 
 class LauncherInstallTests(Sandbox):
+    def test_managed_v2_installs_and_hands_off_only_the_versioned_keg(self):
+        (self.config / "launcher.toml").write_text("# v2\n")
+        self._script(self.prefix / "bin/xplanet2", "#!/bin/sh\nexit 0\n")
+        self._script(self.prefix / "bin/xplanet-desktop", "#!/bin/sh\nexit 0\n")
+        self._script(self.launcher.with_name("xp-setup.sh"), """#!/bin/sh
+printf 'bound %s\n' "$XPLANET_V2_MANAGED_BIN" >> "$TM_TRACE"
+""")
+        formula = self.prefix / "xplanet@2.rb"
+        formula.write_text("class XplanetAT2 < Formula; end\n")
+        self._script(self.bin / "brew", '''#!/bin/sh
+printf 'brew %s\n' "$*" >> "$TM_TRACE"
+case "$*" in
+  'tap blogabe/xplanet'|'trust --formula blogabe/xplanet/xplanet@2'|'install python') ;;
+  '--prefix --installed blogabe/xplanet/xplanet@2')
+    test -f "$TM_PREFIX/INSTALL_RECEIPT.json" || exit 1
+    printf '%s\n' "$TM_PREFIX" ;;
+  'formula blogabe/xplanet/xplanet@2') printf '%s\n' "$TM_PREFIX/xplanet@2.rb" ;;
+  'info --json=v2 --formula blogabe/xplanet/xplanet@2')
+    echo '{"formulae":[{"full_name":"blogabe/xplanet/xplanet@2","options":[]}]}' ;;
+  'install --formula --build-from-source blogabe/xplanet/xplanet@2')
+    mkdir "$TM_PREFIX/.brew"
+    cp "$TM_PREFIX/xplanet@2.rb" "$TM_PREFIX/.brew/xplanet@2.rb"
+    printf '{"source":{"tap":"blogabe/xplanet","path":"%s/xplanet@2.rb"},"used_options":[]}\n' "$TM_PREFIX" > "$TM_PREFIX/INSTALL_RECEIPT.json" ;;
+  *) exit 19 ;;
+esac
+''')
+        result = subprocess.run([str(self.launcher), "install", "--homebrew-v2", "--defaults"],
+                                env=self.environment, capture_output=True, text=True, timeout=5)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        calls = self.trace.read_text().splitlines()
+        self.assertIn("brew trust --formula blogabe/xplanet/xplanet@2", calls)
+        self.assertNotIn("brew trust --formula blogabe/xplanet/xplanet", calls)
+        self.assertIn(f"bound {self.prefix}/bin/xplanet2", calls)
+
+    def test_managed_v2_requires_explicit_toml_opt_in(self):
+        result = subprocess.run([str(self.launcher), "install", "--homebrew-v2", "--defaults"],
+                                env=self.environment, capture_output=True, text=True, timeout=5)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("v2 TOML", result.stderr)
+        self.assertFalse(self.trace.exists())
+
+    def test_toml_checkout_cannot_accidentally_install_stable(self):
+        (self.config / "launcher.toml").write_text("# v2\n")
+        result = self.run_install()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("--homebrew-v2", result.stderr)
+        self.assertFalse(self.trace.exists())
+
     def test_install_fills_blank_public_definition_without_touching_example(self):
         self.prepare_real_setup()
         template = (PROJECT / "config/xp.def.example").read_bytes()
@@ -255,7 +303,9 @@ class LauncherInstallTests(Sandbox):
             tool = self.bin / name
             if not tool.exists():
                 tool.symlink_to(shutil.which(name))
-        self.environment.update(PATH=str(self.bin),
+        fixture_home = self.base / "home"
+        fixture_home.mkdir(exist_ok=True)
+        self.environment.update(PATH=str(self.bin), HOME=str(fixture_home),
                                 TM_BREW_PREFIX=str(brew_prefix), TM_PYTHON=sys.executable)
         self.environment.pop("TOTALMARKER_PYTHON", None)
         installed = self.run_install("y\nq\n")

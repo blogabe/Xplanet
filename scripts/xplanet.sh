@@ -174,7 +174,7 @@ fi
 case "$switch" in
     config) load_helpers configurator ;;
     diagnostics) load_helpers diagnostics ;;
-    install) load_helpers install build-options ;;
+    install) load_helpers install build-options v2-policy ;;
     update) load_helpers display update build-options ;;
     preview|render|start|stop|earth) load_helpers display ;;
     --v2-renderer-path) load_helpers v2-policy ;;
@@ -209,12 +209,22 @@ case "$switch" in
         ;;
     install)
         shift
+        local_package=v1
+        if [[ "${1:-}" == --homebrew-v2 ]]; then
+            local_package=v2
+            shift
+        fi
         build_options_arguments "$@" || exit $?
         [[ "${1:-}" != --help ]] || { build_options_help; exit 0; }
         install_xplanet "$@"
         ;;
     update)
         shift
+        local_package=v1
+        if [[ "${1:-}" == --homebrew-v2 ]]; then
+            local_package=v2
+            shift
+        fi
         build_options_arguments "$@" || exit $?
         [[ "${1:-}" != --help ]] || { build_options_help; exit 0; }
         [[ $# == 0 || ( $# == 1 && "$1" == --keep-options ) ]] || fail "update preserves installed options; use --keep-options to skip review"
@@ -235,6 +245,8 @@ case "$switch" in
             v2_render_preview earth-manual.png "$@"
             exit $?
         fi
+        [[ ! -e "$project_root/config/desktop-v2.scene" && ! -L "$project_root/config/desktop-v2.scene" ]] ||
+            fail "a TOML Configurator scene is selected; restore the v2 configuration or explicitly clear the selection"
         (( $# == 0 )) || fail "legacy preview does not accept arguments"
         load_render_config
         prepare_preview_output earth-manual.png
@@ -249,6 +261,8 @@ case "$switch" in
             v2_render_preview earth-render.png "$@"
             exit $?
         fi
+        [[ ! -e "$project_root/config/desktop-v2.scene" && ! -L "$project_root/config/desktop-v2.scene" ]] ||
+            fail "a TOML Configurator scene is selected; restore the v2 configuration or explicitly clear the selection"
         (( $# == 0 )) || fail "legacy render does not accept arguments"
         load_render_config
         [[ -n "$XPLANET_GEOMETRY" ]] || fail "xp.def XPLANET_GEOMETRY is required for render"

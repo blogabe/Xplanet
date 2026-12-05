@@ -22,6 +22,12 @@ management_state() {
 management_prerequisites() {
     local brew_bin renderer='' python='' line value configured=false installed='' setup_result
     management_section "Prerequisites"
+    load_helpers v2-policy
+    if v2_desktop_requested; then
+        print -- "This checkout uses v2 TOML. Use 'install --homebrew-v2' for the versioned Homebrew package, or 'setup' for a custom renderer."
+        management_set_result unavailable "No stable renderer was installed for this v2 checkout."
+        return 2
+    fi
     # Treat shell-style definitions as configured but unverified. Only setup
     # interprets them, after the user has requested that workflow.
     if [[ -f "$project_root/config/xp.def" ]]; then

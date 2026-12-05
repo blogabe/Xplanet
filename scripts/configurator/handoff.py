@@ -110,6 +110,17 @@ class HandoffPlan:
         return json.loads(self.record)
 
 
+def require_legacy_handoff(root):
+    if any(
+        os.path.lexists(Path(root) / name)
+        for name in ("config/xplanet.toml", "config/launcher.toml")
+    ):
+        raise ValueError(
+            "Legacy Configurator desktop handoff is unavailable in a TOML checkout. "
+            "Choose the native scene in launcher.toml. Existing selections may be inspected or cleared explicitly."
+        )
+
+
 def create_plan(root, scene, binary, dimensions, *, _verify=True):
     root = real_path(root)
     if root != root.resolve() or not root.is_dir():
@@ -202,6 +213,7 @@ def stage_plan(plan, destination):
     """Publish a new private review bundle; roll back only unchanged owned output."""
     recheck(plan)
     data = plan.metadata
+    require_legacy_handoff(data["root"])
     target = real_path(destination)
     if not target.parent.is_dir():
         raise ValueError("Choose a new directory in an existing parent.")

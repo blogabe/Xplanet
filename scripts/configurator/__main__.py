@@ -94,7 +94,13 @@ def main():
 
         renderer, note = discover_authored(args.root.resolve(), args.renderer)
         try:
-            return run_editor(args.scene, renderer, note, project_root=args.project_root)
+            return run_editor(
+                args.scene,
+                renderer,
+                note,
+                project_root=args.project_root,
+                launcher_root=args.root.resolve(),
+            )
         except (OSError, ValueError) as exc:
             from .resources import safe
 

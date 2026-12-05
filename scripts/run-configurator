@@ -18,6 +18,10 @@ case "${1:-}" in
             '       scripts/xplanet.sh config --select-revision REVISION_ID --expect-selected CURRENT_ID' \
             '       scripts/xplanet.sh config --use-legacy --expect-selected CURRENT_ID' \
             '       scripts/xplanet.sh config --show-selection' \
+            '       scripts/xplanet.sh config --review-toml-handoff SCENE.toml --receipt NEW.json' \
+            '       scripts/xplanet.sh config --select-toml-handoff RECEIPT.json --expect-selected custom_OR_REVIEW_ID' \
+            '       scripts/xplanet.sh config --use-custom-toml --expect-selected REVIEW_ID' \
+            '       scripts/xplanet.sh config --show-toml-selection' \
             'Export/check are review-only; explicit selection never starts/restarts the desktop or changes jobs.' \
             'Prepare explicitly downloads pinned Textual dependencies into an isolated project venv.' \
             'Open a stock/saved scene; preview, save a new copy, or keep a private recovery draft.' \
@@ -37,6 +41,9 @@ case "${1:-}" in
     --export-handoff|--check-handoff|--apply-handoff|--select-revision|--use-legacy|--show-selection)
         python_bin=$("$script_dir/run-totalmarker" --python-path)
         exec "$python_bin" -P -s -B -m configurator.handoff_cli --root "$project_root" "$@" ;;
+    --review-toml-handoff|--select-toml-handoff|--use-custom-toml|--show-toml-selection|--toml-handoff-runtime)
+        python_bin=$("$script_dir/run-totalmarker" --python-path)
+        exec "$python_bin" -P -s -B -m configurator.toml_handoff --root "$project_root" "$@" ;;
     --preview-pack)
         python_bin=$("$script_dir/run-totalmarker" --python-path)
         exec "$python_bin" -P -s -B -m configurator.scene_pack "$@" ;;
