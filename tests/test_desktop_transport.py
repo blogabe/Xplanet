@@ -2,6 +2,7 @@
 
 import json
 import plistlib
+import shutil
 import subprocess
 import sys
 import unittest
@@ -212,3 +213,144 @@ class DesktopTransportTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 2, result.stderr)
                 self.assertIn("XPLANET_DESKTOP_REFRESH_WATCH", result.stderr)
                 self.assertEqual(self.records(), [])
+
+
+    def prepare_v2(self, rows=None):
+        self.package = self.fixture.desktop_bin / "xplanet2"
+        self.v2_calls = self.fixture.base / "v2.jsonl"
+        self.fixture.environment["MOCK_V2_CALLS"] = str(self.v2_calls)
+        self.fixture.environment["MOCK_V2_ROWS"] = rows or (
+            "scene\tconfig/xplanet.toml\nlive\ttrue\ntransport\twarm-png\n"
+        )
+        self.fixture.environment["MOCK_V2_CAPABILITIES"] = "Authored frame worker: 1"
+        self.package.write_text(
+            "#!" + sys.executable + "\n"
+            "import json, os, sys\n"
+            "args = sys.argv[1:]\n"
+            "with open(os.environ['MOCK_V2_CALLS'], 'a') as stream:\n"
+            "    stream.write(json.dumps(args) + '\\n')\n"
+            "if args == ['-version']:\n"
+            "    print('Frame pipe: 1')\n"
+            "    print(os.environ['MOCK_V2_CAPABILITIES'])\n"
+            "elif args[0] == '--launcher-policy':\n"
+            "    print(os.environ['MOCK_V2_ROWS'], end='')\n"
+            "elif args[0] == '--frame-pipe':\n"
+            "    print('fake frame')\n"
+            "    sys.exit(int(os.environ.get('MOCK_V2_RENDER_EXIT', '0')))\n"
+            "elif args[0] != '--validate':\n"
+            "    sys.exit(1)\n"
+        )
+        self.package.chmod(0o700)
+        shutil.copy2(self.helper, self.package.with_name("xplanet-desktop"))
+
+    def v2_argv(self):
+        return (
+            [json.loads(line) for line in self.v2_calls.read_text().splitlines()]
+            if self.v2_calls.exists()
+            else []
+        )
+
+    def invoke_with_args(self, *args, **environment):
+        return subprocess.run(
+            [str(self.fixture.wrapper), *args],
+            cwd=self.fixture.base,
+            env=self.fixture.environment | environment,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+
+    def test_path_only_v2_package_never_changes_legacy_preview_or_jobs(self):
+        self.prepare_v2()
+        result = self.invoke_with_args("preview")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("xp.conf", self.fixture.capture.read_text())
+        self.assertEqual(self.v2_argv(), [])
+        self.assertFalse((self.root / ".state/xplanet/renderer.path").exists())
+        result = self.invoke_with_args("--v2-renderer-path")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("not opted", result.stderr)
+
+    def test_start_binds_path_once_and_job_uses_minimal_path_without_second_decode(self):
+        self.prepare_v2()
+        (self.root / "config/xplanet.toml").write_text("fixture")
+        self.definition.write_text("print -u2 'legacy load'; exit 99\n")
+        result = self.invoke_with_args("start")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("legacy load", result.stderr)
+        self.assertEqual(
+            [args[0] for args in self.v2_argv()].count("--validate"),
+            1,
+            self.v2_argv(),
+        )
+        # Even a caller with the default launchd PATH resolves the same
+        # complete executable path. The desktop fixture isn't a real GUI.
+        self.log.unlink()
+        result = self.foreground(PATH="/usr/bin:/bin:/usr/sbin:/sbin")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        probe, launch = self.records()
+        self.assertEqual(probe["args"], ["--capabilities"])
+        self.assertEqual(launch["mode"], "1")
+        self.assertEqual(launch["args"][0], str(self.package))
+        self.assertEqual(
+            [args[0] for args in self.v2_argv()].count("--validate"),
+            1,
+        )
+        binding = self.root / ".state/xplanet/renderer.path"
+        self.assertEqual(binding.read_text(), str(self.package) + "\n")
+        self.assertEqual(binding.stat().st_mode & 0o777, 0o600)
+        result = self.invoke_with_args(
+            "--v2-renderer-path", PATH="/usr/bin:/bin:/usr/sbin:/sbin"
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), str(self.package))
+
+    def test_v2_preview_follows_reactive_policy_and_keeps_last_success_on_failure(self):
+        self.prepare_v2(
+            "scene\tconfig/xplanet.toml\nlive\ttrue\nreactive\tpolicy.toml\n"
+            "transport\twarm-rgbx\n"
+        )
+        (self.root / "config/launcher.toml").write_text("fixture")
+        policy = self.root / "policy.toml"
+        policy.write_text("fixture")
+        self.definition.write_text("print -u2 'legacy load'; exit 99\n")
+        at = "2026-12-05T01:02:03Z"
+        result = self.invoke_with_args("preview", "--at", at)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("legacy load", result.stderr)
+        self.assertEqual(
+            self.v2_argv()[-1],
+            ["--frame-pipe", "scene", "--reactive", str(policy), "--at", at],
+        )
+        out = self.root / "output/preview/earth-manual.png"
+        self.assertEqual(out.read_text(), "fake frame\n")
+        result = self.invoke_with_args("preview", MOCK_V2_RENDER_EXIT="17")
+        self.assertEqual(result.returncode, 17, result.stderr)
+        self.assertEqual(out.read_text(), "fake frame\n")
+        self.assertEqual(list(out.parent.glob(".frame.*")), [])
+        self.assertFalse((self.root / "config/xplanet.toml").exists())
+        result = self.foreground()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIsNone(self.records()[-1]["mode"])
+        self.assertIn("reactive scenes currently use one-shot", result.stderr)
+
+    def test_v2_frame_worker_must_be_advertised_by_the_selected_renderer(self):
+        self.prepare_v2()
+        (self.root / "config/xplanet.toml").write_text("fixture")
+        result = self.foreground(MOCK_V2_CAPABILITIES="Authored frame worker: 10")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIsNone(self.records()[-1]["mode"])
+        self.assertIn("using one-shot PNG", result.stderr)
+
+    def test_v2_renderer_binding_refuses_a_symlink_without_executing_it(self):
+        self.prepare_v2()
+        (self.root / "config/xplanet.toml").write_text("fixture")
+        outside = self.fixture.base / "outside"
+        outside.write_text(str(self.package) + "\n")
+        binding = self.root / ".state/xplanet/renderer.path"
+        binding.parent.mkdir(parents=True)
+        binding.symlink_to(outside)
+        result = self.invoke_with_args("preview")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("unsafe", result.stderr)
+        self.assertEqual(self.v2_argv(), [])

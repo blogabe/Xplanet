@@ -11,7 +11,7 @@ from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Button, Footer, Input, Static, TextArea
 
-from .declarative import SceneSession, read_scene, source_bytes
+from .declarative import SceneSession, copy_name, read_scene, source_bytes
 from .resources import safe
 
 
@@ -54,12 +54,12 @@ class SceneEditor(App):
         Binding("ctrl+q", "close_scene", "Exit", priority=True),
     ]
 
-    def __init__(self, anchor, text, renderer, renderer_note=""):
+    def __init__(self, anchor, text, renderer, renderer_note="", project_root=None):
         super().__init__()
         self.anchor = anchor
         self.text = text
         self.saved_text = text
-        self.session = SceneSession(anchor, renderer)
+        self.session = SceneSession(anchor, renderer, project_root)
         self.renderer_note = renderer_note
         self.last_save = None
         self.active_worker = None
@@ -75,7 +75,7 @@ class SceneEditor(App):
         with Horizontal(id="save-row"):
             name = self.anchor.name
             if self.anchor.exists():
-                name = self.anchor.stem + "-copy.json"
+                name = copy_name(self.anchor)
             yield Input(name, id="save-name", placeholder="New filename beside the scene")
             yield Button("Save copy", id="save")
         yield Static(safe(self.renderer_note), id="scene-report", markup=False)
@@ -198,9 +198,9 @@ class SceneEditor(App):
             self.exit()
 
 
-def run_editor(path, renderer, note):
+def run_editor(path, renderer, note, *, project_root=None):
     anchor, text = read_scene(path)
-    app = SceneEditor(anchor, text, renderer, note)
+    app = SceneEditor(anchor, text, renderer, note, project_root)
 
     async def run():
         try:

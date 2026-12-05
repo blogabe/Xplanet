@@ -83,6 +83,29 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(packed["provenance"][0]["source"], "Synthetic render fixture")
         self.assertNotIn(str(self.root), json.dumps(result))
 
+    def test_toml_scene_and_toml_pack_share_an_exact_scene_identity(self):
+        source = self.scenes / "earth.scene.toml"
+        source.write_text(
+            "# Preserve the imported source.\nschema_version = 1\n"
+            '[target]\nbody = "mars"\n[camera]\nprojection = "globe"\n'
+            '[clock]\nutc = "2026-12-05T04:00:00Z"\n'
+            "[maps]\nsolid_rgb = [10, 20, 30]\n[output]\nwidth = 128\nheight = 64\n"
+        )
+        archive = scene_pack.export_pack(source, self.packs / "earth.xplanet.zip")
+        inside = scene_pack.import_pack(archive, self.scenes / "imported")
+        (inside / "scene.json").mkdir()  # An opposite-format name can be an asset directory.
+        result = registry.inspect(self.root)
+        self.assertEqual(result["refused"], [])
+        self.assertEqual(result["candidate_count"], 3)
+        self.assertEqual({entry["body"] for entry in result["entries"]}, {"mars"})
+        self.assertEqual(
+            {entry["scene_sha256"] for entry in result["entries"]}, {digest(source.read_bytes())}
+        )
+        self.assertEqual(
+            {entry["path"] for entry in result["entries"]},
+            {"scenes/earth.scene.toml", "scenes/imported/scene.toml", "packs/earth.xplanet.zip"},
+        )
+
     def test_discovery_does_not_read_referenced_assets_receipts_or_neighbors(self):
         (self.root / "outside.scene.json").write_text("private source")
         (self.scenes / "plain.txt").write_text("private neighbor")

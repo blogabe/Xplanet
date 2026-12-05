@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from configurator.declarative import DEFAULT_SOURCE
+from configurator.declarative import DEFAULT_SOURCE, DEFAULT_TOML_SOURCE
 from configurator.proposal_review import compare_documents, main, parse_document
 from tests.configurator.test_declarative_editor import fake_renderer
 
@@ -104,6 +104,28 @@ class ProposalCLITests(unittest.TestCase):
         self.assertEqual(
             set(p.name for p in self.root.iterdir()), {"source.json", "inbox", "stub-renderer"}
         )
+
+    def test_toml_proposal_compares_and_keeps_exact_same_format_source(self):
+        source = self.source.with_suffix(".scene.toml")
+        candidate = self.candidate.with_suffix(".scene.toml")
+        source.write_text(DEFAULT_TOML_SOURCE)
+        modified = DEFAULT_TOML_SOURCE.replace("longitude_deg = -105", "longitude_deg = 22")
+        candidate.write_text(modified + "# Keep this comment.\n")
+        self.args[1] = str(source)
+        self.args[3] = str(candidate)
+        code, output, error = self.invoke("--json")
+        self.assertEqual((code, error), (0, ""))
+        report = json.loads(output)
+        self.assertEqual(report["changes"][0]["path"], "/camera/longitude_deg")
+        self.assertEqual(report["changes"][0]["after"], 22)
+        code, _, error = self.invoke("--save-copy", "kept.scene.toml", tty=True, reply="yes\n")
+        self.assertEqual((code, error), (0, ""))
+        self.assertEqual((self.root / "kept.scene.toml").read_bytes(), candidate.read_bytes())
+        self.args[3] = str(self.candidate)
+        code, _, error = self.invoke("--save-copy", "mixed.scene.toml", tty=True, reply="yes\n")
+        self.assertEqual(code, 2)
+        self.assertIn("no conversion", error)
+        self.assertFalse((self.root / "mixed.scene.toml").exists())
 
     def test_noninteractive_or_declined_copy_never_writes(self):
         code, _, error = self.invoke("--save-copy", "later.json", reply="yes\n")

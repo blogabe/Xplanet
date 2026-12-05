@@ -6,6 +6,9 @@ schema_version = 1
 # The normal scene is config/xplanet.toml and wallpaper follows the live clock.
 # scene = "config/xplanet.toml"
 # live = false
+# Optional persistent CPU renderer; default is one-shot PNG.
+# transport = "warm-png" # or "warm-rgbx"
+# A reactive policy always uses one-shot PNG.
 # Optional: refresh early when a project asset changes.
 # watch = ["images/earth.png"]
 # Optional, opt-in event policy. The policy names its own initial and event scenes.
@@ -17,5 +20,6 @@ schema_version = 1
 # monthly_set = "world.topo"
 
 [renderer]
-# The packaged xplanet2 is used by default. Override only for a different build.
+# The packaged xplanet2 is used by default. Override for a different build.
+# Setup/start record local renderer discovery, independently of launchd PATH.
 # path = "/path/to/alternate/xplanet2"

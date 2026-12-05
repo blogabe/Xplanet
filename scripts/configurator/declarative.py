@@ -1,4 +1,4 @@
-"""Edit the renderer's native JSON as data, independent of legacy desktop views."""
+"""Edit the renderer's native TOML or JSON as data, independent of legacy desktop views."""
 
 import asyncio
 from dataclasses import dataclass
@@ -35,30 +35,70 @@ DEFAULT_SOURCE = """{
 }
 """
 
+DEFAULT_TOML_SOURCE = """# Xplanet 2 scene. Paths are relative to this file.
+schema_version = 1
+
+[target]
+body = "earth"
+
+[camera]
+projection = "globe"
+latitude_deg = 20
+longitude_deg = -105
+
+[clock]
+utc = "2026-12-04T03:02:00Z"
+
+[maps]
+solid_rgb = [83, 133, 167]
+
+[output]
+width = 640
+height = 480
+"""
+
+
+def scene_format(path):
+    """The renderer selects the wire format from the filename, not the contents."""
+    suffix = Path(path).suffix.lower()
+    if suffix not in (".toml", ".json"):
+        raise ValueError("Choose a TOML or JSON scene filename.")
+    return suffix
+
+
+def copy_name(path):
+    name = path.name
+    suffix = scene_format(path)
+    extension_size = len(suffix)
+    if name.lower().endswith(".scene" + suffix):
+        extension_size += len(".scene")
+    return name[:-extension_size] + "-copy" + name[-extension_size:]
+
 
 def source_bytes(text):
     source = text.encode("utf-8")
     if len(source) > SOURCE_LIMIT:
-        raise ValueError("Scene JSON exceeds 1 MiB.")
+        raise ValueError("Scene document exceeds 1 MiB.")
     return source
 
 
 def read_scene(path, *, allow_new=True):
     """Bound the source file and discover its intended immutable path anchor."""
     target = Path(path).expanduser().absolute()
-    if target.suffix.lower() != ".json" or any(not c.isprintable() for c in str(target)):
-        raise ValueError("Choose a JSON filename without control characters.")
+    scene_type = scene_format(target)
+    if any(not c.isprintable() for c in str(target)):
+        raise ValueError("Choose a scene filename without control characters.")
     target = target.parent.resolve(strict=True) / target.name
     try:
         fd = os.open(target, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except FileNotFoundError:
         if not allow_new:
             raise
-        return target, DEFAULT_SOURCE
+        return target, DEFAULT_TOML_SOURCE if scene_type == ".toml" else DEFAULT_SOURCE
     with os.fdopen(fd, "rb") as stream:
         before = os.fstat(stream.fileno())
         if not stat.S_ISREG(before.st_mode) or before.st_size > SOURCE_LIMIT:
-            raise ValueError("Open a regular JSON scene of at most 1 MiB.")
+            raise ValueError("Open a regular TOML or JSON scene of at most 1 MiB.")
         source = stream.read(SOURCE_LIMIT + 1)
         if (
             len(source) > SOURCE_LIMIT
@@ -70,15 +110,15 @@ def read_scene(path, *, allow_new=True):
 
 
 def copy_destination(anchor, name):
-    """Validate a new JSON basename in the same asset directory."""
+    """Validate a new basename in the same format and asset directory."""
     if (
         not name
         or Path(name).name != name
         or "\\" in name
-        or Path(name).suffix.lower() != ".json"
+        or Path(name).suffix.lower() != scene_format(anchor)
         or any(not c.isprintable() for c in name)
     ):
-        raise ValueError("Enter a new JSON filename, not a path.")
+        raise ValueError("Enter a new filename in the same scene format, not a path.")
     return anchor.parent / name
 
 
@@ -136,9 +176,18 @@ class ScenePreview:
 
 
 class SceneSession:
-    def __init__(self, anchor, renderer):
+    def __init__(self, anchor, renderer, project_root=None):
         self.anchor = anchor
         self.renderer = renderer
+        self.project_root = (
+            Path(project_root).expanduser().resolve(strict=True)
+            if project_root is not None
+            else None
+        )
+        if self.project_root is not None and (
+            not self.project_root.is_dir() or not self.anchor.is_relative_to(self.project_root)
+        ):
+            raise ValueError("Choose a scene inside the explicit project asset root.")
         self.workspace = Workspace()
         self.preview_snapshot = None
 
@@ -169,6 +218,11 @@ class SceneSession:
                 *(["--validate"] if validate else []),
                 "--scene",
                 str(self.anchor),
+                *(
+                    ["--project-root", str(self.project_root)]
+                    if self.project_root is not None
+                    else []
+                ),
                 "--stdin",
                 *([] if validate else ["--output", "-"]),
             ]

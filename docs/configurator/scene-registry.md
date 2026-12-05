@@ -8,9 +8,9 @@ and from personal files you do not want indexed.
 ```text
 local-library/
   scenes/
-    winter-earth.scene.json
+    winter-earth.scene.toml
     imported-eclipse/
-      scene.json
+      scene.toml
   packs/
     afternoon-mars.xplanet.zip
 ```
@@ -23,8 +23,9 @@ PYTHONPATH=scripts python3 -m configurator.scene_registry \
 Use `--sort name`, `kind`, `body` or `time`. Use `--kind scene`
 or `--kind pack` to inspect only that scope. Both subdirectories
 may be absent. The scanner reads only directly named
-`scenes/*.scene.json`, `scenes/<bundle>/scene.json` (the scene name
-written by the pack importer), and `packs/*.xplanet.zip`. It does
+`scenes/*.scene.toml`, `scenes/*.scene.json`, the fixed names
+`scenes/<bundle>/scene.toml` and `scenes/<bundle>/scene.json` written
+by the pack importer, and `packs/*.xplanet.zip`. It does
 not recursively walk bundles or scan neighboring files. It refuses
 links at every opened component and does not follow document asset
 references or read an adjacent receipt just because it is present.
@@ -43,7 +44,7 @@ provenance, even if another file in the same directory claims it.
 This index is not semantic renderer validation. Raw scenes are
 checked structurally, and safe relative native overlay references
 can be counted without opening them. Their presence makes them
-unsuitable for version 1 scene packs. A pack is checked for local
+unsuitable for portable scene packs. A pack is checked for local
 archive/member integrity with the same verifier as import. The
 registry computes its local digest, so inclusion **does not** mean
 an independently trusted digest was provided or the sender or

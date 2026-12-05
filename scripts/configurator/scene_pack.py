@@ -14,8 +14,10 @@ import stat
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+import tomllib
 import zipfile
 
+from .declarative import scene_format
 from .exchange import (
     LIMIT,
     digest,
@@ -29,19 +31,24 @@ from .fileio import OwnedFiles, fingerprint, native_error, same_directory
 from .owned_io import checkpoint
 
 SCHEMA = "xplanet.authored-scene-pack"
-VERSION = 1
+VERSION = 1  # JSON wire format retained for existing packs.
+TOML_VERSION = 2
 SCENE = "scene.json"
+TOML_SCENE = "scene.toml"
+SCENE_MEMBERS = {VERSION: SCENE, TOML_VERSION: TOML_SCENE}
 MANIFEST = "scene-pack.json"
 RECEIPT = "scene-pack-receipt.json"
 SCENE_LIMIT = 1024 * 1024
 META_LIMIT = 32 * 1024
 PALETTE_LIMIT = 128 * 1024
-MAX_ASSETS = 8  # Five maps, one background, one star catalog, and one palette.
+MAX_ASSETS = 10  # Five maps, background, stars, palette, label font, observer track.
 COMPONENT = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
 HASH = re.compile(r"[0-9a-f]{64}")
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".gif", ".pbm", ".pgm", ".ppm", ".pnm"}
 STAR_SUFFIXES = {".dat", ".txt"}
 PALETTE_SUFFIXES = {".txt"}
+FONT_SUFFIXES = {".ttf", ".otf"}
+TRACK_SUFFIXES = {".txt", ".dat", ".csv"}
 RESERVED = {
     "CON",
     "PRN",
@@ -64,6 +71,23 @@ def _object(raw, limit, name):
             f"Invalid {name}; expected bounded UTF-8 JSON without duplicate keys."
         ) from None
     return item
+
+
+def read_scene_object(raw, scene_name=SCENE):
+    if scene_format(scene_name) == ".json":
+        return _object(raw, SCENE_LIMIT, "authored scene")
+    if len(raw) > SCENE_LIMIT:
+        raise ValueError("Authored scene exceeds its size limit.")
+    try:
+        scene = tomllib.loads(raw.decode("utf-8"))
+        # Reject TOML-only dates/times in place of the renderer's typed
+        # scene fields, and reject nonfinite numbers before indexing.
+        encode(scene)
+        return scene
+    except (ValueError, UnicodeError, RecursionError, TypeError, OverflowError):
+        raise ValueError(
+            "Invalid authored scene; expected bounded UTF-8 TOML with typed scene fields."
+        ) from None
 
 
 def _pathsafe(path):
@@ -104,18 +128,33 @@ def _fields(scene, section, allowed, required=()):
     return result
 
 
-def _scene_asset_limits(raw):
+def _scene_asset_limits(raw, scene_name=SCENE):
     """Validate the exchange envelope and return per-file byte limits."""
-    scene = _object(raw, SCENE_LIMIT, "authored scene")
+    return _document_asset_limits(read_scene_object(raw, scene_name), scene_name)
+
+
+def _document_asset_limits(scene, scene_name):
+    toml = scene_format(scene_name) == ".toml"
+    allowed = {
+        "schema_version",
+        "camera",
+        "clock",
+        "maps",
+        "lighting",
+        "layers",
+        "palette",
+        "output",
+    }
+    if toml:
+        allowed.update(("target", "system", "label"))
     if (
         type(scene.get("schema_version")) is not int
         or scene["schema_version"] != 1
         or not {"clock", "maps", "output"} <= set(scene)
-        or set(scene)
-        - {"schema_version", "camera", "clock", "maps", "lighting", "layers", "palette", "output"}
+        or set(scene) - allowed
     ):
         raise ValueError("Use an authored renderer scene with schema_version 1.")
-    _fields(
+    camera = _fields(
         scene,
         "camera",
         (
@@ -130,8 +169,38 @@ def _scene_asset_limits(raw):
             "observer_body",
             "local_solar_time_hours",
             "north",
-        ),
+        )
+        + (("observer_track", "light_time") if toml else ()),
     )
+    label = {}
+    if toml:
+        if "target" in scene:
+            target = _fields(scene, "target", ("body", "magnify"), ("body",))
+            if "body" in camera or not isinstance(target["body"], str):
+                raise ValueError("Use one explicit body in target.body or camera.body.")
+        if "system" in scene:
+            system = _fields(scene, "system", ("defaults", "bodies"))
+            style = (
+                "name",
+                "color_rgb",
+                "magnify",
+                "draw_orbit",
+                "orbit_window",
+                "orbit_color_rgb",
+            )
+            _fields(system, "defaults", style)
+            bodies = system.get("bodies", {})
+            if not isinstance(bodies, dict):
+                raise ValueError("Expected a table of authored body styles.")
+            for body in bodies:
+                _fields(bodies, body, style)
+        if "label" in scene:
+            label = _fields(
+                scene,
+                "label",
+                ("font", "offset", "color_rgb", "size", "date_format"),
+                ("font", "offset", "color_rgb"),
+            )
     _fields(scene, "clock", ("utc", "seed"), ("utc",))
     maps = _fields(scene, "maps", ("day", "solid_rgb", "night", "cloud", "bump", "specular"))
     _fields(scene, "lighting", ("twilight_deg", "night_shade_percent"))
@@ -169,11 +238,15 @@ def _scene_asset_limits(raw):
         ("image", output.get("background_image")),
         ("stars", layers.get("stars")),
         ("palette", scene.get("palette")),
+        ("font", label.get("font")),
+        ("track", camera.get("observer_track")),
     ]
     policies = {
         "image": (IMAGE_SUFFIXES, LIMIT),
         "stars": (STAR_SUFFIXES, LIMIT),
         "palette": (PALETTE_SUFFIXES, PALETTE_LIMIT),
+        "font": (FONT_SUFFIXES, LIMIT),
+        "track": (TRACK_SUFFIXES, LIMIT),
     }
     refs = {}
     for role, path in axes:
@@ -185,13 +258,13 @@ def _scene_asset_limits(raw):
                 "Pack assets must use portable relative paths and supported data types."
             )
         refs[path] = min(refs.get(path, LIMIT), limit)
-    _path_consistency(set(refs) | {SCENE, MANIFEST, RECEIPT})
+    _path_consistency(set(refs) | {TOML_SCENE if toml else SCENE, MANIFEST, RECEIPT})
     return refs
 
 
-def scene_assets(raw):
+def scene_assets(raw, scene_name=SCENE):
     """Check envelope/path structure, not the renderer's camera or pixel semantics."""
-    return set(_scene_asset_limits(raw))
+    return set(_scene_asset_limits(raw, scene_name))
 
 
 def _provenance(entries, paths):
@@ -372,13 +445,26 @@ def _publish(destination, files, *, as_directory):
     return target
 
 
-def export_pack(source, destination, *, provenance=None):
+def export_pack(source, destination, *, provenance=None, project_root=None):
     source = Path(source).expanduser()
-    if not source.name or any(not ch.isprintable() for ch in source.name):
-        raise ValueError("Choose an explicit authored scene file with a printable name.")
-    with _directory(source.parent) as parent:
-        scene = _approved_bytes(parent, source.name, SCENE_LIMIT)
-        asset_limits = _scene_asset_limits(scene)
+    if (
+        not source.is_absolute()
+        or not source.name
+        or any(not ch.isprintable() for ch in str(source))
+    ):
+        raise ValueError("Choose an explicit absolute authored scene file with a printable name.")
+    asset_root = source.parent if project_root is None else Path(project_root).expanduser()
+    try:
+        relative_scene = source.relative_to(asset_root)
+    except ValueError:
+        raise ValueError("The authored scene must be inside the explicit project root.") from None
+    if not relative_scene.parts or ".." in relative_scene.parts:
+        raise ValueError("The authored scene must be inside the explicit project root.")
+    version = TOML_VERSION if scene_format(source) == ".toml" else VERSION
+    scene_member = SCENE_MEMBERS[version]
+    with _directory(asset_root) as parent:
+        scene = _approved_bytes(parent, relative_scene.as_posix(), SCENE_LIMIT)
+        asset_limits = _scene_asset_limits(scene, scene_member)
         paths = set(asset_limits)
         approvals = (
             {}
@@ -386,10 +472,10 @@ def export_pack(source, destination, *, provenance=None):
             else _object(_read_input(provenance, META_LIMIT), META_LIMIT, "asset provenance")
         )
         _provenance(approvals, paths)
-        files = {SCENE: scene}
+        files = {scene_member: scene}
         manifest = {
             "schema": SCHEMA,
-            "version": VERSION,
+            "version": version,
             "scene": {"bytes": len(scene), "sha256": digest(scene)},
             "assets": {},
         }
@@ -421,12 +507,13 @@ def verify_pack(raw):
             set(manifest) != {"schema", "version", "scene", "assets"}
             or manifest["schema"] != SCHEMA
             or type(manifest["version"]) is not int
-            or manifest["version"] != VERSION
+            or manifest["version"] not in SCENE_MEMBERS
             or encode(manifest) != manifest_raw
         ):
             raise ValueError("Unsupported or noncanonical scene pack manifest.")
-        scene = files.pop(SCENE)
-        asset_limits = _scene_asset_limits(scene)
+        scene_member = SCENE_MEMBERS[manifest["version"]]
+        scene = files.pop(scene_member)
+        asset_limits = _scene_asset_limits(scene, scene_member)
         paths = set(asset_limits)
         statement = manifest["scene"]
         if (
@@ -437,7 +524,7 @@ def verify_pack(raw):
         entries = manifest["assets"]
         if not isinstance(entries, dict) or set(entries) != paths:
             raise ValueError("Asset list does not match authored scene.")
-        verified = {SCENE: scene}
+        verified = {scene_member: scene}
         provenance = {}
         for index, relative in enumerate(sorted(paths)):
             entry = entries[relative]
@@ -472,11 +559,15 @@ def verify_pack(raw):
         raise ValueError("Invalid or unsupported scene pack.") from None
 
 
-def import_pack(source, destination):
+def _restore_pack(source, destination):
     raw = _read_input(source, LIMIT)
     manifest, files = verify_pack(raw)
     files[RECEIPT] = encode({"archive_sha256": digest(raw), "activated": False, "pack": manifest})
-    return _publish(destination, files, as_directory=True)
+    return _publish(destination, files, as_directory=True), SCENE_MEMBERS[manifest["version"]]
+
+
+def import_pack(source, destination):
+    return _restore_pack(source, destination)[0]
 
 
 def preview_pack(source, destination, *, renderer):
@@ -495,12 +586,18 @@ def preview_pack(source, destination, *, renderer):
     executable = executable.resolve(strict=True)
     with TemporaryDirectory(prefix="xplanet-pack-preview-") as staging:
         root = Path(staging).resolve()
-        bundle = import_pack(source, root / "bundle")
+        bundle, scene_member = _restore_pack(source, root / "bundle")
         frame = root / "preview.png"
         try:
             with open(root / "renderer.log", "wb") as log:
                 completed = subprocess.run(
-                    [str(executable), "--scene", str(bundle / SCENE), "--output", str(frame)],
+                    [
+                        str(executable),
+                        "--scene",
+                        str(bundle / scene_member),
+                        "--output",
+                        str(frame),
+                    ],
                     cwd=root,
                     env={"PATH": os.defpath, "HOME": str(root), "TMPDIR": str(root), "TZ": "UTC"},
                     stdin=subprocess.DEVNULL,
@@ -526,6 +623,11 @@ def main(argv=None):
     modes.add_argument("--inspect", type=Path, metavar="PACK")
     modes.add_argument("--preview-pack", type=Path, metavar="PACK")
     parser.add_argument("--renderer", type=Path)
+    parser.add_argument(
+        "--project-root",
+        type=Path,
+        help="For export, resolve assets from this project instead of beside the scene.",
+    )
     parser.add_argument("--destination", type=Path)
     parser.add_argument(
         "--provenance", type=Path, help="Explicit asset hash/source/license approvals"
@@ -535,8 +637,8 @@ def main(argv=None):
         parser.error("Export, import and preview require --destination; inspection does not write.")
     if (args.preview_pack is None) != (args.renderer is None):
         parser.error("--preview-pack requires --renderer; no other mode takes it.")
-    if args.export is None and args.provenance is not None:
-        parser.error("--provenance is only for export.")
+    if args.export is None and (args.provenance is not None or args.project_root is not None):
+        parser.error("--provenance and --project-root are only for export.")
     try:
         if args.inspect:
             manifest, _ = verify_pack(_read_input(args.inspect, LIMIT))
@@ -546,7 +648,12 @@ def main(argv=None):
             print(f"Scene-pack preview ready: {target}. Desktop settings unchanged.")
         else:
             target = (
-                export_pack(args.export, args.destination, provenance=args.provenance)
+                export_pack(
+                    args.export,
+                    args.destination,
+                    provenance=args.provenance,
+                    project_root=args.project_root,
+                )
                 if args.export
                 else import_pack(args.archive, args.destination)
             )

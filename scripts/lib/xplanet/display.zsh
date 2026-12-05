@@ -156,6 +156,36 @@ prepare_preview_output() {
     [[ ! -e "$output" || -f "$output" ]] || fail "preview output must be a regular file"
 }
 
+# File previews use the same policy resolver and canvas/clock inputs as
+# wallpaper. Render to a private sibling so a failed frame leaves the last
+# completed preview in place.
+v2_render_preview() (
+    local filename="$1" at='' temporary=''
+    local -a desktop_args
+    shift
+    if (( $# )); then
+        [[ $# == 2 && "$1" == --at && "$2" =~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$' ]] ||
+            fail "expected --at YYYY-MM-DDTHH:MM:SSZ"
+        at="$2"
+    fi
+    v2_desktop_command "$at"
+    prepare_preview_output "$filename"
+    local directory="$project_root/output/preview"
+    local output="$directory/$filename"
+    temporary=$(/usr/bin/mktemp "$directory/.frame.XXXXXXXX") || fail "could not prepare a private PNG"
+    trap 'rm -f -- "$temporary"' EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    trap 'exit 129' HUP
+    cd -- "$project_root" || fail "cannot enter project root for rendering"
+    renderer_numeric_locale
+    TMPDIR="$directory/tmp" XDG_CACHE_HOME="$directory/cache" \
+        "$XPLANET_BIN" --frame-pipe scene "${desktop_args[@]}" > "$temporary" || return $?
+    [[ -s "$temporary" ]] || fail "renderer returned an empty frame"
+    prepare_preview_output "$filename"
+    /bin/mv -f -- "$temporary" "$output" || fail "could not publish the new preview"
+)
+
 render_frame() (
     local renderer="${XPLANET_BIN:a}" geometry="$1" output="$2" temporary="$3"
     # Xplanet checks cwd before -searchdir. Use the same checkout cwd as the
@@ -219,8 +249,10 @@ desktop_command() {
     V2_WATCH=''
     V2_SCENE=''
     V2_REACTIVE=''
+    V2_POLICY_BIN=''
     if v2_desktop_requested; then
         v2_desktop_command
+        XPLANET_DESKTOP_TRANSPORT="$V2_TRANSPORT"
         return 0
     fi
     selected_scene_command && return 0
@@ -248,13 +280,17 @@ desktop_command() {
     fi
 }
 
-require_desktop_layer() {
+desktop_bind_layer() {
     resolve_desktop_layer_helper "$XPLANET_BIN" ||
         fail "$REPLY; ${1:-the desktop job was left unchanged}"
     XPLANET_BIN=${XPLANET_BIN:A}
     XPLANET_DESKTOP_HELPER="$REPLY"
+}
+
+require_desktop_layer() {
+    desktop_bind_layer "$@"
     if [[ -n "${V2_REACTIVE:-}" ]]; then
-        "$XPLANET_BIN" --frame-pipe 64x64 --reactive "$V2_REACTIVE" >/dev/null ||
+        "$XPLANET_BIN" --frame-pipe 64x64 "${desktop_args[@]}" >/dev/null ||
             fail "the active reactive scene did not render; the desktop job was left unchanged"
     elif [[ -n "${V2_SCENE:-}" ]]; then
         "$XPLANET_BIN" --validate --scene "$V2_SCENE" --project-root "$project_root" >/dev/null ||
@@ -300,6 +336,7 @@ _start_xplanet() {
         map_note=$(select_earth_map) || return $?
     fi
     [[ -z "$map_note" ]] || interactive_note "$map_note"
+    v2_save_renderer_binding || return $?
     if [[ "$registered" == false ]]; then
         desktop_agent_prepare "${1:-}" || return $?
         # A failed bootstrap can mean a concurrent registration won. Never

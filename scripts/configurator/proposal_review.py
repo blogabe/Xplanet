@@ -1,4 +1,4 @@
-"""Local, read-only review of an external author's proposed scene JSON."""
+"""Local, read-only review of an external author's proposed scene TOML or JSON."""
 
 import argparse
 import asyncio
@@ -8,8 +8,9 @@ import json
 import math
 from pathlib import Path
 import sys
+import tomllib
 
-from .declarative import SceneSession, copy_destination, read_scene, source_bytes
+from .declarative import SceneSession, copy_destination, read_scene, scene_format, source_bytes
 
 CHANGE_LIMIT = 80
 DISPLAY_LIMIT = 320
@@ -21,7 +22,15 @@ def literal(value):
     return json.dumps(value, ensure_ascii=True, allow_nan=False, separators=(",", ": "))
 
 
-def parse_document(text):
+def parse_document(text, suffix=".json"):
+    if suffix == ".toml":
+        try:
+            document = tomllib.loads(text)
+            literal(document)  # Reject unquoted dates/times and nonfinite numbers.
+            return document
+        except (TypeError, ValueError) as exc:
+            raise ValueError("expected a typed TOML scene with finite numbers") from exc
+
     def object_pairs(pairs):
         output = {}
         for key, value in pairs:
@@ -124,7 +133,10 @@ class Snapshot:
 
 def proposal_diff(source, candidate):
     try:
-        return compare_documents(parse_document(source.text), parse_document(candidate.text))
+        suffix = scene_format(source.path)
+        return compare_documents(
+            parse_document(source.text, suffix), parse_document(candidate.text, suffix)
+        )
     except (ValueError, RecursionError) as exc:
         return {"change_count": None, "changes": [], "partial": True, "diff_error": str(exc)}
 
@@ -166,6 +178,8 @@ async def run(args):
         )
     source = Snapshot.load(args.review_scene)
     candidate = Snapshot.load(args.candidate)
+    if scene_format(source.path) != scene_format(candidate.path):
+        raise ValueError("Compare TOML with TOML or JSON with JSON; no conversion is performed.")
     diff = proposal_diff(source, candidate)
     destination = None
     if args.save_copy is not None:
@@ -216,12 +230,12 @@ def main(argv=None):
     parser = argparse.ArgumentParser(
         description="Review an authored scene proposal locally; do not run or activate the scene."
     )
-    parser.add_argument("--review-scene", type=Path, required=True, metavar="SOURCE.json")
-    parser.add_argument("--candidate", type=Path, required=True, metavar="CANDIDATE.json")
+    parser.add_argument("--review-scene", type=Path, required=True, metavar="SOURCE_SCENE")
+    parser.add_argument("--candidate", type=Path, required=True, metavar="CANDIDATE_SCENE")
     parser.add_argument("--renderer", type=Path, required=True, metavar="BINARY")
     outputs = parser.add_mutually_exclusive_group()
     outputs.add_argument("--json", action="store_true", help="Write a read-only JSON review")
-    outputs.add_argument("--save-copy", metavar="NEW.json", help="Prompt before saving a new copy")
+    outputs.add_argument("--save-copy", metavar="NEW_SCENE", help="Prompt before saving a new copy")
     args = parser.parse_args(argv)
     try:
         return asyncio.run(run(args))

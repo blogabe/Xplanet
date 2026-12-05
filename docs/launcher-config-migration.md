@@ -1,9 +1,22 @@
 # Xplanet 2 configuration
 
-On a new v2 setup, `config/xplanet.toml` describes the scene,
-`config/earth` stores personal map markers, and
-`config/totalmarker.toml` configures the source jobs. Their examples
-ship with the repository. Setup does not need a `launcher.toml`.
+A checkout opts into v2 when you put `config/xplanet.toml` or
+`config/launcher.toml` in that checkout. Merely installing `xplanet2`
+does not change a 1.6.2 checkout. For a first run, copy
+`config/xplanet.example.toml` to `config/xplanet.toml`, then run
+`scripts/xplanet.sh setup`. Keep any existing legacy files for rollback,
+but v2 does not load them. `config/earth` stores personal map markers,
+and `config/totalmarker.toml` configures the source jobs.
+
+Setup or the first successful start records the discovered v2 executable
+in the checkout's private `.state/xplanet/renderer.path`, so launchd and
+scheduled map jobs do not need your shell's PATH. A project-packaged
+`xplanet2`, a standard Homebrew install, or an executable on PATH can
+provide the initial binding. Set an absolute `[renderer].path` in
+`launcher.toml` to use a different build. If the bound installation has
+moved or disappeared, review and remove that one state file, then rerun
+setup with the intended executable. This does not change your shell or
+another checkout.
 
 Copy [launcher.example.toml](../config/launcher.example.toml) to
 `config/launcher.toml` only to override a default. For example, to rotate
@@ -22,6 +35,23 @@ updates that same link when invoked manually or by the monthly job. A scene
 that points directly to a named map file keeps that texture regardless of
 what the monthly job does. Set `[desktop] live = false` to freeze the
 wallpaper at the scene's UTC time.
+
+Preview and render select the same scene and clock as the desktop,
+including a configured `[desktop].reactive_policy`. They write one
+PNG at the selected scene's authored size. A checkout using only a
+reactive policy does not need a separate `config/xplanet.toml`.
+Use `scripts/xplanet.sh preview --at YYYY-MM-DDTHH:MM:SSZ` to check a
+particular UTC instant without changing the desktop or jobs.
+
+The default desktop transport is one-shot PNG. Set
+`transport = "warm-png"` under the `[desktop]` table to opt into the persistent CPU worker.
+`warm-rgbx` is also available for canvases within the negotiated frame
+limit. Both the renderer and adjacent presenter must advertise support;
+otherwise the launcher uses one-shot PNG. Reactive policies remain on
+one-shot PNG. The public start command validates before changing
+launchd state. The job's first completed frame establishes render
+readiness without decoding the same inputs again in a separate job
+preflight; launchd accepting start is not proof that a frame has appeared.
 
 To migrate a legacy `.conf`, use the renderer's explicit
 `--import-legacy` command from a staged copy with the old assets. Review

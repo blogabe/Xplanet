@@ -110,6 +110,134 @@ class ScenePackTests(unittest.TestCase):
         )
         self.assertEqual(self._stage_leftovers(), [])
 
+    def test_importer_shaped_toml_pack_preserves_format_and_references(self):
+        self.source = self.source.with_suffix(".scene.toml")
+        source = f"""
+# Keep this comment and the original formatting.
+schema_version = 1
+[target]
+body = "mars"
+magnify = 2.0
+[camera]
+projection = "globe"
+[clock]
+utc = "2026-12-05T04:00:00Z"
+[maps]
+day = "{TEXTURE}"
+[layers]
+stars = "{STARS}"
+markers = []
+arcs = []
+satellites = []
+[system.bodies.earth]
+name = "Earth"
+color_rgb = [15, 20, 25]
+[label]
+font = "fonts/test.ttf"
+offset = "+0-0"
+color_rgb = [1, 2, 3]
+[output]
+width = 128
+height = 96
+""".encode()
+        self.source.write_bytes(source)
+        font = self.source_dir / "fonts/test.ttf"
+        font.parent.mkdir()
+        font.write_bytes(b"synthetic font reference; a render is separate")
+        self.approvals["fonts/test.ttf"] = self.approvals[TEXTURE] | {
+            "sha256": digest(font.read_bytes())
+        }
+        self.provenance.write_bytes(encode(self.approvals))
+        self._export()
+        raw = self.archive.read_bytes()
+        manifest, files = scene_pack.verify_pack(raw)
+        self.assertEqual(manifest["version"], 2)
+        self.assertEqual(files["scene.toml"], source)
+        self.assertNotIn("scene.json", files)
+        self.assertEqual(set(manifest["assets"]), {TEXTURE, STARS, "fonts/test.ttf"})
+        self._import()
+        self.assertEqual((self.output / "scene.toml").read_bytes(), source)
+        self.assertEqual((self.output / "fonts/test.ttf").read_bytes(), font.read_bytes())
+
+        # Changing version or member alone cannot reinterpret the document.
+        archive = read_stored_archive(raw)
+        archive[scene_pack.MANIFEST] = encode(manifest | {"version": 1})
+        with self.assertRaises(ValueError):
+            scene_pack.verify_pack(write_stored_archive(archive))
+        archive[scene_pack.MANIFEST] = encode(manifest)
+        archive["scene.json"] = archive.pop("scene.toml")
+        with self.assertRaises(ValueError):
+            scene_pack.verify_pack(write_stored_archive(archive))
+
+        renderer = self.root / "toml-renderer"
+        renderer.write_text(
+            f"#!{sys.executable}\n"
+            "from pathlib import Path\nimport sys\n"
+            "scene = Path(sys.argv[2])\n"
+            "assert scene.name == 'scene.toml' and '[target]' in scene.read_text()\n"
+            f"Path(sys.argv[4]).write_bytes((scene.parent / {TEXTURE!r}).read_bytes())\n"
+        )
+        renderer.chmod(0o700)
+        preview = self.root / "toml-preview.png"
+        self.assertEqual(scene_pack.preview_pack(self.archive, preview, renderer=renderer), preview)
+        self.assertEqual(preview.read_bytes(), self.texture)
+
+    def test_project_root_export_preserves_checkout_relative_assets_and_refuses_escapes(self):
+        config = self.source_dir / "config"
+        config.mkdir()
+        source = config / "xplanet.toml"
+        source.write_text(
+            'schema_version = 1\n[target]\nbody = "earth"\n'
+            '[clock]\nutc = "2026-12-05T04:00:00Z"\n'
+            f'[maps]\nday = "{TEXTURE}"\n[layers]\nstars = "{STARS}"\n'
+            "[output]\nwidth = 128\nheight = 96\n"
+        )
+        with self.assertRaises(FileNotFoundError):
+            scene_pack.export_pack(source, self.archive, provenance=self.provenance)
+        scene_pack.export_pack(
+            source, self.archive, provenance=self.provenance, project_root=self.source_dir
+        )
+        _, files = scene_pack.verify_pack(self.archive.read_bytes())
+        self.assertEqual(files["scene.toml"], source.read_bytes())
+        self.assertEqual(files[TEXTURE], self.texture)
+
+        escaped = self.source_dir / "../foreign.toml"
+        (self.root / "foreign.toml").write_bytes(source.read_bytes())
+        alias = config / "alias.toml"
+        alias.symlink_to(self.root / "foreign.toml")
+        alternate = self.root / "alternate.zip"
+        with self.assertRaisesRegex(ValueError, "inside the explicit project root"):
+            scene_pack.export_pack(escaped, alternate, project_root=self.source_dir)
+        with self.assertRaises(OSError):
+            scene_pack.export_pack(alias, alternate, project_root=self.source_dir)
+        self.assertFalse(alternate.exists())
+
+    def test_toml_pack_refuses_untyped_or_unbounded_references(self):
+        source = """
+schema_version = 1
+[target]
+body = "earth"
+[clock]
+utc = "2026-12-05T04:00:00Z"
+[maps]
+solid_rgb = [1, 2, 3]
+[output]
+width = 128
+height = 96
+"""
+        for doc in (
+            source.replace('utc = "2026-12-05T04:00:00Z"', "utc = 2026-12-05T04:00:00Z"),
+            source.replace("[maps]", '[camera]\nbody = "mars"\n[maps]'),
+            source.replace("[maps]", '[camera]\nobserver_track = "../private.txt"\n[maps]'),
+            source
+            + '\n[label]\nfont = "/private/font.ttf"\noffset = "+0+0"\ncolor_rgb = [1, 2, 3]',
+            source + '\n[layers]\nmarkers = ["markers/user"]',
+            source.replace("width = 128", "width = nan"),
+            source.replace('body = "earth"', 'body = "earth"\nbody = "mars"'),
+        ):
+            with self.subTest(doc=doc), self.assertRaises(ValueError):
+                scene_pack.scene_assets(doc.encode(), "scene.toml")
+
     def _add_palette(self, raw=b"135 206 235 SkyBlue\n"):
         relative = "colors/rgb.txt"
         target = self.source_dir / relative

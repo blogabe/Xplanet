@@ -38,9 +38,9 @@ def _keyword(value):
     return value.lower() if isinstance(value, str) and BODY.fullmatch(value) else None
 
 
-def _summary(raw):
+def _summary(raw, scene_name):
     """Inspect structure; never invoke a renderer or open referenced assets."""
-    scene = scene_pack._object(raw, scene_pack.SCENE_LIMIT, "authored scene")
+    scene = scene_pack.read_scene_object(raw, scene_name)
     layers = scene.get("layers", {})
     if not isinstance(layers, dict):
         raise ValueError("Invalid authored layer list")
@@ -61,12 +61,10 @@ def _summary(raw):
     # Use the existing pack envelope/path validator for scene fields. Native
     # references can be listed here without being copied or opened; the pack
     # implementation still refuses them.
-    if any(native_count.values()):
-        common_doc = {**scene, "layers": common_layers}
-        assets = scene_pack.scene_assets(encode(common_doc))
-    else:
-        assets = scene_pack.scene_assets(raw)
+    common_doc = {**scene, "layers": common_layers}
+    assets = scene_pack._document_asset_limits(common_doc, scene_name)
     camera = scene.get("camera", {})
+    target = scene.get("target", {})
     output = scene["output"]
     width = output["width"]
     height = output["height"]
@@ -80,7 +78,7 @@ def _summary(raw):
         raise ValueError("Invalid output dimensions")
 
     return {
-        "body": _keyword(camera.get("body", "earth")),
+        "body": _keyword(target.get("body", camera.get("body", "earth"))),
         "projection": _keyword(camera.get("projection", "globe")),
         "scene_utc": _instant(scene["clock"]["utc"]),
         "dimensions": [width, height],
@@ -133,12 +131,27 @@ def _candidates(root_fd, scope):
                 if scope == "packs":
                     if name.endswith(".xplanet.zip"):
                         names.append(f"{scope}/{name}")
-                elif name.endswith(".scene.json"):
+                elif name.lower().endswith((".scene.json", ".scene.toml")):
                     names.append(f"{scope}/{name}")
                 elif item.is_dir(follow_symlinks=False):
-                    # This is the fixed filename emitted by import_pack, not
-                    # a recursive walk or a request to inspect neighbors.
-                    names.append(f"{scope}/{name}/scene.json")
+                    # Only the fixed names used by import_pack; no recursive
+                    # walk or scan of the imported bundle's other contents.
+                    try:
+                        bundle = os.open(name, DIRECTORY, dir_fd=fd)
+                    except OSError:
+                        continue
+                    try:
+                        for member in scene_pack.SCENE_MEMBERS.values():
+                            try:
+                                info = os.stat(member, dir_fd=bundle, follow_symlinks=False)
+                            except OSError:
+                                continue
+                            # The other format's member name may legally be
+                            # an asset directory in this pack version.
+                            if not stat.S_ISDIR(info.st_mode):
+                                names.append(f"{scope}/{name}/{member}")
+                    finally:
+                        os.close(bundle)
         return names
     finally:
         os.close(fd)
@@ -146,13 +159,14 @@ def _candidates(root_fd, scope):
 
 def _entry(path, raw):
     parts = path.split("/")
-    suffix = ".xplanet.zip" if parts[0] == "packs" else ".scene.json"
-    label = parts[1] if len(parts) == 3 else parts[1].removesuffix(suffix)
+    suffix = ".xplanet.zip" if parts[0] == "packs" else ".scene" + Path(parts[1]).suffix
+    label = parts[1] if len(parts) == 3 else parts[1][: -len(suffix)]
     fields = {"path": path, "name": label}
     if path.startswith("packs/"):
         pack_sha256 = digest(raw)
         manifest, files = scene_pack.verify_pack(raw)
-        info = _summary(files[scene_pack.SCENE])
+        member = scene_pack.SCENE_MEMBERS[manifest["version"]]
+        info = _summary(files[member], member)
         return {
             "id": "pack-sha256:" + pack_sha256,
             "kind": "pack",
@@ -171,7 +185,7 @@ def _entry(path, raw):
                 for name, item in sorted(manifest["assets"].items())
             ],
         }
-    info = _summary(raw)
+    info = _summary(raw, parts[-1])
     return {
         "id": "scene-sha256:" + info["scene_sha256"],
         "kind": "scene",
@@ -209,7 +223,7 @@ def inspect(root, *, order="name", kind=None):
             try:
                 raw, charged, reason = _read_candidate(fd, path, allowance)
             except FileNotFoundError:
-                # An ordinary subdirectory without import_pack's scene.json
+                # An ordinary subdirectory without an imported scene
                 # is not an error and must not become another discovery root.
                 if path.count("/") > 1:
                     continue

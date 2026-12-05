@@ -8,9 +8,11 @@ import sys
 
 from configurator.declarative import (
     DEFAULT_SOURCE,
+    DEFAULT_TOML_SOURCE,
     SOURCE_LIMIT,
     BoundedBytes,
     SceneSession,
+    copy_name,
     read_scene,
     save_copy,
 )
@@ -24,14 +26,15 @@ def fake_renderer(parent):
     renderer = parent / "stub-renderer"
     renderer.write_text(
         f"#!{sys.executable}\n"
-        "import json, os, sys, time, base64\n"
+        "import json, os, sys, time, base64, tomllib\n"
         "args = sys.argv[1:]\n"
         "assert args[args.index('--scene') + 1].startswith('/')\n"
         "assert '--stdin' in args\n"
         "assert os.getcwd() != os.path.dirname(args[args.index('--scene') + 1])\n"
         "raw = sys.stdin.buffer.read()\n"
         "try:\n"
-        "    data = json.loads(raw)\n"
+        "    filename = args[args.index('--scene') + 1]\n"
+        "    data = tomllib.loads(raw.decode()) if filename.endswith('.toml') else json.loads(raw)\n"
         "    if data.get('ill_behaved') == 'sleep': time.sleep(20)\n"
         "    valid = data.get('schema_version') == 1\n"
         "except ValueError:\n"
@@ -90,6 +93,23 @@ class DeclarativeEditorFilesTest(unittest.TestCase):
                 save_copy(source, "large.json", " " * (SOURCE_LIMIT + 1))
             self.assertFalse((root / "large.json").exists())
 
+    def test_toml_copies_preserve_source_without_renaming_its_format(self):
+        with tempfile.TemporaryDirectory() as path:
+            root = Path(path).resolve()
+            source = root / "virgin.scene.toml"
+            self.assertEqual(read_scene(source), (source, DEFAULT_TOML_SOURCE))
+            source.write_bytes(DEFAULT_TOML_SOURCE.encode())
+            original = source.read_bytes()
+            name = copy_name(source)
+            self.assertEqual(name, "virgin-copy.scene.toml")
+            copied = save_copy(source, name, DEFAULT_TOML_SOURCE + "# Draft\n")
+            self.assertEqual(copied.read_bytes(), original + b"# Draft\n")
+            self.assertEqual(source.read_bytes(), original)
+            with self.assertRaisesRegex(ValueError, "same scene format"):
+                save_copy(source, "wrong.json", DEFAULT_TOML_SOURCE)
+            with self.assertRaisesRegex(ValueError, "already exists"):
+                save_copy(source, name, DEFAULT_TOML_SOURCE)
+
     def test_binary_stdout_budget_is_exclusive(self):
         capture = BoundedBytes(4, "test output")
         capture.feed(b"abcd")
@@ -135,6 +155,36 @@ class DeclarativeEditorSessionTest(unittest.IsolatedAsyncioTestCase):
         output = await self.session.save("explicit.json", DEFAULT_SOURCE)
         self.assertEqual(output.read_text(), DEFAULT_SOURCE)
         self.assertFalse(self.anchor.exists())
+
+    async def test_toml_validate_and_preview_keep_a_toml_anchor(self):
+        anchor = self.root / "draft.scene.toml"
+        session = SceneSession(anchor, self.renderer)
+        self.addAsyncCleanup(session.close)
+        self.assertEqual(await session.validate(DEFAULT_TOML_SOURCE), (True, []))
+        preview = await session.preview(DEFAULT_TOML_SOURCE)
+        self.assertEqual(preview.path.read_bytes(), base64.b64decode(PNG))
+        output = await session.save("draft-copy.scene.toml", DEFAULT_TOML_SOURCE)
+        self.assertEqual(output.read_text(), DEFAULT_TOML_SOURCE)
+        self.assertFalse(anchor.exists())
+
+    async def test_editor_uses_explicit_project_root_for_asset_base(self):
+        folder = self.root / "config"
+        folder.mkdir()
+        anchor = folder / "xplanet.toml"
+        self.renderer.write_text(
+            f"#!{sys.executable}\n"
+            "import json, sys\n"
+            f"assert sys.argv[1:] == ['--validate', '--scene', {str(anchor)!r}, "
+            f"'--project-root', {str(self.root)!r}, '--stdin']\n"
+            "assert '[target]' in sys.stdin.read()\n"
+            "print(json.dumps({'schema_version':1, 'valid':True, 'diagnostics':[]}))\n",
+            encoding="utf-8",
+        )
+        session = SceneSession(anchor, self.renderer, project_root=self.root)
+        self.addAsyncCleanup(session.close)
+        self.assertEqual(await session.validate(DEFAULT_TOML_SOURCE), (True, []))
+        with self.assertRaisesRegex(ValueError, "inside the explicit project"):
+            SceneSession(self.anchor, self.renderer, project_root=folder)
 
     async def test_legacy_binary_produces_actionable_compatibility_message(self):
         self.renderer.write_text(

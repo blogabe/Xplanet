@@ -67,9 +67,16 @@ def main():
     inputs.add_argument(
         "--scene",
         type=Path,
-        help="Edit a renderer v2 JSON scene without opening or changing a legacy view.",
+        help="Edit a renderer v2 TOML or JSON scene without opening or changing a legacy view.",
+    )
+    parser.add_argument(
+        "--project-root",
+        type=Path,
+        help="With --scene, resolve assets from this project instead of beside the scene.",
     )
     args = parser.parse_args()
+    if args.project_root is not None and args.scene is None:
+        parser.error("--project-root is only available with --scene.")
     if args.guide:
         from .guide import read_guide
 
@@ -83,11 +90,11 @@ def main():
         parser.error("The configurator requires an interactive terminal.")
     if args.scene is not None:
         from .declarative_ui import run_editor
-        from .renderer_discovery import discover
+        from .renderer_discovery import discover_authored
 
-        renderer, note = discover(args.root.resolve(), args.renderer)
+        renderer, note = discover_authored(args.root.resolve(), args.renderer)
         try:
-            return run_editor(args.scene, renderer, note)
+            return run_editor(args.scene, renderer, note, project_root=args.project_root)
         except (OSError, ValueError) as exc:
             from .resources import safe
 

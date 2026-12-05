@@ -1,6 +1,6 @@
 # Authored v2 scene packs
 
-A scene pack copies an authored v2 JSON scene, the exact asset bytes you
+A scene pack copies an authored v2 TOML or JSON scene, the exact asset bytes you
 approve, and a source and license statement for those assets. It does not
 render, download data, install anything, or choose a desktop scene. For
 ordinary Configurator-generated `.conf`/`.def` pairs, use the separate
@@ -8,8 +8,11 @@ ordinary Configurator-generated `.conf`/`.def` pairs, use the separate
 
 ## Export, inspect, import
 
-From the Xplanet checkout, choose a v2 renderer JSON scene and explicitly
-review each referenced file below its directory. For each asset, record
+From the Xplanet checkout, choose a v2 renderer scene and explicitly
+review each referenced file below its asset directory. Standalone scenes
+use their own directory. For a launcher scene that uses checkout-relative
+assets, such as `config/xplanet.toml`, also pass `--project-root /absolute/checkout`
+on export. For each asset, record
 its SHA-256, source, license and confirmation that you can redistribute
 those exact bytes. For example, an approval document for a scene whose
 `maps.day` is `maps/earth.png` might contain:
@@ -32,7 +35,7 @@ approval document.
 
 ```zsh
 PYTHONPATH=scripts python3 -m configurator.scene_pack \
-  --export /absolute/scene/view.json --provenance /absolute/reviewed-assets.json \
+  --export /absolute/scene/view.scene.toml --provenance /absolute/reviewed-assets.json \
   --destination /absolute/shared-earth.xplanet.zip
 
 PYTHONPATH=scripts python3 -m configurator.scene_pack \
@@ -44,7 +47,8 @@ PYTHONPATH=scripts python3 -m configurator.scene_pack \
 
 Use a new destination in an existing real directory. Inspection prints
 the verified manifest and writes nothing. Import restores the relative
-layout, names the document `scene.json`, and writes
+layout, retains the exact document bytes as `scene.toml` for TOML packs
+(version 2) or `scene.json` for JSON packs (version 1), and writes
 `scene-pack-receipt.json` with the original archive digest and provenance.
 It never uses executables or destination paths supplied by the archive.
 
@@ -52,13 +56,24 @@ The renderer remains the authority for full scene semantics and supported
 codecs. Validate after inspection or import with a trusted v2 renderer:
 
 ```zsh
-xplanet --validate --scene /absolute/imported-earth/scene.json
+xplanet2 --validate --scene /absolute/imported-earth/scene.toml
 ```
 
 Running this check is a separate explicit action. Neither the pack
 inspection nor import claims that the rendered frame matches an image.
 
-## Version 1 boundaries
+## Supported versions and limits
+
+Existing JSON packs retain their version 1 manifest and `scene.json`
+member. TOML uses the new version 2 envelope and required `scene.toml`
+member. Both contain renderer **scene schema 1**. TOML is copied without
+reserializing it, so comments and formatting survive import. Update the
+launcher before opening v2 packs with an installed Configurator.
+
+- TOML packs also support the importer's `[target]` table, body styling,
+  and an explicit status-label font or observer track. Fonts (`.ttf` or
+  `.otf`) and tracks (`.txt`, `.dat` or `.csv`) are direct local assets
+  and require the same hash, source, license, and redistribution approval.
 
 - Supports authored renderer scene schema 1, explicit day, night, cloud,
   bump, specular and background images, a star catalog, and one optional
@@ -68,7 +83,7 @@ inspection nor import claims that the rendered frame matches an image.
   loaded from an implicit system table, installed or validated by packing;
   validate the table with a palette-aware renderer. A scene can carry
   local-solar-time and north camera options and twilight/night-shade
-  settings as inert JSON. No native marker, arc or satellite layers are
+  settings as inert scene data. No native marker, arc or satellite layers are
   allowed in this pack format yet:
   those formats can have nested asset references that must be enumerated
   before they can be exchanged safely. No automatic staging from
