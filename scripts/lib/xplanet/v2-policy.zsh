@@ -119,6 +119,7 @@ v2_load_policy() {
     V2_LIVE=''
     V2_REACTIVE=''
     V2_WATCH=''
+    V2_PLACEMENT=''
     V2_TRANSPORT=one-shot
     EARTH_MAP_PRE=stock
     local -A seen
@@ -133,6 +134,7 @@ v2_load_policy() {
             reactive) V2_REACTIVE="$project_root/$value" ;;
             transport) V2_TRANSPORT="$value" ;;
             monthly_set) EARTH_MAP_PRE="$value" ;;
+            placement) V2_PLACEMENT="$value" ;;
             renderer) XPLANET_BIN="$value" ;;
             watch)
                 watch_path="$project_root/$value"

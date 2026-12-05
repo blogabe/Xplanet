@@ -228,7 +228,7 @@ final class Layer: NSObject, NSApplicationDelegate {
             return
         }
         guard !finished, plan.isAwake, rebuild == nil, plan.active == nil else { return }
-        let speed = tracksMotion ? plan.targets.first.map { RectangularEarthMotion.pixelsPerSecond(canvas: $0.canvas) } : nil
+        let speed = tracksMotion ? plan.targets.first.map { RectangularEarthMotion.pixelsPerSecond(canvas: configuration.placement?.source ?? $0.canvas) } : nil
         guard policy.due(at: ProcessInfo.processInfo.systemUptime, awake: true, rendering: false,
                          motionPixelsPerSecond: speed, assets: watch?.snapshot() ?? [:]) else { return }
         refresh()
@@ -254,13 +254,17 @@ final class Layer: NSObject, NSApplicationDelegate {
         renderCancellation = cancellation
         let preferred = plan.targets.first?.canvas
         let transport = self.transport
+        let placement = configuration.placement
         let recordHash = configuration.attempts > 0
         let assetSnapshot: [String: FileIdentity]? = ticket.canvas == preferred && refreshPolicy != nil
             ? (watch?.snapshot() ?? [:]) : nil
         worker.async {
             let result = Result {
-                try transport.render(canvas: ticket.canvas, preferred: preferred,
-                                     cancellation: cancellation, recordHash: recordHash)
+                let frame = try transport.render(canvas: placement?.source ?? ticket.canvas,
+                                                 preferred: placement?.source ?? preferred,
+                                                 cancellation: cancellation, recordHash: recordHash)
+                if let placement { return try frame.positioned(placement, on: ticket.canvas) }
+                return frame
             }
             DispatchQueue.main.async { self.renderComplete(ticket, result, assetSnapshot: assetSnapshot) }
         }
@@ -361,6 +365,29 @@ do {
         // Package handshake only. Do not open AppKit or start a renderer.
         print("Warm frame transport: 1")
         print("Asset refresh watch: 1")
+        print("Desktop placement: 1")
+    } else if arguments.first == "--check-placement" {
+        guard arguments.count > 4 else { throw Failure(Configuration.usage) }
+        let mode = arguments[1]
+        let canvas = try Canvas(argument: arguments[2])
+        let output = arguments[3]
+        arguments.removeFirst(4)
+        let config = try Configuration(arguments)
+        guard let placement = config.placement else { throw Failure("desktop placement is not set") }
+        let cancel = Cancellation()
+        if mode == "one-shot" {
+            let frame = try config.render(canvas: placement.source, cancellation: cancel, recordHash: false)
+            try frame.positioned(placement, on: canvas).writePNG(to: URL(fileURLWithPath: output))
+        } else {
+            guard mode == "warm-png" || mode == "warm-rgbx" else { throw Failure("unknown transport") }
+            let transport = WarmFrameTransport(configuration: config, canvas: placement.source,
+                                               format: mode == "warm-png" ? .pngRGB8 : .rawRGBX8)
+            defer { transport.close() }
+            for index in 1...2 {
+                let frame = try transport.render(cancellation: cancel, recordHash: false)
+                try frame.positioned(placement, on: canvas).writePNG(to: URL(fileURLWithPath: "\(output).\(index).png"))
+            }
+        }
     } else if arguments.first == "--check-warm-frames" || arguments.first == "--check-raw-frames" {
         let format: WarmPixelFormat = arguments[0] == "--check-raw-frames" ? .rawRGBX8 : .pngRGB8
         guard arguments.count > 2 else { throw Failure(Configuration.usage) }

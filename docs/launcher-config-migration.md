@@ -43,6 +43,15 @@ reactive policy does not need a separate `config/xplanet.toml`.
 Use `scripts/xplanet.sh preview --at YYYY-MM-DDTHH:MM:SSZ` to check a
 particular UTC instant without changing the desktop or jobs.
 
+On macOS, opt into legacy desktop placement with
+`placement = "+300+0"` under `[desktop]`. The presenter copies the authored
+`[output]` size without scaling onto each display's black canvas. The signed
+offsets count drawable pixels from left and top; negative signs measure
+from right and bottom, including `-0`. Out-of-bounds pixels are clipped.
+The setting affects desktop presentation only, not previews or exported
+frames. Omit it to fill each display. It requires the matching renderer
+and macOS presenter and cannot be combined with a reactive policy.
+
 The default desktop transport is one-shot PNG. Set
 `transport = "warm-png"` under the `[desktop]` table to opt into the persistent CPU worker.
 `warm-rgbx` is also available for canvases within the negotiated frame

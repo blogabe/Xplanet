@@ -9,9 +9,73 @@ func note(_ s: String) {
     try? FileHandle.standardError.write(contentsOf: Data(("xplanet-desktop: " + s + "\n").utf8))
 }
 
+// Legacy offsets are in backing pixels, relative to the top-left
+// unless negative, in which case the axis is anchored to the far edge.
+// Preserve the sign of -0, which aligns to the right or bottom exactly.
+struct Placement: Sendable {
+    let source: Canvas
+    private let x: Int
+    private let y: Int
+    private let right: Bool
+    private let bottom: Bool
+
+    init(_ setting: String) throws {
+        let signs = setting.indices.filter { setting[$0] == "+" || setting[$0] == "-" }
+        func axis(_ value: Substring) -> Int? {
+            guard (1...5).contains(value.utf8.count),
+                  value.utf8.allSatisfy({ (48...57).contains($0) }),
+                  let number = Int(value), number <= 32768 else { return nil }
+            return number
+        }
+        guard signs.count == 2,
+              let x = axis(setting[setting.index(after: signs[0])..<signs[1]]),
+              let y = axis(setting[setting.index(after: signs[1])...]) else {
+            throw Failure("invalid desktop placement; expected WIDTHxHEIGHT+X+Y")
+        }
+        source = try Canvas(argument: String(setting[..<signs[0]]))
+        self.x = x
+        self.y = y
+        right = setting[signs[0]] == "-"
+        bottom = setting[signs[1]] == "-"
+    }
+
+    func compose(_ image: CGImage, on canvas: Canvas) throws -> CGImage {
+        guard image.width == source.width, image.height == source.height,
+              let context = CGContext(data: nil, width: canvas.width, height: canvas.height,
+                                      bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else {
+            throw Failure("cannot compose desktop placement at the requested dimensions")
+        }
+        let left = right ? canvas.width - source.width - x : x
+        let top = bottom ? canvas.height - source.height - y : y
+        context.setFillColor(gray: 0, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: canvas.width, height: canvas.height))
+        context.interpolationQuality = .none
+        context.setBlendMode(.copy)
+        context.draw(image, in: CGRect(x: left, y: canvas.height - source.height - top,
+                                       width: source.width, height: source.height))
+        guard let result = context.makeImage() else { throw Failure("cannot publish placed desktop image") }
+        return result
+    }
+}
+
 struct Frame: @unchecked Sendable {
     let image: CGImage
     var hash: String?
+    private init(image: CGImage, hash: String?) {
+        self.image = image
+        self.hash = hash
+    }
+    func positioned(_ placement: Placement, on canvas: Canvas) throws -> Frame {
+        Frame(image: try placement.compose(image, on: canvas), hash: hash)
+    }
+    func writePNG(to url: URL) throws {
+        guard let target = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil)
+        else { throw Failure("cannot open placement proof PNG") }
+        CGImageDestinationAddImage(target, image, nil)
+        guard CGImageDestinationFinalize(target) else { throw Failure("cannot write placement proof PNG") }
+    }
     private static func validPNG(_ data: Data) -> Bool {
         let signature: [UInt8] = [137,80,78,71,13,10,26,10]
         guard data.starts(with: signature), data.count >= 33 else { return false }
@@ -98,6 +162,7 @@ struct Configuration: Sendable {
     let cadence: TimeInterval
     let timeout: TimeInterval
     let attempts: Int
+    let placement: Placement?
 
     init(_ args: [String]) throws {
         guard args.count >= 6, args[5] == "--", args[0].hasPrefix("/"), args[1].hasPrefix("/"),
@@ -117,6 +182,7 @@ struct Configuration: Sendable {
         self.cadence = cadence
         self.timeout = timeout
         self.attempts = attempts
+        placement = try ProcessInfo.processInfo.environment["XPLANET_V2_PLACEMENT"].map(Placement.init)
     }
     func render(canvas: Canvas, cancellation: Cancellation, recordHash: Bool) throws -> Frame {
         if cancellation.isRequested { throw Failure("interrupted") }

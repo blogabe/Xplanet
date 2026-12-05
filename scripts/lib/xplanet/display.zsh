@@ -243,7 +243,8 @@ desktop_command() {
     # Never take an experimental transport mode from launchd or a caller.
     # Reviewed scene revisions do not source personal shell definitions.
     unset XPLANET_V2_WARM XPLANET_DESKTOP_TRANSPORT XPLANET_DESKTOP_REFRESH_WATCH
-    unset XPLANET_V2_REFRESH_WATCH XPLANET_V2_REFRESH_MOTION
+    unset XPLANET_V2_REFRESH_WATCH XPLANET_V2_REFRESH_MOTION XPLANET_V2_PLACEMENT
+    V2_PLACEMENT='' V2_PLACEMENT_CANVAS=''
     XPLANET_DESKTOP_TRANSPORT=one-shot
     XPLANET_DESKTOP_REFRESH_WATCH=''
     V2_WATCH=''
@@ -259,7 +260,7 @@ desktop_command() {
         fail "a TOML Configurator scene is selected; restore the v2 configuration or explicitly clear the selection"
     selected_scene_command && return 0
     load_render_config
-    unset XPLANET_V2_WARM XPLANET_V2_REFRESH_WATCH XPLANET_V2_REFRESH_MOTION
+    unset XPLANET_V2_WARM XPLANET_V2_REFRESH_WATCH XPLANET_V2_REFRESH_MOTION XPLANET_V2_PLACEMENT
     desktop_watch_config
     case "$XPLANET_DESKTOP_TRANSPORT" in
         one-shot|'') XPLANET_DESKTOP_TRANSPORT=one-shot ;;
@@ -287,6 +288,17 @@ desktop_bind_layer() {
         fail "$REPLY; ${1:-the desktop job was left unchanged}"
     XPLANET_BIN=${XPLANET_BIN:A}
     XPLANET_DESKTOP_HELPER="$REPLY"
+    if [[ -n "${V2_PLACEMENT:-}" ]]; then
+        local capabilities
+        capabilities=$(desktop_helper_capabilities "$XPLANET_DESKTOP_HELPER") &&
+            desktop_helper_supports "$capabilities" "Desktop placement: 1" ||
+            fail "the packaged presenter does not support desktop placement; the desktop job was left unchanged"
+        [[ -n "$V2_SCENE" && -z "$V2_REACTIVE" ]] ||
+            fail "desktop placement requires an authored TOML scene"
+        V2_PLACEMENT_CANVAS=$("$XPLANET_BIN" --scene-size "$V2_SCENE" --project-root "$project_root") &&
+            [[ "$V2_PLACEMENT_CANVAS" == <1-32768>x<1-32768> ]] ||
+            fail "could not read the authored placement dimensions; the desktop job was left unchanged"
+    fi
 }
 
 require_desktop_layer() {
