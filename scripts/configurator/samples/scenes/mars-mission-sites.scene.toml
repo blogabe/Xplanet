@@ -1,0 +1,30 @@
+# Shipped Xplanet 2 example. Resolve paths from the Xplanet checkout root.
+# Fixed landing-site coordinates, not a reconstruction or a current position.
+schema_version = 1
+
+[target]
+body = "mars"
+
+[camera]
+projection = "rectangular"
+longitude_deg = 0
+
+[clock]
+utc = "2026-12-04T03:02:00Z"
+
+[maps]
+day = "maps/solarsystem/04-00-mars/Mars_2k-050104.png"
+
+[lighting]
+night_shade_percent = 100
+
+[layers]
+markers = [
+    "config/planetary-markers/mars/mission-sites.markers",
+    "config/planetary-markers/mars/landmarks.markers",
+]
+star_frequency = 0
+
+[output]
+width = 1920
+height = 960

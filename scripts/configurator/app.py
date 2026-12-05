@@ -68,6 +68,7 @@ from .comparison import plan as comparison_plan, reason as comparison_reason, re
 from .comparison_ui import ComparisonReview, MonthComparisonReview
 from .help_ui import StudioHelp
 from .recipes_ui import RecipeBrowser
+from .planetary_scenes_ui import PlanetaryStockScenes
 from .export_ui import RenderExport
 from .render_export import export_snapshot, default_destination
 from .binary_diagnostics import cached as cached_binary_evidence, store as store_binary_evidence
@@ -374,10 +375,12 @@ class ConfiguratorApp(App):
         recovery=True,
         display=None,
         renderer_note="",
+        renderer_explicit=False,
     ):
         super().__init__()
         self.root, self.renderer = root, renderer
         self.renderer_note = renderer_note
+        self.renderer_explicit = renderer_explicit
         self.display_geometry = display or fallback("not queried in this session")
         self.workspace = workspace or Workspace()
         if self.workspace.capabilities is None:
@@ -421,6 +424,7 @@ class ConfiguratorApp(App):
             with Horizontal():
                 yield Button("Help (F1)", id="help")
                 yield Button("Gallery recipes…", id="recipes")
+                yield Button("Planetary stock scenes…", id="planetary-stock")
             with Horizontal():
                 yield Button("Open saved view…", id="load")
                 yield Button("Scene library…", id="library")
@@ -1799,6 +1803,15 @@ class ConfiguratorApp(App):
                 ),
                 self.inspect_source,
             )
+        elif action == "planetary-stock":
+            if self.workspace.busy:
+                self.status("Wait for the current operation before browsing planetary scenes.")
+                return
+            chosen = self.query_one("#renderer", Input).value
+            explicit = (
+                chosen if chosen and (self.renderer_explicit or chosen != self.renderer) else None
+            )
+            self.push_screen(PlanetaryStockScenes(self.root, explicit))
         elif action == "recipes":
             self.push_screen(RecipeBrowser(), self.browse_recipe_stock)
         elif action in ("library", "stock"):

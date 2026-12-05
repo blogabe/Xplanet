@@ -38,6 +38,45 @@ xplanet2 --scene scripts/configurator/samples/scenes/earth-september.scene.toml 
 `earth-from-moon` uses FOV framing. The Moon phase, Jupiter cloudtops and Saturn
 ring examples use a 15% shadow brightness; Saturn's observer latitude is 25°.
 
+## Planetary stock scenes for Xplanet 2
+
+Open **Planetary stock scenes…** next to **Gallery recipes…** in the studio.
+Choose a body, then **Preview**. Open the PNG in the system viewer on macOS
+or use the displayed path while the browser is open. This visual gallery is
+read-only and leaves your current draft, selection and desktop unchanged.
+
+| Body | What the stock scene shows |
+| --- | --- |
+| Moon | Apollo and other landing sites; selected craters and maria. |
+| Mars | Mission touchdown sites, Olympus Mons, Valles Marineris, Gale and Jezero. |
+| Titan | The Huygens touchdown on the bundled Titan map. |
+| Venus | Approximate Venera 13 and 14 touchdowns on the bundled surface map. |
+
+Each preview is a 1920×960 flat global map, using the checkout's existing
+texture and the same [static planetary marker layers](../planetary-markers.md)
+available for authored scenes. The previews fill the night side to keep
+the markers visible. They show neither current rover positions nor how
+the surface or sky looked at landing time.
+
+Use a v2 renderer with FreeType text (and JPEG for Venus). The gallery
+uses the selected renderer's installed `share/xplanet/fonts/FreeMonoBold.ttf`,
+or a regular `fonts/FreeMonoBold.ttf` in the checkout when using an
+unpackaged binary. If neither is present, supply the font from your own
+authorized local resources or choose an installed v2 renderer with the
+font. The gallery does not download or install anything. It stages only
+the selected example's assets for rendering and discards that staging
+copy afterward; the PNG stays private until the gallery closes.
+
+To edit or reuse a template, use the [authored scene editor](declarative-scenes.md)
+with the checkout's asset root. Unlike the gallery, the editor's direct
+preview expects its font in the project; use a locally available font
+you have the right to use. From the launcher checkout:
+
+```sh
+./scripts/xplanet.sh config --scene scripts/configurator/samples/scenes/moon-mission-sites.scene.toml \
+  --project-root "$PWD" --renderer /absolute/path/to/xplanet2
+```
+
 ## Interpretation and limits
 
 Ordinary body-origin cameras use the origin body's **centre**. `earth-from-moon`
