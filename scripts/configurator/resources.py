@@ -313,11 +313,7 @@ def capability_issues(report, view, renderer):
             + ". Compiled support does not certify every runtime feature or data file.",
         )
     ]
-    if (
-        sys.platform == "darwin"
-        and "Mac OS X" not in report.features
-        and report.frame_pipe_v1
-    ):
+    if sys.platform == "darwin" and "Mac OS X" not in report.features and report.frame_pipe_v1:
         result.append(
             Issue(
                 "info",
