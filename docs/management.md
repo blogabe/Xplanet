@@ -144,8 +144,11 @@ satellite_file=totalmarker
 Keep the two files together and use current elements; the installed sample TLE
 is historical. Xplanet estimates position from the elements, not from live
 telemetry. Refresh explicitly and check `./scripts/xplanet.sh health --verbose`
-before interpreting the overlay. A failed refresh can leave older files in
-place; the running custom desktop does not enforce TotalMarker’s TLE expiry.
+before interpreting the overlay. TotalMarker tries each selected object even
+when another fails. It may retain previously verified elements until
+the configured age limit, then clears those expired rows at the next refresh
+check, including during the provider retry interval. An incomplete refresh
+does not advance the last successful time.
 
 ### Show a central solar-eclipse path
 

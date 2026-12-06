@@ -275,6 +275,47 @@ def _cached_tles_valid(raw, options, now, recorded_oldest, selected_ids, catalog
         return False
 
 
+def _saved_members(satellite, tle, selected_ids, options, now):
+    """Recheck individual elements from an already digest-verified pair."""
+    if not isinstance(selected_ids, list):
+        return {}
+    try:
+        selectors = satellite.decode("ascii").splitlines()
+        elements = tle.decode("ascii").splitlines()
+    except UnicodeError:
+        return {}
+    if len(selectors) != len(selected_ids) or len(elements) != 3 * len(selected_ids):
+        return {}
+    members = {}
+    for i, (catalog_id, selector) in enumerate(zip(selected_ids, selectors)):
+        if not selector.startswith(f"{catalog_id} "):
+            continue
+        raw = ("\n".join(elements[3 * i:3 * i + 3]) + "\n").encode("ascii")
+        try:
+            _, _, _, epoch = parse_tle(raw, catalog_id, now, options.max_age)
+        except FeedError:
+            continue
+        members[catalog_id] = (selector + "\n", raw, epoch)
+    return members
+
+
+def _pair_update(record, members, now, valid_existing):
+    satellite = "".join(member[0] for member in members.values()).encode("ascii")
+    tle = b"".join(member[1] for member in members.values())
+    if max(len(satellite), len(tle)) > PairPublisher.LIMIT:
+        raise FeedError("NORAD output exceeds the publication size limit")
+    body_hash = hashlib.sha256(satellite + b"\0" + tle).hexdigest()
+    updated = not valid_existing or record.get("body_sha256") != body_hash
+    if updated:
+        record.update(satellite_sha256=hashlib.sha256(satellite).hexdigest(),
+                      tle_sha256=hashlib.sha256(tle).hexdigest(),
+                      body_sha256=body_hash, installed_at=now)
+    record.update(selected_ids=list(members), count=len(members),
+                  oldest_epoch_at=min((member[2] for member in members.values()), default=None))
+    return (satellite, tle) if updated else (None, None)
+
+
+
 def run(fs, settings, *, fetcher=None, now=None):
     options = settings.norad
     if not options.enabled:
@@ -316,7 +357,8 @@ def run(fs, settings, *, fetcher=None, now=None):
         tle_valid = (valid_existing and fresh_epoch and
                      _cached_tles_valid(existing_tle, options, now, oldest,
                                         selected_ids, catalog_max))
-        cached = (valid_existing and record.get("source_key") == key
+        matching_pair = valid_existing and record.get("source_key") == key
+        cached = (matching_pair and not record.get("partial_ids")
                   and icons_valid and tle_valid and 0 <= elapsed < options.interval)
         outcome, message, satellite, tle = "unchanged", "Cached NORAD TLEs retained", None, None
         deferred_refresh = False
@@ -339,6 +381,7 @@ def run(fs, settings, *, fetcher=None, now=None):
             record["icons"] = []
             record["oldest_epoch_at"] = None
             record["count"] = 0
+            record.pop("partial_ids", None)
         elif not icons_valid and record.get("source_key") == key:
             deferred_refresh = True
             outcome, message = "failed", "Configured NORAD icon is missing or unsafe"
@@ -355,54 +398,67 @@ def run(fs, settings, *, fetcher=None, now=None):
             fs.write(settings.state, json_bytes(validate_state(copy.deepcopy(state))))
             try:
                 client = attempt
-                selectors, elements, epochs = [], [], []
                 selection, skipped_unsupported = _selections(client, options, catalog_max)
+                retained = (_saved_members(existing_sat, existing_tle, selected_ids, options, now)
+                            if matching_pair and icons_valid else {})
+                members, failures, icons = {}, {}, set()
                 for catalog_id, style, name_contains in selection:
-                    is_omm = catalog_id > 99999
-                    source = CELESTRAK_OMM if is_omm else CELESTRAK
-                    response = client.fetch(
-                        source.format(id=catalog_id), timeout=options.timeout,
-                        max_bytes=options.max_bytes, allow_query=True)
-                    if response.status != 200:
-                        raise FeedError("CelesTrak did not return fresh OMM data" if is_omm
-                                        else "CelesTrak did not return a fresh TLE")
-                    raw = omm_to_tle(response.body, catalog_id) if is_omm else response.body
-                    name, first, second, epoch_at = parse_tle(raw, catalog_id, now, options.max_age)
-                    # A sanitised/missing display name cannot recheck group
-                    # membership. Discovery selected the ID and parse_tle binds
-                    # both element lines to that same catalog identity.
-                    if (name_contains is not None and name != f"NORAD {catalog_id}"
-                            and name_contains not in name.upper()):
-                        raise FeedError("CelesTrak group membership changed during refresh")
-                    selectors.append(_selector(fs, catalog_id, name, style, options.color))
-                    elements.extend((name + "\n", first + "\n", second + "\n"))
-                    epochs.append(epoch_at)
-                satellite_body = "".join(selectors).encode("ascii")
-                tle_body = "".join(elements).encode("ascii")
-                body_hash = hashlib.sha256(satellite_body + b"\0" + tle_body).hexdigest()
-                if not valid_existing or record.get("body_sha256") != body_hash:
-                    satellite, tle = satellite_body, tle_body
-                    if max(len(satellite), len(tle)) > PairPublisher.LIMIT:
-                        raise FeedError("NORAD output exceeds the publication size limit")
-                    record["satellite_sha256"] = hashlib.sha256(satellite).hexdigest()
-                    record["tle_sha256"] = hashlib.sha256(tle).hexdigest()
-                    record["body_sha256"] = body_hash
-                    record["installed_at"] = now
-                    outcome, message = "changed", "Validated NORAD satellite files published"
-                else:
-                    message = "Identical NORAD satellite files retained"
+                    try:
+                        is_omm = catalog_id > 99999
+                        source = CELESTRAK_OMM if is_omm else CELESTRAK
+                        response = client.fetch(
+                            source.format(id=catalog_id), timeout=options.timeout,
+                            max_bytes=options.max_bytes, allow_query=True)
+                        if response.status != 200:
+                            raise FeedError("CelesTrak did not return fresh OMM data" if is_omm
+                                            else "CelesTrak did not return a fresh TLE")
+                        raw = omm_to_tle(response.body, catalog_id) if is_omm else response.body
+                        name, first, second, epoch = parse_tle(raw, catalog_id, now, options.max_age)
+                        # Check identity again after group discovery, unless we only have its ID.
+                        if (name_contains is not None and name != f"NORAD {catalog_id}"
+                                and name_contains not in name.upper()):
+                            raise FeedError("CelesTrak group membership changed during refresh")
+                        members[catalog_id] = (_selector(fs, catalog_id, name, style, options.color),
+                                               (name + "\n" + first + "\n" + second + "\n").encode("ascii"),
+                                               epoch)
+                    except (DownloadError, FeedError) as error:
+                        failures[catalog_id] = str(error)
+                        if catalog_id in retained:
+                            members[catalog_id] = retained[catalog_id]
+                    if catalog_id in members and style.icon:
+                        icons.add(style.icon)
+                if failures and not members:
+                    raise FeedError("; ".join(f"NORAD {i}: {error}" for i, error in failures.items()))
+                satellite, tle = _pair_update(record, members, now, valid_existing)
                 record["source_key"] = key
-                record["selected_ids"] = [catalog_id for catalog_id, _, _ in selection]
                 record["skipped_unsupported_ids"] = skipped_unsupported
-                record["icons"] = [style.icon for _, style, _ in selection if style.icon]
-                record["fetched_at"] = now
-                record["oldest_epoch_at"] = min(epochs) if epochs else None
-                record["count"] = len(epochs)
+                record["icons"] = sorted(icons)
+                if failures:
+                    # Publish a coherent partial pair, but never count it as a full refresh.
+                    record["partial_ids"] = sorted(failures)
+                    outcome = "failed"
+                    message = "; ".join(f"NORAD {i}: {error}" for i, error in failures.items())
+                    message += "; partial refresh (only verified elements shown)"
+                else:
+                    record.pop("partial_ids", None)
+                    record["fetched_at"] = now
+                    if satellite is not None:
+                        outcome, message = "changed", "Validated NORAD satellite files published"
+                    else:
+                        message = "Identical NORAD satellite files retained"
             except (DownloadError, FeedError) as error:
                 outcome, message, satellite, tle = "failed", str(error), None, None
                 record.clear()
                 record.update(before)
                 record["attempted_at"] = now
+        if (satellite is None and outcome == "failed" and matching_pair and icons_valid
+                and oldest is not None and now - oldest > options.max_age):
+            # A failed request (or cooldown) must not keep publishing expired
+            # orbits. Verify the saved pair before touching either file.
+            survivors = _saved_members(existing_sat, existing_tle, selected_ids, options, now)
+            satellite, tle = _pair_update(record, survivors, now, True)
+            record["partial_ids"] = sorted(set(selected_ids or ()) - survivors.keys())
+            message += "; expired NORAD elements withdrawn"
         if (satellite is not None or valid_existing) and record.get("skipped_unsupported_ids"):
             warning = _unsupported_warning(record["skipped_unsupported_ids"], catalog_max)
             if warning not in message:

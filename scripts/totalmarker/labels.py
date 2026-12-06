@@ -157,9 +157,9 @@ def render_storm(existing, successful_at, now, warning, colors, *, append=True):
                           colors, append=append, second_coordinate=-13)
 
 
-def render_norad(existing, successful_at, now, warning, colors, *, append=True):
+def render_norad(existing, successful_at, now, warning, colors, *, append=True, stale=False):
     return render_product(existing, NORAD_PREFIX, successful_at, now, warning,
-                          colors, append=append, second_coordinate=-13)
+                          colors, append=append, second_coordinate=-13, stale=stale)
 
 
 def _aurora_label(fs, settings, now):
@@ -320,7 +320,11 @@ def refresh_all(existing, state, settings, now, *, fs, append_product=None):
         rows += (("norad", render_norad,
                   marker_timestamp(products.get("norad", {})), settings.norad.warning),)
     for product, render, timestamp, warning in rows:
-        stale = {"stale": _quake_stale(products.get("quake", {}), settings, now)} if product == "quake" else {}
+        stale = {}
+        if product == "quake":
+            stale = {"stale": _quake_stale(products.get("quake", {}), settings, now)}
+        elif product == "norad":
+            stale = {"stale": bool(products.get("norad", {}).get("partial_ids"))}
         existing = render(existing, timestamp, now, warning, settings.colors,
                           append=product == append_product, **stale)
     return refresh_aurora(fs, existing, settings, now)
@@ -385,6 +389,8 @@ def write_labels(fs, settings, text, state, *, now=None):
                                            now, getattr(settings, name).warning)
         if _quake_stale(products.get("quake", {}), settings, now):
             severities[QUAKE_PREFIX] = 2
+        if products.get("norad", {}).get("partial_ids"):
+            severities[NORAD_PREFIX] = 2
         disabled = {
             prefix for prefix, active in (
                 (NORAD_PREFIX, settings.norad.enabled),

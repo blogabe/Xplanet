@@ -197,6 +197,10 @@ def _validate_norad_state(norad):
                    for item in skipped_ids)
             or skipped_ids != sorted(set(skipped_ids))):
         raise StorageError("Invalid NORAD skipped IDs")
+    partial = norad.get("partial_ids")
+    if partial is not None and (not isinstance(partial, list) or len(partial) > 16
+            or any(type(item) is not int or not 1 <= item <= 339999 for item in partial)):
+        raise StorageError("Invalid NORAD partial selection")
     icons = norad.get("icons")
     if icons is not None and (not isinstance(icons, list) or len(icons) > 16
                              or any(not isinstance(icon, str) or not re.fullmatch(

@@ -119,6 +119,8 @@ def quake_feed_freshness(record, settings, now):
 
 def saved_norad_freshness(fs, settings, record, output, now):
     """Reuse the normal cached-TLE validator without fetching or recovering state."""
+    if record.get('partial_ids'):
+        return 'unknown'  # Some selected objects did not refresh.
     oldest = record.get('oldest_epoch_at')
     if type(oldest) not in (int, float) or not math.isfinite(oldest):
         return 'unknown'
