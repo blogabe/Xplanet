@@ -71,9 +71,18 @@ to `config/xplanet.toml` without moving its assets; use the same checkout
 root as its asset base. V2 does not discover or source `xp.def` and does
 not take `.conf` as launcher runtime configuration.
 
-Move settings you still use from the old xp.def into launcher.toml
-or the relevant TOML file by hand, using the examples. The importer
-does not read or execute xp.def.
+Keep a copy of `xp.def` for rollback. The importer does not read or
+execute it. Move the settings you still need by hand:
+
+| In `xp.def` | In Xplanet 2 |
+| --- | --- |
+| `XPLANET_PROJECTION` and `XPLANET_LONGITUDE` | `projection` and `longitude_deg` under `[camera]` in the scene. |
+| `XPLANET_GEOMETRY=3240x1620+300+0` | Set `width = 3240` and `height = 1620` under `[output]` in the scene. On macOS, set `placement = "+300+0"` under `[desktop]` in `launcher.toml`. |
+| `EARTH_MAP_PRE=world.topo/world.topo` | Set `monthly_set = "world.topo"` under `[maps]` in `launcher.toml` and `day = "images/earth.png"` under `[maps]` in the scene. |
+
+Preview the TOML before selecting it for the desktop. Keep your
+1.6.2 config, checkout and installed package until you have verified
+the new setup and can switch back if needed.
 
 After a Configurator review, Apply stores a native versioned receipt for
 the saved scene and the effective renderer. The launcher verifies that

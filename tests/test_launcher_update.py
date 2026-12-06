@@ -438,6 +438,37 @@ fi
         self.assertGreaterEqual(self.brew_calls().count(prefix_query), 2)
         self.assertFalse(any("blogabe/xplanet/xplanet" in args for args in self.brew_calls()))
 
+    def test_bound_cspice_failed_reinstall_preserves_renderer_and_running_display(self):
+        self.prepare_managed_v2("xplanet2-cspice")
+        binding = self.root / ".state/xplanet/renderer.path"
+        binding.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        binding.write_text(str(self.prefix / "bin/xplanet2") + "\n")
+        binding.chmod(0o600)
+        package = [binding, self.receipt, self.prefix / "libexec/bin/xplanet2",
+                   self.prefix / "libexec/bin/xplanet-desktop"]
+        original_package = [path.read_bytes() for path in package]
+        original_head = self.git(self.root, "rev-parse", "HEAD")
+        self.running.write_text(json.dumps(["101"]))
+        launchctl_trace = self.base / "launchctl.trace"
+        self.change_formula()
+        self.publish("new.txt", "upstream\n")
+
+        result = self.update("--keep-options", TM_BREW_REINSTALL_FAIL="1",
+                             MOCK_LAUNCHCTL_TRACE=str(launchctl_trace))
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("restored the previous launcher", result.stderr)
+        self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), original_head)
+        self.assertFalse((self.root / "new.txt").exists())
+        self.assertEqual([path.read_bytes() for path in package], original_package)
+        self.assertEqual(json.loads(self.running.read_text()), ["101"])
+        self.assertFalse(self.events.exists())
+        if launchctl_trace.exists():
+            self.assertFalse(any(line.startswith(("bootout ", "bootstrap ", "kickstart "))
+                                 for line in launchctl_trace.read_text().splitlines()))
+        self.assertEqual([call for call in self.brew_calls() if call[0] == "reinstall"],
+                         [["reinstall", "--formula", "--build-from-source",
+                           "blogabe/xplanet/xplanet2-cspice"]])
+
     def test_fast_forwards_configured_upstream_only(self):
         selection = self.root / "config/totalmarker.python"
         selection.write_text("/chosen/provider/python3\n")

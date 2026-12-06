@@ -359,6 +359,32 @@ if False:""")
         self.assertEqual(self.snapshot(self.plist), original)
         self.assert_not_started_or_stopped()
 
+    def test_restart_with_missing_bound_renderer_keeps_running_job(self):
+        self.success('start')
+        original, job = self.snapshot(self.plist), self.state.read_bytes()
+        renders = self.renders.read_bytes()
+        self.trace.unlink()
+
+        binding = self.root / '.state/xplanet/renderer.path'
+        binding.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        keg = self.base / 'opt/xplanet2-cspice'
+        keg.parent.mkdir()
+        keg.symlink_to(self.base / 'missing-cellar-keg')
+        binding.write_text(str(keg / 'bin/xplanet2') + '\n')
+        binding.chmod(0o600)
+        (self.root / 'config/launcher.toml').write_text('[desktop]\nscene = "stock"\n')
+
+        # Even a usable xplanet2 on PATH must not replace the binding.
+        fallback = self.bin / 'xplanet2'
+        shutil.copy2(self.fixture.mock, fallback)
+        result = self.invoke('restart')
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn('the bound v2 executable is unavailable', result.stderr)
+        self.assertEqual(self.state.read_bytes(), job)
+        self.assertEqual(self.snapshot(self.plist), original)
+        self.assertEqual(self.renders.read_bytes(), renders)
+        self.assert_not_started_or_stopped()
+
     def test_native_lifecycle_never_invokes_python(self):
         attempted = self.base / 'python-attempted'
         for name in ('python', 'python3'):
