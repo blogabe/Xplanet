@@ -24,9 +24,33 @@ management_prerequisites() {
     management_section "Prerequisites"
     load_helpers v2-policy
     if v2_desktop_requested; then
-        print -- "This checkout uses v2 TOML. Use 'install --homebrew-v2' for the versioned Homebrew package, or 'setup' for a custom renderer."
-        management_set_result unavailable "No stable renderer was installed for this v2 checkout."
-        return 2
+        print -- "Using this checkout's Xplanet 2 configuration. No renderer will be installed."
+        management_section "Configuration, data and schedules"
+        "$script_dir/xplanet.sh" setup || return $?
+        management_setup_finished
+        return $?
+    fi
+    if v2_fresh_checkout; then
+        if ! brew_bin=$(command -v brew) || [[ "$brew_bin" != /* || ! -x "$brew_bin" ]]; then
+            print -- "Homebrew is required to install Xplanet 2. Install it separately, then return."
+            management_set_result unavailable "Missing dependencies require Homebrew."
+            return 1
+        fi
+        if (( ${+TOTALMARKER_PYTHON} )) && ! "$script_dir/run-totalmarker" --python-path >/dev/null 2>&1; then
+            print -- "TOTALMARKER_PYTHON is unavailable or incompatible; correct it before continuing."
+            return 1
+        fi
+        print -- "Fresh checkout: use the standard blogabe/xplanet/xplanet2 package."
+        print -- "This leaves any installed 1.6.2 package alone."
+        print -- "For CSPICE instead, cancel and run './scripts/xplanet.sh install --homebrew-v2-cspice --defaults'."
+        if ! management_confirm "Continue with Xplanet 2 installation and setup?"; then
+            management_set_result cancelled "Dependency installation was not started."
+            return 3
+        fi
+        management_section "Configuration, data and schedules"
+        "$script_dir/xplanet.sh" install --homebrew-v2 --defaults || return $?
+        management_setup_finished
+        return $?
     fi
     # Treat shell-style definitions as configured but unverified. Only setup
     # interprets them, after the user has requested that workflow.
@@ -105,6 +129,11 @@ management_prerequisites() {
     fi
     setup_result=$?
     (( setup_result == 0 )) || return "$setup_result"
+    management_setup_finished
+}
+
+management_setup_finished() {
+    local setup_result
     management_section "Desktop"
     print -- "Setup completed. Start validates the current files."
     if management_confirm "Start the desktop now?"; then

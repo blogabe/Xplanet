@@ -4,6 +4,10 @@
 This project brings its maps, scene configuration, current-data overlays and
 macOS desktop automation together. Xplanet is required for previews and the desktop.
 
+Use the [Rust renderer](https://github.com/blogabe/xplanet-renderer) for
+XP2. The [legacy 1.6.2 renderer](https://github.com/blogabe/xplanet-legacy/releases/tag/v1.6.2)
+remains available separately.
+
 The [configurator](docs/configurator/user-guide.md) lets you explore and preview
 scenes, save native configurations and explicitly select a scene for the next
 start/restart. See the [stock scenes](docs/configurator/stock-scenes.md).
@@ -44,20 +48,23 @@ into `~/.xplanet/config/` before answering yes, or continue without copying
 anything for a fresh setup. Set your cloud URL in
 `~/.xplanet/config/totalmarker.toml` before enabling cloud refreshes.
 
-Or clone into a new directory and open guided management:
+Or clone into a new directory and run setup through the installer:
 
 ```sh
 git clone https://github.com/blogabe/Xplanet.git ~/.xplanet
 cd ~/.xplanet
-./scripts/xplanet.sh
+./scripts/xplanet.sh install --defaults
 ```
 
 Use a destination that does not already exist; open an existing checkout in place.
-Direct `install` reviews Xplanet build features, provisions dependencies and continues
-into setup; `setup` reuses installed prerequisites. Fresh builds start with the tap’s
-defaults, not a personal feature profile. See [build choices](docs/management.md#xplanet-build-choices)
-for customization and noninteractive installation. After setup, run `./scripts/xplanet.sh start` if you skipped
-its start offer, then `./scripts/xplanet.sh health` to inspect saved source status.
+On a fresh checkout, `./scripts/xplanet.sh install --defaults` selects Xplanet 2.
+Use `./scripts/xplanet.sh install --homebrew-v2-cspice --defaults` instead if
+you want to use JPL SPICE kernels. The two formulas are alternatives and
+both install `xplanet2`. Existing 1.6.2 setups stay on 1.6.2 until you
+[migrate their configuration](docs/launcher-config-migration.md).
+See [install and upgrade](docs/management.md#homebrew-install-and-upgrade).
+After setup, run `./scripts/xplanet.sh start` if you skipped its start offer,
+then `./scripts/xplanet.sh health` to inspect saved source status.
 The live desktop needs a compatible Xplanet package. It does not replace your
 system wallpaper, so stopping it reveals your original one. See
 [desktop setup](docs/management.md#fileless-desktop).
@@ -73,20 +80,21 @@ current-data overlays. A compiled feature, an available file and a configured
 scene are separate requirements. See [resources and prerequisites](docs/resources.md)
 for lookup rules, optional data and the limits of packaged examples.
 
-The stock template uses `earth.jpg` and `night.jpg` from the installed
-[Xplanet data directory](https://xplanet.sourceforge.net/README). It includes
-Earth, quake, volcano and storm marker entries; generated files appear after
-successful refreshes. New guided setups select the bundled Earthlights night
-map through the aurora link without modifying the original. To display clouds with the stock maps, select 2048-pixel
-clouds in `config/totalmarker.toml` and enable `cloud_map=clouds-2048.jpg` in
-`config/xp.conf` after downloading a cloud image.
+The default Xplanet 2 scene uses the Earth texture from the installed
+package. To customize it, start with `config/xplanet.example.toml`. For
+example, add this to `config/launcher.toml` to select the included
+`world.topo` set:
 
-The included `maps/` directory has monthly Earth maps and optional lights,
-bump and specular textures. For example, select the included `world.topo` set with
-`EARTH_MAP_PRE=world.topo` in `config/xp.def` and `map=earth.png` in
-`config/xp.conf`. The `earth` command points `images/earth.png` to the current
-month's map. When enabled, the `earth-map` launchd job runs that selection on the
-first day of each month.
+```toml
+[maps]
+monthly_set = "world.topo"
+```
+
+Use `images/earth.png` as `[maps].day` in your scene. The `earth`
+command updates the link to the current
+month’s map. The optional `earth-map` launchd job runs it on the first
+day of each month. See [Xplanet 2 configuration](docs/launcher-config-migration.md)
+for examples and legacy settings.
 
 See [asset credits and source records](docs/asset-credits.md) for map provenance
 and third-party terms.
@@ -206,7 +214,7 @@ provided through the [Homebrew tap](https://github.com/blogabe/homebrew-xplanet)
 
 ## License and credits
 
-Original project code and documentation are [MIT licensed](LICENSE). Bundled
-textures, third-party data and upstream software retain their own terms; see
+Original project code and documentation are [GPL-2.0-or-later](LICENSE-NOTICE.md).
+Bundled textures, third-party data and upstream software retain their own terms; see
 [asset credits and third-party terms](docs/asset-credits.md). Finished runtime
 textures remain included; source tiles/archives are local development material.

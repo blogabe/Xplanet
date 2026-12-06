@@ -378,21 +378,21 @@ verify_build_options() {
 }
 
 
-# The v2 Homebrew preview has one fixed feature profile.
+# Each XP2 Homebrew recipe has a fixed feature profile.
 choose_v2_build_options() {
     local mode=$1 receipt=$2; shift 2
     [[ $# == 0 || ( $# == 1 && "$1" == --keep-options ) ||
        ( $# == 1 && "$1" == --defaults && "$mode" == install ) ]] ||
-        { build_option_error 'xplanet@2 has a fixed feature set; v1 build flags do not apply.'; return 2; }
+        { build_option_error 'xplanet2 has a fixed feature set; v1 build flags do not apply.'; return 2; }
     local metadata count
     metadata=$(mktemp "${TMPDIR:-/tmp}/xplanet-v2-build-options.XXXXXXXX") || return 2
     {
         HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" info --json=v2 --formula "$package_formula" > "$metadata" ||
-            { build_option_error 'Could not read xplanet@2 metadata from Homebrew.'; return 2; }
+            { build_option_error 'Could not read xplanet2 metadata from Homebrew.'; return 2; }
         [[ "$(build_option_json "$metadata" formulae array)" == 1 &&
            "$(build_option_json "$metadata" formulae.0.full_name)" == "$package_formula" &&
            "$(build_option_json "$metadata" formulae.0.options array)" == 0 ]] ||
-            { build_option_error 'Unexpected xplanet@2 formula or build options.'; return 2; }
+            { build_option_error 'Unexpected xplanet2 formula or build options.'; return 2; }
         if [[ -n "$receipt" ]]; then
             verify_build_options "$receipt" || return 2
         fi
@@ -401,7 +401,7 @@ choose_v2_build_options() {
         fi
         if [[ -t 0 && -t 1 && $# == 0 ]]; then
             local answer
-            read -r "answer?Use the fixed xplanet@2 CPU build profile? [y/N] " || return 3
+            read -r "answer?Use the fixed ${package_formula:t} build profile? [y/N] " || return 3
             [[ "$answer" == [Yy] ]] || return 3
         fi
     } always {
@@ -424,11 +424,17 @@ build_options_arguments() {
 build_options_help() {
     cat <<'HELP'
 Usage: scripts/xplanet.sh install [--defaults | --keep-options | FORMULA OPTIONS]
+       scripts/xplanet.sh install --legacy-1.6 [--defaults]
        scripts/xplanet.sh update [--keep-options]
        scripts/xplanet.sh install --homebrew-v2 [--defaults]
        scripts/xplanet.sh update --homebrew-v2 [--keep-options]
 
---homebrew-v2   Explicitly manage the separate xplanet@2 keg from a v2 checkout.
+A fresh install selects xplanet2. An existing 1.6.2 setup is not migrated.
+--legacy-1.6    Explicitly choose the retained legacy install path.
+--homebrew-v2   Explicitly manage the separate xplanet2 keg.
+--homebrew-v2-cspice
+                Select the separate xplanet2-cspice recipe for install or update.
+                Use the same choice on update. Both provide xplanet2.
                 Requires v2 TOML configuration; the stable keg stays untouched.
 
 Interactive: review preselected features; Space toggles, Enter continues.

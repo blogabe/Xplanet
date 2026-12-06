@@ -69,7 +69,7 @@ does not prove that every visible body used a texture.
 The dated 2011 cloud samples under `maps/clouds/` are static illustrations, not
 fresh weather. The project keeps optional textures even when no stock scene uses
 them. Review [asset credits and third-party terms](asset-credits.md) before copying
-or redistributing any of them; the project's MIT license does not relicense maps
+or redistributing any of them; the [project license](../LICENSE-NOTICE.md) does not relicense maps
 or installed upstream resources.
 
 ## How native file lookup works

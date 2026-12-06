@@ -233,11 +233,17 @@ class ManagementTests(Sandbox):
             self.assertEqual(result.returncode, 0)
         self.assertEqual(self.calls(), ['start', 'stop', 'restart'] * 2)
 
-    def test_existing_dependencies_skip_install_and_start_is_optional(self):
+    def test_existing_legacy_checkout_skips_install_and_start_is_optional(self):
+        config = self.root / 'config'
+        config.mkdir(exist_ok=True)
+        legacy = config / 'xp.conf'
+        legacy.write_bytes(b'# keep this legacy config\n')
         code, output = self.terminal('1\nn\n q\n')
-        self.assertEqual(code, 0)
+        self.assertEqual(code, 0, output)
         self.assertEqual(self.calls(), ['setup'])
-        self.assertNotIn('Install these missing', output)
+        self.assertNotIn('Continue with Xplanet 2', output)
+        self.assertEqual(legacy.read_bytes(), b'# keep this legacy config\n')
+        self.assertFalse((config / 'launcher.toml').exists())
 
     def test_missing_dependencies_require_review_and_can_cancel(self):
         (self.bin / 'xplanet').unlink()
@@ -310,6 +316,65 @@ class ManagementTests(Sandbox):
             'brew install --formula --build-from-source blogabe/xplanet/xplanet',
             'brew install python', 'setup'])
         self.assertEqual(output.count('Xplanet management'), 1)
+
+    def test_fresh_guided_setup_can_decline_xp2_without_writes(self):
+        (self.root / 'config').mkdir(exist_ok=True)
+        before = self.snapshot()
+        code, output = self.terminal('1\nn\nq\n')
+        self.assertEqual(code, 0, output)
+        self.assertIn('Fresh checkout: use the standard blogabe/xplanet/xplanet2 package.', output)
+        self.assertIn('--homebrew-v2-cspice', output)
+        self.assertEqual(self.calls(), [])
+        self.assertEqual(self.snapshot(), before)
+
+    def test_fresh_guided_setup_uses_standard_xp2_even_with_legacy_on_path(self):
+        config = self.root / 'config'
+        config.mkdir(exist_ok=True)
+        keg = self.base / 'xp2-keg'
+        (keg / 'bin').mkdir(parents=True)
+        (keg / 'libexec/bin').mkdir(parents=True)
+        self.write_script(keg / 'libexec/bin/xplanet2', 'exit 0\n')
+        self.write_script(keg / 'libexec/bin/xplanet-desktop', 'exit 0\n')
+        (keg / 'bin/xplanet2').symlink_to('../libexec/bin/xplanet2')
+        (keg / 'INSTALL_RECEIPT.json').write_text(
+            '{"source":{"tap":"blogabe/xplanet","path":"/tap/xplanet2.rb"},"used_options":[]}\n')
+        self.env.update(FIXTURE_KEG=str(keg), TOTALMARKER_PYTHON='/fixture/python')
+        self.write_script(self.bin / 'brew',
+                          'echo "brew $*" >> "$TRACE"\n'
+                          'case "$*" in\n'
+                          '  "tap blogabe/xplanet"|"trust --formula blogabe/xplanet/xplanet2") exit 0;;\n'
+                          '  "--prefix --installed blogabe/xplanet/xplanet2") echo "$FIXTURE_KEG";;\n'
+                          '  "info --json=v2 --formula blogabe/xplanet/xplanet2")\n'
+                          '    echo \'{"formulae":[{"full_name":"blogabe/xplanet/xplanet2","options":[]}]}\';;\n'
+                          '  *) exit 19;;\nesac\n')
+        self.write_script(self.scripts / 'xp-setup.sh',
+                          '[ "$XPLANET_V2_MANAGED_BIN" = "$FIXTURE_KEG/bin/xplanet2" ] || exit 17\n'
+                          'echo setup >> "$TRACE"\n')
+        legacy = (self.bin / 'xplanet').read_bytes()
+        code, output = self.terminal('1\ny\nn\n ')
+        self.assertEqual(code, 0, output)
+        self.assertIn('Setup completed; desktop start skipped.', output)
+        self.assertEqual((self.bin / 'xplanet').read_bytes(), legacy)
+        self.assertEqual(self.calls(), [
+            'brew tap blogabe/xplanet', 'brew trust --formula blogabe/xplanet/xplanet2',
+            'brew --prefix --installed blogabe/xplanet/xplanet2',
+            'brew info --json=v2 --formula blogabe/xplanet/xplanet2',
+            'brew --prefix --installed blogabe/xplanet/xplanet2', 'setup'])
+        self.assertIn('scene = "stock"', (config / 'launcher.toml').read_text())
+        for name in ('xp.def', 'xp.conf'):
+            self.assertFalse((config / name).exists())
+
+    def test_guided_toml_setup_reuses_configuration_without_brew(self):
+        config = self.root / 'config'
+        config.mkdir(exist_ok=True)
+        policy = config / 'launcher.toml'
+        policy.write_text('schema_version = 1\n[desktop]\nscene = "stock"\n')
+        original = policy.read_bytes()
+        code, output = self.terminal('1\nn\n ')
+        self.assertEqual(code, 0, output)
+        self.assertIn('No renderer will be installed.', output)
+        self.assertEqual(self.calls(), ['setup'])
+        self.assertEqual(policy.read_bytes(), original)
 
     def test_failed_setup_does_not_offer_start(self):
         self.write_script(self.scripts / 'xp-setup.sh', 'exit 17\n')

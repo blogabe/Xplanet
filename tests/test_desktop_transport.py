@@ -235,8 +235,8 @@ class DesktopTransportTests(unittest.TestCase):
             "if args == ['-version']:\n"
             "    print('Frame pipe: 1')\n"
             "    print(os.environ['MOCK_V2_CAPABILITIES'])\n"
-            "elif args[0] == '--launcher-policy':\n"
-            "    print(os.environ['MOCK_V2_ROWS'], end='')\n"
+            "elif args[0] == '--launcher-policy-v1':\n"
+            "    print(os.environ.get('MOCK_V2_HEADER', 'policy\\t1')); print(os.environ['MOCK_V2_ROWS'], end='')\n"
             "elif args[0] == '--scene-size':\n"
             "    print(os.environ.get('MOCK_V2_SCENE_SIZE', '3240x1620'))\n"
             "elif args[0] == '--frame-pipe':\n"
@@ -331,6 +331,27 @@ class DesktopTransportTests(unittest.TestCase):
             self.v2_argv(),
         )
 
+    def test_v2_stock_scene_is_read_only_at_the_selected_package_root(self):
+        self.prepare_v2("scene\tstock\nlive\ttrue\n")
+        (self.root / "config/launcher.toml").write_text("fixture")
+        self.definition.write_text("print -u2 'legacy load'; exit 99\n")
+        stock = self.package.parent.parent / "share/xplanet"
+        stock.mkdir(parents=True)
+        default_scene = stock / "default.scene.toml"
+        default_scene.write_text("fixture")
+        result = self.invoke_with_args("preview")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(
+            ["--frame-pipe", "scene", "--scene", str(default_scene),
+             "--project-root", str(stock), "--live"],
+            self.v2_argv(),
+        )
+        self.assertEqual(list(stock.iterdir()), [default_scene])
+        default_scene.unlink()
+        result = self.invoke_with_args("preview")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("has no regular stock scene", result.stderr)
+
     def test_v2_placement_refuses_missing_capability_before_restart(self):
         self.prepare_v2("scene\tconfig/xplanet.toml\nlive\ttrue\nplacement\t+300+0\n")
         (self.root / "config/xplanet.toml").write_text("fixture")
@@ -376,6 +397,59 @@ class DesktopTransportTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIsNone(self.records()[-1]["mode"])
         self.assertIn("using one-shot PNG", result.stderr)
+
+    def test_selected_toml_lifecycle_never_needs_configurator_python(self):
+        from .configurator.test_toml_handoff import BASE, fixture_renderer
+
+        self.prepare_v2()
+        fixture_renderer(self.package)
+        (self.root / "config/xplanet.toml").write_text(BASE)
+        scene = self.root / "config/reviewed.toml"
+        scene.write_text(BASE.replace("width = 64", "width = 96"))
+        receipt = subprocess.run(
+            [str(self.package), "--toml-handoff-v1", "review", str(self.root), "config/reviewed.toml"],
+            env=self.fixture.environment,
+            cwd=self.root,
+            capture_output=True,
+            check=True,
+            timeout=30,
+        )
+        (self.root / "config/desktop-v2.scene").write_bytes(receipt.stdout)
+        invoked = self.fixture.base / "python-bootstrap-called"
+        for wrapper in ("run-configurator", "run-totalmarker"):
+            (self.root / "scripts" / wrapper).write_text(
+                "#!/bin/sh\n" + f'touch "{invoked}"\nexit 99\n'
+            )
+        # Fixture launchctl owns simulated lifecycle state: no real desktop job.
+        for command in ("preview", "render", "start", "restart"):
+            result = self.invoke_with_args(command, TOTALMARKER_PYTHON="/no-python-runtime")
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertFalse(invoked.exists())
+        job = self.fixture.desktop_bin / "launchctl.json"
+        plist = self.fixture.base / "Library/LaunchAgents/local.xplanet.desktop.plist"
+        saved = job.read_bytes(), plist.read_bytes(), plist.stat().st_ino
+        old_output = (self.root / "output/preview/earth-render.png").read_bytes()
+        replacement = self.package.with_suffix(".replacement")
+        shutil.copy2(self.package, replacement)
+        replacement.replace(self.package)
+        for command in ("preview", "render", "start", "restart"):
+            refused = self.invoke_with_args(command, TOTALMARKER_PYTHON="/no-python-runtime")
+            self.assertEqual(refused.returncode, 2, refused.stdout + refused.stderr)
+            self.assertIn("Stale TOML Configurator review", refused.stderr)
+        self.assertEqual((job.read_bytes(), plist.read_bytes(), plist.stat().st_ino), saved)
+        self.assertEqual((self.root / "output/preview/earth-render.png").read_bytes(), old_output)
+        self.assertFalse(invoked.exists())
+
+    def test_v2_rejects_an_unknown_policy_version_before_rendering(self):
+        self.prepare_v2()
+        (self.root / "config/xplanet.toml").write_text("fixture")
+        result = self.invoke_with_args("preview", MOCK_V2_HEADER="policy\t2")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("incompatible launcher policy format", result.stderr)
+        self.assertEqual(
+            self.v2_argv(),
+            [["--launcher-policy-v1", str(self.root)]],
+        )
 
     def test_v2_renderer_binding_refuses_a_symlink_without_executing_it(self):
         self.prepare_v2()

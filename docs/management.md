@@ -370,6 +370,10 @@ selected command, not renderer readiness or data health.
 
 Guided setup separates prerequisites, missing dependency installation,
 configuration/data/schedules, and optional desktop start with headings and spacing.
+A fresh checkout uses the standard XP2 package. To choose CSPICE instead,
+use the [explicit install command](#homebrew-install-and-upgrade). An
+existing 1.6.2 checkout stays on 1.6.2; an existing TOML checkout runs
+setup with its configured renderer without installing another package.
 Its final summary reports whether setup completed and start was skipped, succeeded
 or failed. Cancelling or stopping still retains any preparation already completed.
 Installer failures keep their output on screen until acknowledged; direct install
@@ -966,21 +970,37 @@ disabled. To stop the scheduled wake-ups too, unload the aurora LaunchAgent
 after restoring the original map. Check the shared TotalMarker event log
 for `aurora` refresh results and forecast timestamps.
 
-### Homebrew-managed v2 preview
+### Homebrew install and upgrade
 
-In a checkout already configured for v2 TOML, use
-`scripts/xplanet.sh install --homebrew-v2 --defaults` to select the
-separate `blogabe/xplanet/xplanet@2` formula when that formula is available.
-Setup binds the keg's `xplanet2` and requires the adjacent presenter.
-An existing binding or explicit renderer path must agree with the keg;
-this command does not replace a custom renderer binding. To keep a
-bring-your-own executable, use setup rather than the Homebrew commands.
+From a fresh checkout on macOS, install the standard Xplanet 2 package:
 
-Use `scripts/xplanet.sh update --homebrew-v2 --keep-options` for that keg.
-The preview has a fixed CPU feature set, so 1.x build flags do not apply.
-A missing v2 keg does not fall back to 1.6.2 or PATH. Update and recovery
-check the selected formula and its recorded installed package. Leave
-the stable checkout and formula in place for rollback.
+```zsh
+./scripts/xplanet.sh install --defaults
+```
+
+For JPL CSPICE support, choose the alternate formula instead:
+
+```zsh
+./scripts/xplanet.sh install --homebrew-v2-cspice --defaults
+```
+
+Both install the `xplanet2` command and start with the bundled Earth
+scene. CSPICE adds support for SPICE kernels you supply, for example
+to use spacecraft ephemerides. The formulas are alternatives; neither
+takes over the 1.6.2 `xplanet` command or its presenter. The launcher
+pairs `xplanet2` with the presenter and data from the same private keg.
+
+Once setup has saved the Homebrew binding, use
+`./scripts/xplanet.sh update --keep-options` to retain that variant.
+An unverified binding requires an explicit formula choice; it will
+not fall back to PATH or change variants. The `--homebrew-v2` and
+`--homebrew-v2-cspice` flags select the two formulas explicitly.
+
+Existing 1.6.2 configurations are not migrated by install or update.
+Use the [one-time migration](launcher-config-migration.md) to review a
+TOML replacement. Keep the 1.6.2 keg and a legacy checkout for rollback;
+`./scripts/xplanet.sh install --legacy-1.6 --defaults` explicitly
+selects the legacy install in an unconverted checkout.
 
 ### Select a reviewed TOML desktop scene (Xplanet 2)
 

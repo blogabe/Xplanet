@@ -210,10 +210,13 @@ case "$switch" in
     install)
         shift
         local_package=v1
-        if [[ "${1:-}" == --homebrew-v2 ]]; then
-            local_package=v2
-            shift
-        fi
+        local_v2_formula=xplanet2
+        case "${1:-}" in
+            --homebrew-v2) local_package=v2; shift ;;
+            --homebrew-v2-cspice) local_package=v2; local_v2_formula=xplanet2-cspice; shift ;;
+            --legacy-1.6) shift ;;
+            *) if v2_fresh_checkout; then local_package=v2; fi ;;
+        esac
         build_options_arguments "$@" || exit $?
         [[ "${1:-}" != --help ]] || { build_options_help; exit 0; }
         install_xplanet "$@"
@@ -221,10 +224,11 @@ case "$switch" in
     update)
         shift
         local_package=v1
-        if [[ "${1:-}" == --homebrew-v2 ]]; then
-            local_package=v2
-            shift
-        fi
+        local_v2_formula=xplanet2
+        case "${1:-}" in
+            --homebrew-v2) local_package=v2; shift ;;
+            --homebrew-v2-cspice) local_package=v2; local_v2_formula=xplanet2-cspice; shift ;;
+        esac
         build_options_arguments "$@" || exit $?
         [[ "${1:-}" != --help ]] || { build_options_help; exit 0; }
         [[ $# == 0 || ( $# == 1 && "$1" == --keep-options ) ]] || fail "update preserves installed options; use --keep-options to skip review"

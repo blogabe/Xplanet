@@ -295,7 +295,7 @@ desktop_bind_layer() {
             fail "the packaged presenter does not support desktop placement; the desktop job was left unchanged"
         [[ -n "$V2_SCENE" && -z "$V2_REACTIVE" ]] ||
             fail "desktop placement requires an authored TOML scene"
-        V2_PLACEMENT_CANVAS=$("$XPLANET_BIN" --scene-size "$V2_SCENE" --project-root "$project_root") &&
+        V2_PLACEMENT_CANVAS=$("$XPLANET_BIN" --scene-size "$V2_SCENE" --project-root "${V2_SCENE_ROOT:-$project_root}") &&
             [[ "$V2_PLACEMENT_CANVAS" == <1-32768>x<1-32768> ]] ||
             fail "could not read the authored placement dimensions; the desktop job was left unchanged"
     fi
@@ -307,7 +307,7 @@ require_desktop_layer() {
         "$XPLANET_BIN" --frame-pipe 64x64 "${desktop_args[@]}" >/dev/null ||
             fail "the active reactive scene did not render; the desktop job was left unchanged"
     elif [[ -n "${V2_SCENE:-}" ]]; then
-        "$XPLANET_BIN" --validate --scene "$V2_SCENE" --project-root "$project_root" >/dev/null ||
+        "$XPLANET_BIN" --validate --scene "$V2_SCENE" --project-root "${V2_SCENE_ROOT:-$project_root}" >/dev/null ||
             fail "the TOML scene did not pass validation; the desktop job was left unchanged"
     elif desktop_needs_map_codec_check; then
         desktop_map_codec_check "$XPLANET_BIN" "${XPLANET_SCENE_DIRECTORY:-$project_root}" "${desktop_args[@]}" ||

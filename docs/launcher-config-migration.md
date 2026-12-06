@@ -12,7 +12,9 @@ Setup or the first successful start records the discovered v2 executable
 in the checkout's private `.state/xplanet/renderer.path`, so launchd and
 scheduled map jobs do not need your shell's PATH. A project-packaged
 `xplanet2`, a standard Homebrew install, or an executable on PATH can
-provide the initial binding. Set an absolute `[renderer].path` in
+provide the initial binding. The initial executable must support
+the native v1 policy protocol; the launcher does not use Python or source
+a shell file to discover a renderer. Once a policy reader is available, set an absolute `[renderer].path` in
 `launcher.toml` to use a different build. If the bound installation has
 moved or disappeared, review and remove that one state file, then rerun
 setup with the intended executable. This does not change your shell or
@@ -68,3 +70,23 @@ anything that the importer cannot carry over. Copy the resulting TOML scene
 to `config/xplanet.toml` without moving its assets; use the same checkout
 root as its asset base. V2 does not discover or source `xp.def` and does
 not take `.conf` as launcher runtime configuration.
+
+Keep a copy of `xp.def` for rollback. The importer does not read or
+execute it. Move the settings you still need by hand:
+
+| In `xp.def` | In Xplanet 2 |
+| --- | --- |
+| `XPLANET_PROJECTION` and `XPLANET_LONGITUDE` | `projection` and `longitude_deg` under `[camera]` in the scene. |
+| `XPLANET_GEOMETRY=3240x1620+300+0` | Set `width = 3240` and `height = 1620` under `[output]` in the scene. On macOS, set `placement = "+300+0"` under `[desktop]` in `launcher.toml`. |
+| `EARTH_MAP_PRE=world.topo/world.topo` | Set `monthly_set = "world.topo"` under `[maps]` in `launcher.toml` and `day = "images/earth.png"` under `[maps]` in the scene. |
+
+Preview the TOML before selecting it for the desktop. Keep your
+1.6.2 config, checkout and installed package until you have verified
+the new setup and can switch back if needed.
+
+After a Configurator review, Apply stores a native versioned receipt for
+the saved scene and the effective renderer. The launcher verifies that
+receipt without the Configurator or its Python environment. A changed
+scene, a replaced renderer (even with identical bytes), or an old
+pre-native receipt requires a fresh review and explicit Apply. Restart
+refuses before stopping the current desktop in these cases.

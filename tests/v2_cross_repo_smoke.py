@@ -116,7 +116,7 @@ async def edit_preview(launcher, scene, renderer, *, project_root=None):
         sys.path.pop(0)
 
 
-def check(launcher, renderer, zsh):
+def check(launcher, renderer, zsh, reference=None, require_toml_runtime=False):
     with tempfile.TemporaryDirectory(prefix="xplanet-v2-cross-check-") as scratch:
         scratch = Path(scratch).resolve()
         project = scratch / "project"
@@ -168,32 +168,49 @@ def check(launcher, renderer, zsh):
         texture.write_bytes(png_fixture())
         legacy_conf.write_text("[earth]\nmap=day.png\n", encoding="utf-8")
         scene = project / "earth.scene.toml"
+        legacy_args = [
+            "-target",
+            "earth",
+            "-projection",
+            "orthographic",
+            "-latitude",
+            "18",
+            "-longitude",
+            "-70",
+            "-date",
+            "20261204.034200",
+            "-geometry",
+            f"{WIDTH}x{HEIGHT}",
+            "-starfreq",
+            "0",
+        ]
         run(
-            [
-                renderer,
-                "--import-legacy",
-                legacy_conf,
-                "--write",
-                scene.name,
-                "--",
-                "-target",
-                "earth",
-                "-projection",
-                "orthographic",
-                "-latitude",
-                "18",
-                "-longitude",
-                "-70",
-                "-date",
-                "20261204.034200",
-                "-geometry",
-                f"{WIDTH}x{HEIGHT}",
-                "-starfreq",
-                "0",
-            ],
+            [renderer, "--import-legacy", legacy_conf, "--write", scene.name, "--", *legacy_args],
             project,
             env,
         )
+        if require_toml_runtime:
+            for command in (
+                ["-config", legacy_conf, *legacy_args, "-output", "-"],
+                ["--validate", "-config", legacy_conf, *legacy_args],
+                ["--frame-pipe", f"{WIDTH}x{HEIGHT}", "-config", legacy_conf, *legacy_args],
+                ["--frame-worker", f"{WIDTH}x{HEIGHT}", "-config", legacy_conf],
+                ["--frame-worker-rgbx", f"{WIDTH}x{HEIGHT}", "-config", legacy_conf],
+                [*legacy_args, "-output", "-"],
+            ):
+                refused = subprocess.run(
+                    [renderer, *command],
+                    cwd=project,
+                    env=env,
+                    capture_output=True,
+                    timeout=15,
+                )
+                require(
+                    refused.returncode != 0
+                    and not refused.stdout
+                    and b"--import-legacy" in refused.stderr,
+                    f"legacy runtime did not refuse with migration guidance: {command}",
+                )
         # Pin an absolute renderer outside PATH and a fixed clock. Opening the
         # workspace in v2 must not read the legacy definition.
         definition.write_text("return 74\n", encoding="utf-8")
@@ -208,12 +225,69 @@ def check(launcher, renderer, zsh):
         packaged.mkdir(parents=True)
         shutil.copy2(renderer, packaged / "xplanet2")
         baseline = rgb_from_png(run([renderer, "--scene", scene, "--output", "-"], project, env))
+        if reference is not None:
+            version = run([reference, "-version"], project, env).decode("utf-8")
+            require("1.6.2" in version, "migration reference must be C++ Xplanet 1.6.2")
+            frame = scratch / "legacy-reference.png"
+            run(
+                [
+                    reference,
+                    "-config",
+                    legacy_conf,
+                    "-searchdir",
+                    project,
+                    *legacy_args,
+                    "-num_times",
+                    "1",
+                    "-output",
+                    frame,
+                ],
+                project,
+                env,
+            )
+            require(
+                rgb_from_png(frame.read_bytes()) == baseline,
+                "imported TOML differs from the C++ 1.6.2 configuration",
+            )
+
         run([*launch, "render"], project, env)
         require(
             rgb_from_png((project / "output/preview/earth-render.png").read_bytes()) == baseline,
             "launcher render differs from the imported TOML in a minimal PATH",
         )
         require(not legacy_called.exists(), "TOML path ran the legacy renderer")
+
+        selected = config / "desktop-v2.scene"
+        selected.write_bytes(
+            run(
+                [renderer, "--toml-handoff-v1", "review", project, scene.name],
+                project,
+                env,
+            )
+        )
+        forbidden = scratch / "python-bootstrap-called"
+        wrappers = {project / "scripts" / name for name in ("run-configurator", "run-totalmarker")}
+        saved = {path: path.read_bytes() for path in wrappers}
+        for path in wrappers:
+            path.write_text("#!/bin/sh\n" + f": > {shlex.quote(str(forbidden))}\nexit 99\n")
+        run([*launch, "render"], project, env | {"TOTALMARKER_PYTHON": "/missing-python"})
+        require(not forbidden.exists(), "selected TOML invoked a Python bootstrap")
+        last_good = (project / "output/preview/earth-render.png").read_bytes()
+        original_scene = scene.read_bytes()
+        scene.write_bytes(original_scene + b"\n# stale\n")
+        refused = subprocess.run([*launch, "render"], cwd=project, env=env, capture_output=True)
+        require(
+            refused.returncode == 2
+            and b"Stale TOML Configurator review" in refused.stderr
+            and last_good == (project / "output/preview/earth-render.png").read_bytes()
+            and not forbidden.exists(),
+            "stale native receipt changed the last output or used Python",
+        )
+        scene.write_bytes(original_scene)
+        selected.unlink()
+        for path, content in saved.items():
+            path.write_bytes(content)
+
         require(
             asyncio.run(edit_preview(launcher, scene, renderer)) == baseline,
             "Configurator preview differs from the imported TOML",
@@ -333,10 +407,15 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--renderer", required=True, type=Path)
     parser.add_argument("--zsh", default=shutil.which("zsh"))
+    parser.add_argument("--reference-1-6-2", type=Path, help="C++ 1.6.2 pixel oracle")
+    parser.add_argument("--require-toml-runtime", action="store_true")
     args = parser.parse_args(argv)
     if not args.zsh:
         parser.error("zsh is required")
-    check(ROOT, args.renderer.resolve(strict=True), args.zsh)
+    reference = args.reference_1_6_2.resolve(strict=True) if args.reference_1_6_2 else None
+    check(ROOT, args.renderer.resolve(strict=True), args.zsh, reference, args.require_toml_runtime)
+    if reference is not None:
+        print("PASS: imported TOML matches the C++ 1.6.2 frame")
     print(
         "PASS: explicit opt-in, minimal PATH, legacy import, TOML editor/pack, reactive preview, exact authored pipe"
     )

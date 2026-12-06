@@ -3,6 +3,24 @@ v2_executable_path() {
     [[ "$1" == /* && "$1" != *[[:cntrl:]]* && -f "$1" && -x "$1" ]]
 }
 
+# The public Homebrew bin contains only a link to xplanet2. The actual
+# executable and presenter are a private pair; neither may resolve elsewhere.
+v2_homebrew_package_layout() {
+    local prefix="$1" private public helper
+    [[ "$prefix" == /* && "$prefix" != *[[:cntrl:]]* && -d "$prefix" ]] || return 1
+    prefix=${prefix:A}
+    private="$prefix/libexec/bin"
+    public="$prefix/bin/xplanet2"
+    helper="$private/xplanet-desktop"
+    [[ "${private:A}" == "$private" && "${public:h:A}" == "${public:h}" &&
+       -L "$public" && "${public:A}" == "$private/xplanet2" &&
+       ! -L "$private/xplanet2" && -f "$private/xplanet2" && -x "$private/xplanet2" &&
+       ! -L "$helper" && -f "$helper" && -x "$helper" &&
+       ! -e "$prefix/bin/xplanet-desktop" && ! -L "$prefix/bin/xplanet-desktop" ]] ||
+        return 1
+    REPLY="$helper"
+}
+
 v2_private_state() {
     local current="$project_root" part
     local -A metadata
@@ -23,7 +41,7 @@ v2_private_state() {
 # package-level symlinks so upgrading Homebrew need not rewrite this file.
 v2_policy_binary() {
     local found="$project_root/.state/xplanet/bin/xplanet2"
-    local binding="$project_root/.state/xplanet/renderer.path" python_bin
+    local binding="$project_root/.state/xplanet/renderer.path"
     local LC_ALL=C
     local -A metadata
     if [[ -e "$binding" || -L "$binding" ]]; then
@@ -46,28 +64,6 @@ v2_policy_binary() {
         if [[ -z "$found" ]]; then
             found=$(whence -p xplanet2) || found=''
         fi
-        if ! v2_executable_path "$found" && [[ -f "$project_root/config/launcher.toml" ]]; then
-            # Only bootstrap a deliberately selected custom build when there
-            # is no default parser. The binary still validates the full policy.
-            python_bin=$("$script_dir/run-totalmarker" --python-path 2>/dev/null) || return 1
-            found=$("$python_bin" -I -B -c '
-import os, stat, sys, tomllib
-try:
-    fd = os.open(sys.argv[1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    with os.fdopen(fd, "rb") as stream:
-        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
-            raise ValueError
-        raw = stream.read(16385)
-    if len(raw) > 16384:
-        raise ValueError
-    value = tomllib.loads(raw.decode("utf-8"))["renderer"]["path"]
-    if not isinstance(value, str) or not value.startswith("/") or not value.isprintable():
-        raise ValueError
-    print(value)
-except (KeyError, OSError, TypeError, ValueError):
-    sys.exit(1)
-' "$project_root/config/launcher.toml") || return 1
-        fi
     fi
     v2_executable_path "$found" || return 1
     REPLY="$found"
@@ -80,6 +76,33 @@ v2_desktop_requested() {
     done
     return 1
 }
+
+# Existing or ambiguous configuration always requires an explicit migration.
+v2_fresh_checkout() {
+    local name
+    [[ -d "$project_root/config" && ! -L "$project_root/config" &&
+       "${project_root:A}" == "$project_root" ]] || return 1
+    for name in xp.conf xp.def xplanet.toml launcher.toml desktop.scene desktop-v2.scene; do
+        [[ ! -e "$project_root/config/$name" && ! -L "$project_root/config/$name" ]] || return 1
+    done
+    [[ ! -e "$project_root/.state/xplanet/renderer.path" &&
+       ! -L "$project_root/.state/xplanet/renderer.path" ]]
+}
+
+# Publish a complete TOML file only for the still-unconfigured checkout.
+v2_initialize_stock_policy() (
+    v2_fresh_checkout || fail "configuration appeared during install; no files were replaced"
+    local destination="$project_root/config/launcher.toml" temporary
+    local -a ln_flags=(-h)
+    [[ "$OSTYPE" != linux* ]] || ln_flags=(-T)
+    temporary=$(umask 077; /usr/bin/mktemp "$project_root/config/.launcher.XXXXXXXX") ||
+        fail "cannot stage a stock launcher configuration"
+    trap 'rm -f -- "$temporary"' EXIT
+    print -rl -- 'schema_version = 1' '' '[desktop]' 'scene = "stock"' 'live = true' > "$temporary" ||
+        fail "cannot write staged launcher configuration"
+    v2_fresh_checkout && /bin/ln "${ln_flags[@]}" -- "$temporary" "$destination" ||
+        fail "configuration appeared during install; no files were replaced"
+)
 
 v2_save_renderer_binding() (
     [[ -n "${V2_POLICY_BIN:-}" ]] || return 0
@@ -109,13 +132,18 @@ v2_save_renderer_binding() (
 )
 
 v2_load_policy() {
-    local rows key value watch_path
-    v2_policy_binary || fail "install the packaged xplanet2 or set an executable renderer.path to use TOML settings"
-    [[ -z "${XPLANET_V2_MANAGED_BIN:-}" || "$REPLY" == "$XPLANET_V2_MANAGED_BIN" ]] ||
-        fail "existing renderer binding differs from the selected xplanet@2 keg"
+    local rows key value watch_path managed="${XPLANET_V2_MANAGED_BIN:-}"
+    v2_policy_binary || fail "install the packaged xplanet2 or place a native xplanet2 policy reader on PATH, then rerun setup"
+    # The merged bin and opt/bin symlinks both refer to the same keg. Keep
+    # the configured logical paths but require the same private executable.
+    if [[ -n "$managed" ]]; then
+        v2_executable_path "$managed" && [[ "${REPLY:A}" == "${managed:A}" ]] ||
+            fail "existing renderer binding differs from the selected xplanet2 keg"
+    fi
     V2_POLICY_BIN="$REPLY"
     XPLANET_BIN="$REPLY"
     V2_SCENE=''
+    V2_SCENE_ROOT="$project_root"
     V2_LIVE=''
     V2_REACTIVE=''
     V2_WATCH=''
@@ -123,13 +151,22 @@ v2_load_policy() {
     V2_TRANSPORT=one-shot
     EARTH_MAP_PRE=stock
     local -A seen
-    rows=$("$XPLANET_BIN" --launcher-policy "$project_root") ||
-        fail "could not read launcher.toml; no legacy config will be used"
+    rows=$("$XPLANET_BIN" --launcher-policy-v1 "$project_root") ||
+        fail "could not read launcher.toml with the v1 policy reader; use the matching xplanet2 build"
+    local header=$'policy\t1'
+    [[ "$rows" == "$header"$'\n'* ]] ||
+        fail "incompatible launcher policy format; use the matching xplanet2 build"
+    rows=${rows#"$header"$'\n'}
     while IFS=$'\t' read -r key value; do
         [[ -n "$value" && "$value" != *[[:cntrl:]]* && ( "$key" == watch || -z "${seen[$key]:-}" ) ]] ||
             fail "invalid native launcher policy result"
         case "$key" in
-            scene) V2_SCENE="$project_root/$value" ;;
+            scene)
+                if [[ "$value" == stock ]]; then
+                    V2_SCENE=stock
+                else
+                    V2_SCENE="$project_root/$value"
+                fi ;;
             live) V2_LIVE="$value" ;;
             reactive) V2_REACTIVE="$project_root/$value" ;;
             transport) V2_TRANSPORT="$value" ;;
@@ -150,10 +187,39 @@ v2_load_policy() {
     [[ -n "$V2_SCENE" && ( "$V2_LIVE" == true || "$V2_LIVE" == false ) &&
        "$V2_TRANSPORT" == (one-shot|warm-png|warm-rgbx) ]] ||
         fail "incomplete native launcher policy result"
-    [[ -z "${XPLANET_V2_MANAGED_BIN:-}" || "$XPLANET_BIN" == "$XPLANET_V2_MANAGED_BIN" ]] ||
-        fail "launcher.toml renderer.path conflicts with the selected xplanet@2 keg"
     v2_executable_path "$XPLANET_BIN" ||
         fail "the renderer configured in launcher.toml is not executable"
+    [[ -z "$managed" || "${XPLANET_BIN:A}" == "${managed:A}" ]] ||
+        fail "launcher.toml renderer.path conflicts with the selected xplanet2 keg"
+    if [[ "$V2_SCENE" == stock ]]; then
+        local executable="${XPLANET_BIN:A}"
+        V2_SCENE_ROOT="${executable:h:h}/share/xplanet"
+        V2_SCENE="$V2_SCENE_ROOT/default.scene.toml"
+        [[ -d "$V2_SCENE_ROOT" && "${V2_SCENE_ROOT:A}" == "$V2_SCENE_ROOT" &&
+           -f "$V2_SCENE" && ! -L "$V2_SCENE" && "${V2_SCENE:A}" == "$V2_SCENE" ]] ||
+            fail "the installed renderer has no regular stock scene; repair the package or choose a project scene"
+    fi
+}
+
+# A bare update must preserve the variant. Require a saved, safe binding
+# before comparing resolved paths to the two supported Brew receipts.
+v2_homebrew_bound_formula() {
+    local query="$1" found='' formula prefix renderer
+    [[ "$query" == /* && -x "$query" &&
+       -f "$project_root/.state/xplanet/renderer.path" ]] || return 1
+    v2_policy_binary || return 1
+    renderer="${REPLY:A}"
+    for formula in blogabe/xplanet/xplanet2 blogabe/xplanet/xplanet2-cspice; do
+        prefix=$(HOMEBREW_NO_AUTO_UPDATE=1 "$query" --prefix --installed "$formula" 2>/dev/null) ||
+            continue
+        v2_homebrew_package_layout "$prefix" || continue
+        [[ "${prefix:A}/libexec/bin/xplanet2" == "$renderer" && -z "$found" ]] || continue
+        [[ "$(build_option_json "$prefix/INSTALL_RECEIPT.json" source.tap)" == blogabe/xplanet &&
+           "$(build_option_json "$prefix/INSTALL_RECEIPT.json" source.path)" == */"${formula:t}.rb" ]] || continue
+        found="$formula"
+    done
+    [[ -n "$found" ]] || return 1
+    REPLY="$found"
 }
 
 v2_desktop_command() {
@@ -164,10 +230,14 @@ v2_desktop_command() {
     v2_load_policy
     if [[ -e "$selector" || -L "$selector" ]]; then
         XPLANET_BIN=${XPLANET_BIN:A}
-        V2_SCENE=$("$script_dir/run-configurator" --toml-handoff-runtime "$XPLANET_BIN") ||
+        V2_SCENE=$("$XPLANET_BIN" --toml-handoff-v1 verify "$project_root") ||
             fail "TOML selection could not be verified; no custom scene was substituted"
+        [[ "$V2_SCENE" == "$project_root/"*.toml && "$V2_SCENE" != *[[:cntrl:]]* &&
+           -f "$V2_SCENE" && ! -L "$V2_SCENE" && "${V2_SCENE:A}" == "$V2_SCENE" ]] ||
+            fail "native TOML receipt did not return a real checkout scene"
         V2_REACTIVE=''
-        desktop_args=(--scene "$V2_SCENE" --project-root "$project_root")
+        V2_SCENE_ROOT="$project_root"
+        desktop_args=(--scene "$V2_SCENE" --project-root "$V2_SCENE_ROOT")
     elif [[ -n "$V2_REACTIVE" ]]; then
         [[ -f "$V2_REACTIVE" && ! -L "$V2_REACTIVE" && "${V2_REACTIVE:A}" == "$V2_REACTIVE" ]] ||
             fail "missing or linked reactive policy: $V2_REACTIVE"
@@ -175,7 +245,7 @@ v2_desktop_command() {
     else
         [[ -f "$V2_SCENE" && ! -L "$V2_SCENE" && "${V2_SCENE:A}" == "$V2_SCENE" ]] ||
             fail "missing or linked TOML scene: $V2_SCENE"
-        desktop_args=(--scene "$V2_SCENE" --project-root "$project_root")
+        desktop_args=(--scene "$V2_SCENE" --project-root "$V2_SCENE_ROOT")
         if [[ -z "$at" && "$V2_LIVE" == true ]]; then
             desktop_args+=(--live)
         fi
