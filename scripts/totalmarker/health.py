@@ -173,8 +173,12 @@ def _freshness(product, record, settings, now):
         return 'current'
     if product == 'clouds':
         return cloud_freshness(record.get('source_created_at'), settings.warning, now)
-    if product == 'storm' and record.get('source_valid_until_at') is not None:
-        return 'current' if now <= record['source_valid_until_at'] else 'stale'
+    if product == 'storm':
+        cutoff = record.get('source_valid_until_at')
+        if cutoff is not None and now > cutoff:
+            return 'stale'
+        if cutoff is not None and not record.get('provider_failures'):
+            return 'current'
     # Other products expose their own source times below. Do not invent a new
     # feed-age policy: successful parsing alone does not prove current coverage.
     return 'unknown'

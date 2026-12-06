@@ -169,6 +169,27 @@ def _validate_storm_state(storm):
     )
     _validate_product_count(storm, 1_000_000, 'Invalid storm count')
 
+    providers = storm.get("providers")
+    if providers is not None:
+        if not isinstance(providers, dict) or not set(providers) <= {"nhc", "jtwc"}:
+            raise StorageError("Invalid saved storm agency coverage")
+        for record in providers.values():
+            if not isinstance(record, dict) or set(record) != {
+                    "marker_bytes", "arc_bytes", "count", "source_at", "valid_until_at"}:
+                raise StorageError("Invalid saved storm agency coverage")
+            for key in ("marker_bytes", "arc_bytes", "count"):
+                if type(record[key]) is not int or not 0 <= record[key] <= 1024 * 1024:
+                    raise StorageError("Invalid saved storm agency size")
+            _validate_product_timestamps(record, ("source_at", "valid_until_at"),
+                                         "Invalid saved storm agency cutoff")
+            if (record["source_at"] is None or record["valid_until_at"] is None
+                    or record["valid_until_at"] < record["source_at"]):
+                raise StorageError("Invalid saved storm agency cutoff")
+    failures = storm.get("provider_failures")
+    if failures is not None and (not isinstance(failures, list) or len(failures) > 2
+            or any(item not in ("nhc", "jtwc") for item in failures)):
+        raise StorageError("Invalid saved storm agency failures")
+
 
 def _validate_norad_state(norad):
     if not isinstance(norad, dict):

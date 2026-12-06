@@ -49,6 +49,7 @@ class StormSnapshot:
     source_times: tuple[tuple[str, float], ...]  # One issue/observation time per coverage group.
     complete: bool                               # Set only after all required sources validate.
     valid_until_at: float | None = None           # Earliest checked source freshness deadline.
+    providers: tuple[tuple[str, "StormSnapshot"], ...] = ()
 
     @property
     def oldest_source_at(self):

@@ -13,7 +13,8 @@ from ..http import Fetcher
 from ..labels import read_labels, refresh_all, storm_timestamp
 from ..state import load_state, recover_pending, StormPublisher
 from ..storm_model import render_arc, render_bodies, render_marker
-from ..storm_sources import collect_snapshot, REQUIRED_GROUPS, NHC_INDEX, NHC_ATCF, JTWC_RSS
+from ..storm_sources import (collect_provider, collect_snapshot, PROVIDER_GROUPS,
+                             REQUIRED_GROUPS, NHC_INDEX, NHC_ATCF, JTWC_RSS)
 
 
 @dataclass(frozen=True)
@@ -120,6 +121,65 @@ def _source_key(fs, options):
     return hashlib.sha256(json.dumps(style, sort_keys=True).encode()).hexdigest()
 
 
+def _provider_part(provider, snapshot, style):
+    marker, arc = render_bodies(snapshot, style, required_groups=PROVIDER_GROUPS[provider])
+    # The renderer gives an empty layer one newline. Concatenated agency
+    # parts omit that sentinel unless the entire combined layer is empty.
+    marker = b"" if marker == b"\n" else marker
+    arc = b"" if arc == b"\n" else arc
+    return marker, arc, {"source_at": snapshot.oldest_source_at,
+                        "valid_until_at": snapshot.valid_until_at,
+                        "count": len(snapshot.storms),
+                        "marker_bytes": len(marker), "arc_bytes": len(arc)}
+
+
+def _combine(parts):
+    ordered = [parts[provider] for provider in PROVIDER_GROUPS if provider in parts]
+    return ((b"".join(part[0] for part in ordered) or b"\n"),
+            (b"".join(part[1] for part in ordered) or b"\n"))
+
+
+def _published_parts(record, marker, arc):
+    """Recover agency bodies from digest-verified, identically styled outputs."""
+    providers = record.get("providers")
+    if providers is None:
+        return None
+    parts = {}
+    marker_header, arc_header = marker.split(b"\n", 3), arc.split(b"\n", 3)
+    if (len(marker_header) != 4 or len(arc_header) != 4
+            or marker_header[0] != b"# This Storm marker file created by TotalMarker Python"
+            or arc_header[0] != b"# This Storm great-arc file created by TotalMarker Python"
+            or marker_header[2] != b"#" or arc_header[2] != b"#"):
+        return None
+    marker, arc = marker_header[3], arc_header[3]
+    for provider in PROVIDER_GROUPS:
+        if provider not in providers:
+            continue
+        part = providers[provider]
+        m, a = part["marker_bytes"], part["arc_bytes"]
+        if len(marker) < m or len(arc) < a:
+            return None
+        parts[provider] = marker[:m], arc[:a], part
+        marker, arc = marker[m:], arc[a:]
+    return parts if marker in (b"", b"\n") and arc in (b"", b"\n") else None
+
+
+def _refresh_providers(client, previous, options, now):
+    parts, failures = {}, {}
+    for provider in PROVIDER_GROUPS:
+        try:
+            snapshot = collect_provider(provider, client, now=now,
+                timeout=options.timeout, max_bytes=options.max_bytes)
+            parts[provider] = _provider_part(provider, snapshot, options)
+        except (DownloadError, FeedError) as error:
+            failures[provider] = str(error)
+            old = previous.get(provider)
+            if old is not None and now <= old[2]["valid_until_at"] + 2 * options.warning:
+                parts[provider] = old
+    return parts, failures
+
+
+
 def run(fs, settings, *, fetcher=None, now=None):
     options = settings.storm
     with fs.lock(settings.lock):
@@ -144,18 +204,37 @@ def run(fs, settings, *, fetcher=None, now=None):
         matching = valid_existing and record.get("source_key") == key
         elapsed = now - record.get("fetched_at", -1e20)
         deadline = record.get("source_valid_until_at")
-        cached = (matching and 0 <= elapsed < options.interval
+        cached = (matching and not record.get("provider_failures")
+                  and 0 <= elapsed < options.interval
                   and deadline is not None and now <= deadline)
         outcome, message, marker, arc = "unchanged", "Cached storm tracks retained", None, None
         if not cached:
             before_attempt = copy.deepcopy(record)
             capture = _SourceCapture(attempt)
             try:
-                snapshot = collect_snapshot(
-                    capture, now=now,
-                    timeout=options.timeout, max_bytes=options.max_bytes)
-                marker_body, arc_body = render_bodies(
-                    snapshot, options, required_groups=REQUIRED_GROUPS)
+                previous = _published_parts(record, existing_marker, existing_arc) if matching else None
+                failures = {}
+                if previous is None:
+                    # Do not claim worldwide coverage before the first full
+                    # validation, even if just one provider returned valid data.
+                    snapshot = collect_snapshot(capture, now=now,
+                        timeout=options.timeout, max_bytes=options.max_bytes)
+                    marker_body, arc_body = render_bodies(
+                        snapshot, options, required_groups=REQUIRED_GROUPS)
+                    parts = {provider: _provider_part(provider, entry, options)
+                             for provider, entry in snapshot.providers}
+                    # Prior local callers may supply a synthetic snapshot.
+                    if not parts or _combine(parts) != (marker_body, arc_body):
+                        parts = None
+                    source_at, valid_until, count = (snapshot.oldest_source_at,
+                        snapshot.valid_until_at, len(snapshot.storms))
+                else:
+                    parts, failures = _refresh_providers(capture, previous, options, now)
+                    marker_body, arc_body = _combine(parts)
+                    facts = [part[2] for part in parts.values()]
+                    source_at = min((part["source_at"] for part in facts), default=None)
+                    valid_until = min((part["valid_until_at"] for part in facts), default=None)
+                    count = sum(part["count"] for part in facts)
                 body_hash = hashlib.sha256(marker_body + b"\0" + arc_body).hexdigest()
                 if not valid_existing or record.get("body_sha256") != body_hash:
                     marker, arc = render_marker(marker_body, now), render_arc(arc_body, now)
@@ -168,16 +247,40 @@ def run(fs, settings, *, fetcher=None, now=None):
                     outcome, message = "changed", "Changed valid worldwide storm tracks published"
                 else:
                     message = "Identical storm markers and tracks retained"
+                if parts is not None:
+                    record["providers"] = {provider: part[2] for provider, part in parts.items()}
+                else:
+                    record.pop("providers", None)
                 record["source_key"] = key
-                record["fetched_at"] = now
-                record["source_at"] = snapshot.oldest_source_at
-                record["source_valid_until_at"] = snapshot.valid_until_at
-                record["count"] = len(snapshot.storms)
+                record["source_at"] = source_at
+                record["source_valid_until_at"] = valid_until
+                record["count"] = count
+                if failures:
+                    record["provider_failures"] = sorted(failures)
+                    outcome = "failed"
+                    message = "; ".join(provider.upper() + ": " + error
+                                        for provider, error in failures.items())
+                    if marker is not None:
+                        message += "; incomplete storm coverage published"
+                    capture.save(fs, settings, now)
+                else:
+                    record.pop("provider_failures", None)
+                    record["fetched_at"] = now
             except (DownloadError, FeedError) as error:
                 outcome, message, marker, arc = "failed", str(error), None, None
                 record.clear()
                 record.update(before_attempt)
                 capture.save(fs, settings, now)
+        if (outcome == "failed" and marker is None and valid_existing and deadline is not None
+                and "providers" not in record and now > deadline + 2 * options.warning
+                and record.get("count", 0)):
+            # Pre-upgrade aggregate files lack independently owned agency
+            # partitions; retire the full legacy pair at the recorded cutoff.
+            marker, arc = render_marker(b"", now), render_arc(b"", now)
+            record.update(marker_sha256=hashlib.sha256(marker).hexdigest(),
+                          arc_sha256=hashlib.sha256(arc).hexdigest(), count=0,
+                          body_sha256=hashlib.sha256(b"\0").hexdigest())
+            message += "; expired storm tracks withdrawn"
         if outcome != "failed" and (marker is not None or valid_existing):
             record["successful_at"] = now
         finish(record, now, outcome, message, attempt)

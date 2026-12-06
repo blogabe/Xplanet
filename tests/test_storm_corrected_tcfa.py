@@ -61,4 +61,5 @@ class CorrectedFormationAlertTests(Sandbox):
         failed = run(self.fs, settings, fetcher=bad, now=NOW + 1)
         self.assertEqual(failed.outcome, 'failed')
         self.assertEqual(failed.successful_at, NOW)
-        self.assertEqual(tuple(self.fs.read(p) for p in paths), before)
+        self.assertEqual(tuple(self.fs.read(p) for p in paths),
+                         (*before[:2], before[2].replace(b'color=Green', b'color=Red')))

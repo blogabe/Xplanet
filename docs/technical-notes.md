@@ -15,7 +15,14 @@ and volcano intervals leave a small margin below their launchd periods so
 minor start-time jitter does not skip a whole cycle. Existing personal intervals
 are preserved; strict interval comparisons are unchanged.
 
-Storm data combines NHC Atlantic/East/Central Pacific coverage with JTWC Northwest Pacific, North Indian, and Southern Hemisphere coverage. JTWC significant-weather advisories also supply invest positions; an invest without an issued forecast gets no invented forecast arc. Missing, stale, or unrecognized required coverage fails the complete snapshot instead of publishing an apparently empty world map. `markers/storm` and `arcs/storm` are published as a pair.
+Storm data combines NHC Atlantic/East/Central Pacific coverage with JTWC Northwest Pacific, North Indian, and Southern Hemisphere coverage. JTWC significant-weather advisories also supply invest positions; an invest without an issued forecast gets no invented forecast arc. Before its first publication (or after a style or source change), TotalMarker
+requires complete validated worldwide coverage. After that, an agency can
+refresh independently of a failing peer. A failed agency retains only its
+last verified rows through its original source cutoff plus twice the storm
+label warning interval. Those rows are withdrawn on the next check after
+that deadline. Mixed or incomplete coverage is reported as failed, does not
+advance the last complete success time and uses a red label.
+`markers/storm` and `arcs/storm` are published as a pair.
 
 A JTWC ABPW bulletin explicitly marked REISSUED may have a WMO header up to one
 hour before the body's start, but only when that exact header time also appears

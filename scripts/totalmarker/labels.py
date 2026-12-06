@@ -152,9 +152,9 @@ def render_quake(existing, successful_at, now, warning, colors, *, append=True, 
                           colors, append=append, second_coordinate=-13, stale=stale)
 
 
-def render_storm(existing, successful_at, now, warning, colors, *, append=True):
+def render_storm(existing, successful_at, now, warning, colors, *, append=True, stale=False):
     return render_product(existing, STORM_PREFIX, successful_at, now, warning,
-                          colors, append=append, second_coordinate=-13)
+                          colors, append=append, second_coordinate=-13, stale=stale)
 
 
 def render_norad(existing, successful_at, now, warning, colors, *, append=True, stale=False):
@@ -303,6 +303,12 @@ def _quake_stale(record, settings, now):
 
 
 
+def _storm_stale(record, now):
+    cutoff = record.get("source_valid_until_at")
+    return bool(record.get("provider_failures") or (cutoff is not None and now > cutoff))
+
+
+
 def refresh_all(existing, state, settings, now, *, fs, append_product=None):
     """Re-age configured rows without changing their saved update timestamps."""
     products = state["products"]
@@ -323,6 +329,8 @@ def refresh_all(existing, state, settings, now, *, fs, append_product=None):
         stale = {}
         if product == "quake":
             stale = {"stale": _quake_stale(products.get("quake", {}), settings, now)}
+        elif product == "storm":
+            stale = {"stale": _storm_stale(products.get("storm", {}), now)}
         elif product == "norad":
             stale = {"stale": bool(products.get("norad", {}).get("partial_ids"))}
         existing = render(existing, timestamp, now, warning, settings.colors,
@@ -389,6 +397,8 @@ def write_labels(fs, settings, text, state, *, now=None):
                                            now, getattr(settings, name).warning)
         if _quake_stale(products.get("quake", {}), settings, now):
             severities[QUAKE_PREFIX] = 2
+        if _storm_stale(products.get("storm", {}), now):
+            severities[STORM_PREFIX] = 2
         if products.get("norad", {}).get("partial_ids"):
             severities[NORAD_PREFIX] = 2
         disabled = {
