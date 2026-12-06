@@ -970,8 +970,11 @@ for `aurora` refresh results and forecast timestamps.
 
 In a checkout already configured for v2 TOML, use
 `scripts/xplanet.sh install --homebrew-v2 --defaults` to select the
-separate `blogabe/xplanet/xplanet@2` formula when that formula is available.
-Setup binds the keg's `xplanet2` and requires the adjacent presenter.
+separate `blogabe/xplanet/xplanet2` formula when that formula is available.
+The formula links `xplanet2` normally; it does not replace the stable
+`xplanet` command or its `xplanet-desktop` helper. Setup binds the
+keg's `xplanet2` link and uses its paired presenter and data from
+that keg's private `libexec` directory.
 An existing binding or explicit renderer path must agree with the keg;
 this command does not replace a custom renderer binding. To keep a
 bring-your-own executable, use setup rather than the Homebrew commands.

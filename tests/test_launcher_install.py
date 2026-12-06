@@ -11,39 +11,70 @@ from .support import copy_launcher, PROJECT, Sandbox, wait_for_prompt
 
 
 class LauncherInstallTests(Sandbox):
-    def test_managed_v2_installs_and_hands_off_only_the_versioned_keg(self):
+    def prepare_managed_v2_install(self):
         (self.config / "launcher.toml").write_text("# v2\n")
-        self._script(self.prefix / "bin/xplanet2", "#!/bin/sh\nexit 0\n")
-        self._script(self.prefix / "bin/xplanet-desktop", "#!/bin/sh\nexit 0\n")
+        self.v2_prefix = self.base / "opt/xplanet2"
+        (self.v2_prefix / "libexec/bin").mkdir(parents=True)
+        (self.v2_prefix / "bin").mkdir()
+        self._script(self.v2_prefix / "libexec/bin/xplanet2", "#!/bin/sh\nexit 0\n")
+        self._script(self.v2_prefix / "libexec/bin/xplanet-desktop", "#!/bin/sh\nexit 0\n")
+        (self.v2_prefix / "bin/xplanet2").symlink_to("../libexec/bin/xplanet2")
+        self.environment["TM_PREFIX"] = str(self.v2_prefix)
         self._script(self.launcher.with_name("xp-setup.sh"), """#!/bin/sh
 printf 'bound %s\n' "$XPLANET_V2_MANAGED_BIN" >> "$TM_TRACE"
 """)
-        formula = self.prefix / "xplanet@2.rb"
-        formula.write_text("class XplanetAT2 < Formula; end\n")
+        formula = self.v2_prefix / "xplanet2.rb"
+        formula.write_text("class Xplanet2 < Formula; end\n")
         self._script(self.bin / "brew", '''#!/bin/sh
 printf 'brew %s\n' "$*" >> "$TM_TRACE"
 case "$*" in
-  'tap blogabe/xplanet'|'trust --formula blogabe/xplanet/xplanet@2'|'install python') ;;
-  '--prefix --installed blogabe/xplanet/xplanet@2')
+  'tap blogabe/xplanet'|'trust --formula blogabe/xplanet/xplanet2'|'install python') ;;
+  '--prefix --installed blogabe/xplanet/xplanet2')
     test -f "$TM_PREFIX/INSTALL_RECEIPT.json" || exit 1
     printf '%s\n' "$TM_PREFIX" ;;
-  'formula blogabe/xplanet/xplanet@2') printf '%s\n' "$TM_PREFIX/xplanet@2.rb" ;;
-  'info --json=v2 --formula blogabe/xplanet/xplanet@2')
-    echo '{"formulae":[{"full_name":"blogabe/xplanet/xplanet@2","options":[]}]}' ;;
-  'install --formula --build-from-source blogabe/xplanet/xplanet@2')
+  'formula blogabe/xplanet/xplanet2') printf '%s\n' "$TM_PREFIX/xplanet2.rb" ;;
+  'info --json=v2 --formula blogabe/xplanet/xplanet2')
+    echo '{"formulae":[{"full_name":"blogabe/xplanet/xplanet2","options":[]}]}' ;;
+  'install --formula --build-from-source blogabe/xplanet/xplanet2')
     mkdir "$TM_PREFIX/.brew"
-    cp "$TM_PREFIX/xplanet@2.rb" "$TM_PREFIX/.brew/xplanet@2.rb"
-    printf '{"source":{"tap":"blogabe/xplanet","path":"%s/xplanet@2.rb"},"used_options":[]}\n' "$TM_PREFIX" > "$TM_PREFIX/INSTALL_RECEIPT.json" ;;
+    cp "$TM_PREFIX/xplanet2.rb" "$TM_PREFIX/.brew/xplanet2.rb"
+    printf '{"source":{"tap":"blogabe/xplanet","path":"%s/xplanet2.rb"},"used_options":[]}\n' "$TM_PREFIX" > "$TM_PREFIX/INSTALL_RECEIPT.json" ;;
   *) exit 19 ;;
 esac
 ''')
-        result = subprocess.run([str(self.launcher), "install", "--homebrew-v2", "--defaults"],
-                                env=self.environment, capture_output=True, text=True, timeout=5)
+    def run_install_v2(self):
+        return subprocess.run(
+            [str(self.launcher), "install", "--homebrew-v2", "--defaults"],
+            env=self.environment, capture_output=True, text=True, timeout=5,
+        )
+
+    def test_managed_v2_installs_and_hands_off_only_the_distinct_keg(self):
+        self.prepare_managed_v2_install()
+        stable = (self.prefix / "bin/xplanet").read_bytes()
+        result = self.run_install_v2()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         calls = self.trace.read_text().splitlines()
-        self.assertIn("brew trust --formula blogabe/xplanet/xplanet@2", calls)
+        self.assertIn("brew trust --formula blogabe/xplanet/xplanet2", calls)
         self.assertNotIn("brew trust --formula blogabe/xplanet/xplanet", calls)
-        self.assertIn(f"bound {self.prefix}/bin/xplanet2", calls)
+        self.assertIn(f"bound {self.v2_prefix}/bin/xplanet2", calls)
+        self.assertEqual((self.prefix / "bin/xplanet").read_bytes(), stable)
+
+    def test_managed_v2_refuses_outside_binary_or_shared_presenter(self):
+        for invalid in ("outside binary", "shared presenter"):
+            with self.subTest(invalid=invalid):
+                shutil.rmtree(self.base / "opt", ignore_errors=True)
+                self.trace.unlink(missing_ok=True)
+                self.prepare_managed_v2_install()
+                if invalid == "outside binary":
+                    public = self.v2_prefix / "bin/xplanet2"
+                    public.unlink()
+                    public.symlink_to(self.prefix / "bin/xplanet")
+                else:
+                    self._script(self.v2_prefix / "bin/xplanet-desktop", "#!/bin/sh\nexit 0\n")
+                result = self.run_install_v2()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("private renderer or presenter layout", result.stderr)
+                self.assertNotIn("bound ", self.trace.read_text())
 
     def test_managed_v2_requires_explicit_toml_opt_in(self):
         result = subprocess.run([str(self.launcher), "install", "--homebrew-v2", "--defaults"],

@@ -7,8 +7,8 @@ update_xplanet() {
     local rollback_start='' rollback_target='' rollback_package=''
     local package_formula=blogabe/xplanet/xplanet package_binary=xplanet
     if [[ "${local_package:-v1}" == v2 ]]; then
-        v2_desktop_requested || fail "xplanet@2 update requires a v2 TOML checkout"
-        package_formula=blogabe/xplanet/xplanet@2
+        v2_desktop_requested || fail "xplanet2 update requires a v2 TOML checkout"
+        package_formula=blogabe/xplanet/xplanet2
         package_binary=xplanet2
     elif v2_desktop_requested; then
         fail "this checkout uses v2 TOML; use update --homebrew-v2 for a Homebrew-managed renderer"
@@ -119,7 +119,8 @@ recover_update_rebuild() {
 
     # Use the functions already loaded by the running launcher, not files that
     # may have changed when the checkout advanced. All paths/values are argv.
-    for name in update_package_fingerprint update_package_digest restore_launcher_after_reinstall_failure rollback_update_worker; do
+    for name in v2_homebrew_package_layout update_package_fingerprint update_package_digest \
+                restore_launcher_after_reinstall_failure rollback_update_worker; do
         program+="$name () {
 ${functions[$name]}
 }
@@ -171,6 +172,10 @@ interrupted_update_rebuild() {
 # No package is restored here; Homebrew must have preserved the original one.
 update_package_fingerprint() {
     local prefix="$1" helper="$1/bin/xplanet-desktop"
+    if [[ "$package_binary" == xplanet2 ]]; then
+        v2_homebrew_package_layout "$prefix" || return 1
+        helper="$REPLY"
+    fi
     [[ -x "$prefix/bin/$package_binary" ]] || return 1
     "$prefix/bin/$package_binary" -version >/dev/null 2>&1 || return 1
     print -r -- "${prefix:A}"
@@ -358,6 +363,8 @@ update_tap_formula() {
     current_blob=$("$git_bin" -C "$tap_root" rev-parse --verify "HEAD:$current_rel") ||
         fail "current tap formula is not committed; cannot compare recipes"
     if [[ "$package_binary" == xplanet2 ]]; then
+        v2_homebrew_package_layout "$prefix" ||
+            fail "the xplanet2 keg is missing its private renderer or presenter layout"
         local XPLANET_V2_MANAGED_BIN="$prefix/bin/$package_binary" V2_POLICY_BIN
         v2_load_policy
     fi
@@ -454,7 +461,7 @@ verify_updated_package() {
     refreshed_prefix=$(HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" --prefix --installed "$package_formula") ||
         { REPLY="Xplanet reinstall returned success, but no installed formula was found"; return 1; }
     if [[ "$package_binary" == xplanet2 && "$refreshed_prefix" != "$prefix" ]]; then
-        REPLY="Homebrew changed the previously bound xplanet@2 prefix; rerun setup before restarting"
+        REPLY="Homebrew changed the previously bound xplanet2 prefix; rerun setup before restarting"
         return 1
     fi
     refreshed_receipt="$refreshed_prefix/INSTALL_RECEIPT.json"
@@ -474,6 +481,10 @@ verify_updated_package() {
     [[ "$refreshed_blob" == "$current_blob" ]] ||
         { REPLY="Xplanet reinstall did not record the updated formula; check Homebrew before retrying"; return 1; }
     verify_build_options "$refreshed_receipt" || { REPLY="Xplanet rebuild options could not be verified; no automatic restart was attempted"; return 1; }
+    if [[ "$package_binary" == xplanet2 ]] && ! v2_homebrew_package_layout "$refreshed_prefix"; then
+        REPLY="the rebuilt xplanet2 private renderer or presenter layout is missing; no automatic restart was attempted"
+        return 1
+    fi
     resolve_desktop_layer_helper "$refreshed_prefix/bin/$package_binary" ||
         { REPLY="$REPLY; no automatic restart was attempted"; return 1; }
     if [[ "$build_png_migration" == true ]] && ! desktop_report_has_codec PNG; then

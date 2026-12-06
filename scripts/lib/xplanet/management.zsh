@@ -24,7 +24,7 @@ management_prerequisites() {
     management_section "Prerequisites"
     load_helpers v2-policy
     if v2_desktop_requested; then
-        print -- "This checkout uses v2 TOML. Use 'install --homebrew-v2' for the versioned Homebrew package, or 'setup' for a custom renderer."
+        print -- "This checkout uses v2 TOML. Use 'install --homebrew-v2' for the separate xplanet2 Homebrew package, or 'setup' for a custom renderer."
         management_set_result unavailable "No stable renderer was installed for this v2 checkout."
         return 2
     fi

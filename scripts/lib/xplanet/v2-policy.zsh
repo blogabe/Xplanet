@@ -3,6 +3,24 @@ v2_executable_path() {
     [[ "$1" == /* && "$1" != *[[:cntrl:]]* && -f "$1" && -x "$1" ]]
 }
 
+# The public Homebrew bin contains only a link to xplanet2. The actual
+# executable and presenter are a private pair; neither may resolve elsewhere.
+v2_homebrew_package_layout() {
+    local prefix="$1" private public helper
+    [[ "$prefix" == /* && "$prefix" != *[[:cntrl:]]* && -d "$prefix" ]] || return 1
+    prefix=${prefix:A}
+    private="$prefix/libexec/bin"
+    public="$prefix/bin/xplanet2"
+    helper="$private/xplanet-desktop"
+    [[ "${private:A}" == "$private" && "${public:h:A}" == "${public:h}" &&
+       -L "$public" && "${public:A}" == "$private/xplanet2" &&
+       ! -L "$private/xplanet2" && -f "$private/xplanet2" && -x "$private/xplanet2" &&
+       ! -L "$helper" && -f "$helper" && -x "$helper" &&
+       ! -e "$prefix/bin/xplanet-desktop" && ! -L "$prefix/bin/xplanet-desktop" ]] ||
+        return 1
+    REPLY="$helper"
+}
+
 v2_private_state() {
     local current="$project_root" part
     local -A metadata
@@ -87,10 +105,14 @@ v2_save_renderer_binding() (
 )
 
 v2_load_policy() {
-    local rows key value watch_path
+    local rows key value watch_path managed="${XPLANET_V2_MANAGED_BIN:-}"
     v2_policy_binary || fail "install the packaged xplanet2 or place a native xplanet2 policy reader on PATH, then rerun setup"
-    [[ -z "${XPLANET_V2_MANAGED_BIN:-}" || "$REPLY" == "$XPLANET_V2_MANAGED_BIN" ]] ||
-        fail "existing renderer binding differs from the selected xplanet@2 keg"
+    # The merged bin and opt/bin symlinks both refer to the same keg. Keep
+    # the configured logical paths but require the same private executable.
+    if [[ -n "$managed" ]]; then
+        v2_executable_path "$managed" && [[ "${REPLY:A}" == "${managed:A}" ]] ||
+            fail "existing renderer binding differs from the selected xplanet2 keg"
+    fi
     V2_POLICY_BIN="$REPLY"
     XPLANET_BIN="$REPLY"
     V2_SCENE=''
@@ -132,10 +154,10 @@ v2_load_policy() {
     [[ -n "$V2_SCENE" && ( "$V2_LIVE" == true || "$V2_LIVE" == false ) &&
        "$V2_TRANSPORT" == (one-shot|warm-png|warm-rgbx) ]] ||
         fail "incomplete native launcher policy result"
-    [[ -z "${XPLANET_V2_MANAGED_BIN:-}" || "$XPLANET_BIN" == "$XPLANET_V2_MANAGED_BIN" ]] ||
-        fail "launcher.toml renderer.path conflicts with the selected xplanet@2 keg"
     v2_executable_path "$XPLANET_BIN" ||
         fail "the renderer configured in launcher.toml is not executable"
+    [[ -z "$managed" || "${XPLANET_BIN:A}" == "${managed:A}" ]] ||
+        fail "launcher.toml renderer.path conflicts with the selected xplanet2 keg"
 }
 
 v2_desktop_command() {
