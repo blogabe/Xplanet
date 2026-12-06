@@ -929,6 +929,44 @@ color = "0xE196CE"
         self.assertIn("no automation was registered", outcome.stderr)
         self.assertFalse(calls.exists())
 
+    def test_toml_setup_reports_desktop_refusal_before_automation(self):
+        scripts, env, _, home, calls = self._volcano_automation_fixture()
+        config = self.root / "config"
+        scene = config / "xplanet.toml"
+        scene.write_text('schema_version = 1\npalette = "rgb.txt"\n')
+        renderer = self.root / "mock-xplanet"
+        report = json.dumps({"valid": False, "diagnostics": [{
+            "code": "invalid_scene_palette", "field": "palette",
+            "path": str(self.root / "rgb.txt"), "message": "missing palette",
+        }]})
+        renderer.write_text(
+            "#!/bin/sh\ncase $1 in\n"
+            "-version) printf '%s\\n' 'Compiled with support for:'"
+            " '\tJPEG' '\tGIF' '\tTIFF' 'Frame pipe: 1';;\n"
+            "--launcher-policy-v1) printf 'policy\\t1\\nscene\\tconfig/xplanet.toml"
+              "\\nlive\\ttrue\\ntransport\\tone-shot\\n';;\n"
+            + "--validate) if [ \"$MOCK_TOML_VALID\" = yes ]; then exit 0; fi; "
+              "printf '%s\\n' " + shlex.quote(report) + "; exit 1;;\n"
+            + "*) exit 99;;\nesac\n"
+        )
+        env.update(XPLANET_V2_MANAGED_BIN=str(renderer), MOCK_TOML_VALID="no")
+        answers = "y\n\nn\nn\nn\nn\ny\n"
+        refused = self._inspect(scripts, env, input=answers)
+        self.assertEqual(refused.returncode, 2, refused.stdout + refused.stderr)
+        self.assertIn("missing palette", refused.stderr)
+        self.assertIn(str(self.root / "rgb.txt"), refused.stderr)
+        self.assertIn("no automation was registered", refused.stderr)
+        self.assertNotIn("Setup complete", refused.stdout)
+        self.assertFalse(calls.exists())
+        self.assertFalse((home / "Library/LaunchAgents").exists())
+        self.assertTrue((self.root / "markers/earth").is_symlink())
+
+        env["MOCK_TOML_VALID"] = "yes"
+        accepted = self._inspect(scripts, env, input=answers)
+        self.assertEqual(accepted.returncode, 0, accepted.stdout + accepted.stderr)
+        self.assertIn("registration does not confirm a visible update", accepted.stdout)
+        self.assertIn("local.xplanet.start.plist", calls.read_text())
+
     def test_interactive_automation_uses_stub_only(self):
         scripts, env, products = self._shell_fixture()
         examples = scripts / "launchd"
@@ -951,7 +989,7 @@ color = "0xE196CE"
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn("Setup complete.", done.stdout)
         self.assertIn("No Finder Automation approval is needed", done.stdout)
-        self.assertIn("Allow a few minutes for the first desktop update", done.stdout)
+        self.assertIn("registration does not confirm a visible update", done.stdout)
         notice = "No Finder Automation approval is needed"
         self.assertEqual(done.stdout.count(notice), 1)
         self.assertLess(done.stdout.index(notice), done.stdout.index("MOCK: loading job"))
