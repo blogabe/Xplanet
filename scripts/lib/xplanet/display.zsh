@@ -465,9 +465,6 @@ source "$script_dir/lib/xplanet/desktop-agent.zsh" || return 2
 _start_xplanet() {
     local -a desktop_args
     local map_note attempt job_info registered=false desktop_label
-    desktop_find_loaded_slot ||
-        fail "two Xplanet desktop slots are registered; use stop before starting a new display"
-    desktop_label=$REPLY
     desktop_command
     if [[ "${2:-}" == native-checked && -n "${V2_POLICY_BIN:-}" ]]; then
         desktop_bind_layer "the scene could not be rebound after desktop preflight"
@@ -475,6 +472,9 @@ _start_xplanet() {
         require_desktop_layer
     fi
     command -v launchctl >/dev/null || fail "launchctl is required for the desktop"
+    desktop_find_loaded_slot ||
+        fail "two Xplanet desktop slots are registered; use stop before starting a new display"
+    desktop_label=$REPLY
     desktop_agent_preflight "${1:-}"
     if job_info=$(launchctl print "$desktop_domain/$desktop_label" 2>/dev/null); then
         if [[ ! -e "$desktop_plist" && ! -L "$desktop_plist" &&
