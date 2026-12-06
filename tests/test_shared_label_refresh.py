@@ -10,7 +10,10 @@ from totalmarker.features.clouds import run as run_clouds
 from totalmarker.features.quake import run as run_quake
 from totalmarker.features.storm import run as run_storm
 from totalmarker.http import Fetcher, Response
-from totalmarker.labels import legacy_time
+from totalmarker.labels import (
+    AURORA_PREFIX, COMPACT_NAMES, compact_labels, legacy_time, refresh_aurora,
+    render_cloud, render_norad, render_quake, render_storm, render_volcano,
+)
 from totalmarker.state import json_bytes
 from totalmarker.storm_model import Storm, StormSnapshot, TrackPoint
 from totalmarker.storm_sources import REQUIRED_GROUPS
@@ -62,6 +65,38 @@ class SharedLabelRefreshTests(Sandbox):
         settings = self.toml_config(base + '[norad]\nenabled = true\ncatalog_ids = "25544"\n')
         run_clouds(self.fs, settings, label_only=True, now=NOW)
         self.assertIn('"Satellites"', self.fs.read(settings.compact_labels).decode())
+
+    def test_aurora_before_cloud_does_not_leave_a_gap_in_the_stock_compact_stack(self):
+        settings = self.toml_config('[aurora]\nenabled = true\n')
+        rows = ""
+        for render in (render_quake, render_storm, render_volcano):
+            rows = render(rows, NOW, NOW, 100, settings.colors)
+        with patch("totalmarker.labels._aurora_label", return_value=(legacy_time(NOW), 0)):
+            rows = refresh_aurora(self.fs, rows, settings, NOW, append=True)
+            self.assertIn(f'-98 -13 "{AURORA_PREFIX}', rows)
+            rows = render_norad(rows, NOW, NOW, 100, settings.colors)
+            rows = render_cloud(rows, NOW, NOW, 100, settings.colors)
+
+            # Custom syntax or a conflicting row marks a deliberate layout.
+            custom_row = '-113 -19 "Personal marker" image=none position=pixel\n'
+            custom = refresh_aurora(self.fs, rows + custom_row, settings, NOW)
+            self.assertIn(custom_row, custom)
+            self.assertIn('-113 -13 "NORAD Information', custom)
+            custom = refresh_aurora(self.fs, rows.replace('-128 -13', '-128 -20'), settings, NOW)
+            self.assertIn('-128 -20 "Cloud Map', custom)
+            self.assertIn('-113 -13 "NORAD Information', custom)
+
+            rows = refresh_aurora(self.fs, rows, settings, NOW)
+            self.assertEqual(refresh_aurora(self.fs, rows, settings, NOW), rows)
+        compact = compact_labels(rows, dict.fromkeys(COMPACT_NAMES, 0), ok_color="Green")
+        self.assertEqual(
+            [line.split(' "', 1)[0] for line in compact.splitlines()[::3]],
+            [f'{y} -255' for y in range(-53, -129, -15)],
+        )
+        self.assertEqual(
+            [line.split('"')[1] for line in compact.splitlines()[::3]],
+            ["Quakes", "Storms", "Volcanoes", "Satellites", "Clouds", "Aurora expires"],
+        )
 
     def test_hex_healthy_color_is_shared_without_changing_warning_or_error(self):
         settings = self.toml_config(
