@@ -29,6 +29,10 @@ if [[ -n "${XPLANET_SCENE_DIRECTORY:-}" ]]; then
     desktop_args+=(-tmpdir "$XPLANET_SCENE_TMPDIR")
 fi
 desktop_configure_helper_transport
+if [[ -n "${V2_POLICY_BIN:-}" ]]; then
+    desktop_runtime_directory
+    export XPLANET_V2_STATUS_PATH="$REPLY/local.xplanet.desktop.status.plist"
+fi
 renderer_numeric_locale
 # The helper owns pacing, per-frame rendering and the pipe protocol.
 exec "$XPLANET_DESKTOP_HELPER" "$XPLANET_BIN" "${XPLANET_SCENE_DIRECTORY:-$project_root}" \

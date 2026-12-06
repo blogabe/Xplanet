@@ -123,3 +123,14 @@ Mirrored targets share their source display. A failed frame, unsupported
 display, unstable display plan or missing helper capability refuses the
 restart before launchd is touched. This is a preflight, not proof that
 the replacement launchd job has put its first frame on screen.
+
+Use `xplanet.sh health --desktop` to see the last good frame and any
+more recent failure. A failed refresh leaves the last image visible. The
+report is local and private, and a former presenter's report is not used
+for a new launchd process.
+
+When running a reviewed Configurator scene, the presenter revalidates
+the native selection before drawing. If the selected document, receipt
+or renderer changes during its run, it withholds the new frame and keeps
+the last good one. Review the scene again and restart to apply it; this
+does not stop ordinary live data updates in a custom scene.

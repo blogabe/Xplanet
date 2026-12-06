@@ -186,7 +186,12 @@ case "$switch" in
     preview|render|start|stop|earth) load_helpers display ;;
     --v2-renderer-path|--v2-configurator-context) load_helpers v2-policy ;;
     cleanup) load_helpers display wallpaper-cleanup ;;
-    health) [[ "${2:-}" != --wallpaper ]] || load_helpers wallpaper-cleanup ;;
+    health)
+        case "${2:-}" in
+            --desktop) load_helpers display ;;
+            --wallpaper) load_helpers wallpaper-cleanup ;;
+        esac
+        ;;
     restart)
         if (( $# > 1 )); then
             [[ $# == 2 && "$2" == --cleanup ]] || fail "restart accepts only --cleanup"
@@ -323,11 +328,15 @@ case "$switch" in
         ;;
     health)
         shift
-        if [[ "${1:-}" == --wallpaper ]]; then
+        if [[ "${1:-}" == --desktop ]]; then
+            (( $# == 1 )) || fail "health --desktop must be used on its own"
+            desktop_frame_health
+        elif [[ "${1:-}" == --wallpaper ]]; then
             (( $# == 1 )) || fail "health --wallpaper must be used on its own"
             wallpaper_cleanup_python health
         elif [[ $# == 1 && ( "$1" == --help || "$1" == -h ) ]]; then
             "$script_dir/run-totalmarker" health "$@" || exit $?
+            print -- 'macOS only: xplanet.sh health --desktop reports the managed desktop frame status.'
             print -- 'macOS only: xplanet.sh health --wallpaper reports gallery and cache storage.'
         else
             "$script_dir/run-totalmarker" health "$@"

@@ -3,6 +3,67 @@ import AppKit
 import ColorSync
 import Darwin
 
+/// A bounded snapshot, not a log or a second source of launchd ownership.
+private struct DesktopFrameReport: Encodable {
+    let schema = 1
+    let pid = getpid()
+    let renderer: String
+    let scene: String?
+    var phase = "starting"
+    var canvas: String?
+    var attempted: String?
+    var presented: String?
+    var issue: String?
+
+    init(_ configuration: Configuration) {
+        renderer = Self.safe(configuration.renderer.path)
+        scene = configuration.renderArgs.enumerated().first {
+            $0.element == "--scene" || $0.element == "--reactive"
+        }.flatMap { row in
+            guard row.offset + 1 < configuration.renderArgs.count else { return nil }
+            return Self.safe(configuration.renderArgs[row.offset + 1])
+        }
+    }
+
+    static func safe(_ value: String) -> String {
+        String(value.prefix(1024).unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) })
+    }
+
+    static func localURL(_ path: String?) -> URL? {
+        guard let path, path.hasPrefix("/"), path.utf8.count < 4096 else { return nil }
+        let url = URL(fileURLWithPath: path)
+        guard url.lastPathComponent == "local.xplanet.desktop.status.plist" else { return nil }
+        let directory = url.deletingLastPathComponent()
+        let capacity = confstr(_CS_DARWIN_USER_TEMP_DIR, nil, 0)
+        guard capacity > 1, capacity < 4096 else { return nil }
+        var configuredPath = [CChar](repeating: 0, count: capacity)
+        guard confstr(_CS_DARWIN_USER_TEMP_DIR, &configuredPath, capacity) == capacity else { return nil }
+        let bytes = configuredPath.dropLast().map { UInt8(bitPattern: $0) }
+        guard let configured = String(bytes: bytes, encoding: .utf8),
+              URL(fileURLWithPath: configured, isDirectory: true).resolvingSymlinksInPath().path == directory.path else {
+            return nil
+        }
+        var details = stat()
+        guard lstat(directory.path, &details) == 0, details.st_uid == geteuid(),
+              details.st_mode & (S_IFMT | 0o777) == (S_IFDIR | 0o700) else { return nil }
+        return url
+    }
+
+    func publish(to url: URL) throws {
+        let bytes = try PropertyListEncoder().encode(self)
+        guard bytes.count <= 64 * 1024 else { throw Failure("oversized desktop report") }
+        let directory = url.deletingLastPathComponent()
+        let temporary = directory.appendingPathComponent(".xplanet-desktop-\(UUID().uuidString).tmp")
+        let descriptor = open(temporary.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
+        guard descriptor >= 0 else { throw Failure("cannot create temporary desktop report") }
+        defer { try? FileManager.default.removeItem(at: temporary) }
+        let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        try file.write(contentsOf: bytes)
+        try file.close()
+        guard rename(temporary.path, url.path) == 0 else { throw Failure("cannot publish desktop report") }
+    }
+}
+
 @MainActor
 final class Layer: NSObject, NSApplicationDelegate {
     private struct Screen {
@@ -16,6 +77,7 @@ final class Layer: NSObject, NSApplicationDelegate {
     private final class Surface {
         let view = NSImageView()
         let window: NSWindow
+        var readyKey: DisplayFrameKey?
 
         @MainActor
         init(_ screen: NSScreen) {
@@ -54,9 +116,14 @@ final class Layer: NSObject, NSApplicationDelegate {
     private var failures: [DisplayFrameKey: String] = [:]
     private var lastInventoryWarnings: [String] = []
     private var finished = false
+    private let statusURL: URL?
+    private var status: DesktopFrameReport
+    private var warnedStatus = false
 
     init(_ configuration: Configuration) {
         self.configuration = configuration
+        status = DesktopFrameReport(configuration)
+        statusURL = DesktopFrameReport.localURL(ProcessInfo.processInfo.environment["XPLANET_V2_STATUS_PATH"])
         let queue = DispatchQueue(label: "org.xplanet.desktop.render", qos: .utility)
         worker = queue
         let setting = ProcessInfo.processInfo.environment["XPLANET_V2_WARM"]
@@ -96,7 +163,37 @@ final class Layer: NSObject, NSApplicationDelegate {
         }
         RunLoop.main.add(refreshTimer, forMode: .common)
         timer = refreshTimer
+        publishStatus()
         refresh()
+    }
+
+    private func publishStatus() {
+        guard let statusURL else { return }
+        do { try status.publish(to: statusURL); warnedStatus = false }
+        catch {
+            if !warnedStatus { note("desktop status could not be recorded") }
+            warnedStatus = true
+        }
+    }
+
+    private func recordStatus(issue: String?) {
+        let now = ISO8601DateFormatter().string(from: Date())
+        status.attempted = now
+        if let issue {
+            status.issue = DesktopFrameReport.safe(issue)
+        } else {
+            status.presented = now
+            if failures.isEmpty { status.issue = nil }
+        }
+        status.canvas = plan.targets.map { $0.key.fit?.source.argument ?? configuration.placement?.source.argument
+            ?? $0.canvas.argument }.joined(separator: ", ")
+        let active = !plan.targets.isEmpty && plan.targets.allSatisfy { surfaces[$0.id]?.readyKey == $0.key }
+        if !failures.isEmpty {
+            status.phase = status.presented == nil ? "waiting for a good frame" : "holding a good frame"
+        } else {
+            status.phase = active ? "displaying" : "starting"
+        }
+        publishStatus()
     }
 
     private func observe(_ center: NotificationCenter, _ name: Notification.Name, _ event: Event) {
@@ -263,6 +360,7 @@ final class Layer: NSObject, NSApplicationDelegate {
             }
             _ = plan.complete(ticket)
         }
+        try configuration.checkReviewUnchanged()
         let (final, _, finalRejected) = currentScreens(for: configuration)
         guard finalRejected == 0, final.map(\.target) == inventory.map(\.target) else {
             throw Failure("display geometry changed during preflight; retry when the displays are stable")
@@ -272,15 +370,20 @@ final class Layer: NSObject, NSApplicationDelegate {
     nonisolated private static func frame(for ticket: DisplayPlan.Render, configuration: Configuration,
                                           transport: DesktopTransport, preferred: Canvas?,
                                           cancellation: Cancellation, recordHash: Bool) throws -> Frame {
+        try configuration.verifyReview(cancellation: cancellation)
+        let frame: Frame
         if let fit = ticket.key.fit {
-            return try configuration.renderFitted(fit, on: ticket.canvas,
-                                                  cancellation: cancellation, recordHash: recordHash)
+            frame = try configuration.renderFitted(fit, on: ticket.canvas,
+                                                   cancellation: cancellation, recordHash: recordHash)
+        } else {
+            let placement = configuration.placement
+            let rendered = try transport.render(canvas: placement?.source ?? ticket.canvas,
+                                                preferred: placement?.source ?? preferred,
+                                                cancellation: cancellation, recordHash: recordHash)
+            frame = try placement.map { try rendered.positioned($0, on: ticket.canvas) } ?? rendered
         }
-        let placement = configuration.placement
-        let frame = try transport.render(canvas: placement?.source ?? ticket.canvas,
-                                         preferred: placement?.source ?? preferred,
-                                         cancellation: cancellation, recordHash: recordHash)
-        return try placement.map { try frame.positioned($0, on: ticket.canvas) } ?? frame
+        try configuration.checkReviewUnchanged()
+        return frame
     }
 
     private func reconcileScreens() {
@@ -371,7 +474,13 @@ final class Layer: NSObject, NSApplicationDelegate {
         let canPresent = plan.complete(ticket)
         renderCancellation = nil
         if canPresent {
-            switch result {
+            let checked = result.flatMap { frame in
+                Result {
+                    try configuration.checkReviewUnchanged()
+                    return frame
+                }
+            }
+            switch checked {
             case .success(let frame):
                 failures.removeValue(forKey: ticket.key)
                 let image = NSImage(cgImage: frame.image, size: .zero)
@@ -384,6 +493,7 @@ final class Layer: NSObject, NSApplicationDelegate {
                         surface.window.setFrame(current.screen.frame, display: true)
                     }
                     surface.window.orderBack(nil)
+                    surface.readyKey = ticket.key
                     if configuration.attempts > 0 {
                         let backing = surface.view.convertToBacking(surface.view.bounds)
                         let renderCanvas = configuration.placement?.source ?? ticket.key.fit?.source ?? ticket.canvas
@@ -391,6 +501,7 @@ final class Layer: NSObject, NSApplicationDelegate {
                     }
                     successfulFrames += 1
                 }
+                recordStatus(issue: nil)
                 if let assetSnapshot {
                     refreshPolicy?.displayed(at: ProcessInfo.processInfo.systemUptime, assets: assetSnapshot)
                 }
@@ -403,6 +514,7 @@ final class Layer: NSObject, NSApplicationDelegate {
                     note("rejected \(plan.passes): \(failure) [\(ticket.canvas.argument)]")
                 }
                 failures[ticket.key] = failure
+                recordStatus(issue: "\(failure) [\(ticket.canvas.argument)]")
                 if assetSnapshot != nil { refreshPolicy?.failed(at: ProcessInfo.processInfo.systemUptime) }
             }
         }
@@ -515,7 +627,11 @@ do {
         // Offline transport/decoder check; doesn't open a window or contact the wallpaper agent.
         let canvas = try Canvas(argument: arguments[1])
         arguments.removeFirst(2)
-        let frame = try Configuration(arguments).render(canvas: canvas, cancellation: Cancellation(), recordHash: true)
+        let configuration = try Configuration(arguments)
+        let cancellation = Cancellation()
+        try configuration.verifyReview(cancellation: cancellation)
+        let frame = try configuration.render(canvas: canvas, cancellation: cancellation, recordHash: true)
+        try configuration.checkReviewUnchanged()
         print(frame.hash ?? "")
     } else {
         try MainActor.assumeIsolated {

@@ -1,12 +1,21 @@
+# Shared by the managed launch lock and desktop status. It is never sourced
+# from a scene, an environment override or a launchd plist.
+desktop_runtime_directory() {
+    local runtime
+    runtime=$(getconf DARWIN_USER_TEMP_DIR) || fail "cannot locate this user's local runtime directory"
+    [[ -n "$runtime" && "$runtime" == /* && "$runtime" != *[[:cntrl:]]* ]] || fail "invalid desktop runtime directory"
+    runtime=${runtime:A}
+    [[ -d "$runtime" && ! -L "$runtime" && -O "$runtime" && "$(/usr/bin/stat -f %Lp "$runtime")" == 700 ]] || fail "desktop runtime directory must be private and user-owned"
+    REPLY="$runtime"
+}
+
 # Serialize this user's one desktop service across checkouts. No Python/PID DB.
 # Keep the stable file: unlinking a held lock could create two independent locks.
 desktop_lifecycle() (
     local runtime lock before after lifecycle_fd
     zmodload zsh/system && zsystem supports flock || fail "native zsh file locking is required for desktop lifecycle"
-    runtime=$(getconf DARWIN_USER_TEMP_DIR) || fail "cannot locate this user's local runtime directory"
-    [[ -n "$runtime" && "$runtime" == /* && "$runtime" != *[[:cntrl:]]* ]] || fail "invalid desktop runtime directory"
-    runtime=${runtime:A}
-    [[ -d "$runtime" && ! -L "$runtime" && -O "$runtime" && "$(/usr/bin/stat -f %Lp "$runtime")" == 700 ]] || fail "desktop runtime directory must be private and user-owned"
+    desktop_runtime_directory
+    runtime="$REPLY"
     lock="$runtime/local.xplanet.desktop.lock"
     if [[ ! -e "$lock" && ! -L "$lock" ]]; then
         (umask 077; setopt noclobber; : > "$lock") 2>/dev/null ||

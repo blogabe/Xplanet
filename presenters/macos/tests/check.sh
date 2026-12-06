@@ -22,6 +22,7 @@ capabilities=$("$helper" --capabilities)
 printf '%s\n' "$capabilities" | grep -qx 'Warm frame transport: 1'
 printf '%s\n' "$capabilities" | grep -qx 'Desktop placement: 1'
 printf '%s\n' "$capabilities" | grep -qx 'Desktop centered fit: 1'
+printf '%s\n' "$capabilities" | grep -qx 'Desktop native preflight: 1'
 printf '%s\n' 'PASS: headless helper advertises exact warm transport capability'
 cd "$scratch/scene"
 
@@ -50,6 +51,40 @@ fit=$(XPLANET_V2_CENTER_FIT=2x1 "$helper" --check-centered-fit 64x40 32x20 "$scr
 grep -q 'pixelWidth: 64$' "$scratch/fit-size"
 grep -q 'pixelHeight: 40$' "$scratch/fit-size"
 printf '%s\n' 'PASS: centered frame and logical label scale passed through the headless presenter'
+
+# The receipt contract is a single pathname. A replacement while the
+# renderer is working must discard even a well-formed image.
+mkdir -p "$scratch/scene/config"
+printf 'reviewed before launch\n' > "$scratch/scene/config/desktop-v2.scene"
+printf 'fixture scene\n' > "$scratch/scene/config/reviewed.toml"
+cat > "$scratch/review-renderer" <<'SHREVIEW'
+#!/bin/sh
+set -eu
+root=$(CDPATH= cd -- "${0%/*}/scene" && pwd -P)
+case "$1" in
+    --toml-handoff-v1)
+        printf '%s\n' "$root/config/reviewed.toml"
+        ;;
+    --frame-pipe)
+        cat "${0%/*}/fit-source.png"
+        if [ "${FIXTURE_REVIEW_CHANGE:-0}" = 1 ]; then
+            printf 'edited during render\n' >> "$root/config/reviewed.toml"
+        fi
+        ;;
+    *) exit 2 ;;
+esac
+SHREVIEW
+chmod 700 "$scratch/review-renderer"
+export XPLANET_V2_REVIEW_ROOT=$(pwd -P)
+"$helper" --check-frame 64x32 "$scratch/review-renderer" "$PWD" 1 5 1 -- --scene "$XPLANET_V2_REVIEW_ROOT/config/reviewed.toml" >/dev/null
+if FIXTURE_REVIEW_CHANGE=1 "$helper" --check-frame 64x32 "$scratch/review-renderer" "$PWD" 1 5 1 -- --scene "$XPLANET_V2_REVIEW_ROOT/config/reviewed.toml" > "$scratch/review-out" 2> "$scratch/review-err"; then
+    echo 'unexpected success for a reviewed scene edited during its render' >&2
+    exit 1
+fi
+[ ! -s "$scratch/review-out" ]
+grep -q 'reviewed desktop scene changed; review it again and restart' "$scratch/review-err"
+unset XPLANET_V2_REVIEW_ROOT
+printf '%s\n' 'PASS: reviewed scenes remain bound through native frame publication'
 
 if [ -n "$renderer" ]; then
     # Small asymmetric image with varied channels, no dependency on

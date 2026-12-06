@@ -241,6 +241,7 @@ v2_desktop_command() {
             fail "native TOML receipt did not return a real checkout scene"
         V2_REACTIVE=''
         V2_SCENE_ROOT="$project_root"
+        V2_REVIEW_ROOT="$project_root"
         desktop_args=(--scene "$V2_SCENE" --project-root "$V2_SCENE_ROOT")
     elif [[ -n "$V2_REACTIVE" ]]; then
         [[ -f "$V2_REACTIVE" && ! -L "$V2_REACTIVE" && "${V2_REACTIVE:A}" == "$V2_REACTIVE" ]] ||

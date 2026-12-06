@@ -244,12 +244,13 @@ desktop_command() {
     # Reviewed scene revisions do not source personal shell definitions.
     unset XPLANET_V2_WARM XPLANET_DESKTOP_TRANSPORT XPLANET_DESKTOP_REFRESH_WATCH
     unset XPLANET_V2_REFRESH_WATCH XPLANET_V2_REFRESH_MOTION XPLANET_V2_PLACEMENT
-    unset XPLANET_V2_CENTER_FIT
+    unset XPLANET_V2_CENTER_FIT XPLANET_V2_STATUS_PATH XPLANET_V2_REVIEW_ROOT
     V2_PLACEMENT='' V2_PLACEMENT_CANVAS=''
     V2_FIT='' V2_FIT_CANVAS=''
     XPLANET_DESKTOP_TRANSPORT=one-shot
     XPLANET_DESKTOP_REFRESH_WATCH=''
     V2_WATCH=''
+    V2_REVIEW_ROOT=''
     V2_SCENE=''
     V2_REACTIVE=''
     V2_POLICY_BIN=''
@@ -347,6 +348,9 @@ desktop_configure_helper_transport() {
         else
             print -u2 -- "xplanet desktop: the packaged helper does not advertise asset watching; using the fixed refresh interval"
         fi
+    fi
+    if [[ -n "${V2_REVIEW_ROOT:-}" ]]; then
+        export XPLANET_V2_REVIEW_ROOT="$V2_REVIEW_ROOT"
     fi
     if [[ -n "${V2_PLACEMENT:-}" ]]; then
         export XPLANET_V2_PLACEMENT="$V2_PLACEMENT_CANVAS$V2_PLACEMENT"
@@ -510,6 +514,59 @@ _start_xplanet() {
         fail "desktop job changed or has an unverified registration; start was not requested"
     launchctl kickstart "$desktop_domain/$desktop_label" || fail "could not start desktop job"
     interactive_note "Xplanet desktop start requested; launchd accepted the request. Rendering is asynchronous."
+}
+
+# Report only the record belonging to our presently owned launchd job.
+# Never use a record as authority to signal a PID or change job ownership.
+desktop_frame_health() {
+    local info pid runtime status_file snapshot field value
+    desktop_agent_paths read
+    if ! info=$(launchctl print "$desktop_domain/$desktop_label" 2>/dev/null); then
+        print -- "Desktop: not registered"
+        return 0
+    fi
+    if ! desktop_job_owned "$info" || [[ "$REPLY" != "$project_root" ]]; then
+        print -u2 -- "Desktop: a job is registered, but this checkout does not own it"
+        return 2
+    fi
+    if ! desktop_job_reports_running "$info"; then
+        print -- "Desktop: registered, not running"
+        return 0
+    fi
+    pid=$(/usr/bin/awk '$1 == "pid" && $2 == "=" {n++; pid=$3}
+        END {if (n != 1 || pid !~ /^[0-9]+$/) exit 1; print pid}' <<< "$info") ||
+        fail "owned desktop job did not report a single PID"
+    desktop_runtime_directory
+    runtime="$REPLY"
+    status_file="$runtime/local.xplanet.desktop.status.plist"
+    if [[ ! -f "$status_file" || -L "$status_file" || ! -O "$status_file" ||
+        "$(/usr/bin/stat -f %z "$status_file")" != <1-65536> ||
+        "$(/usr/bin/stat -f %Lp "$status_file")" != 600 ]]; then
+        print -u2 -- "Desktop: running; no bounded frame report from its presenter yet"
+        return 2
+    fi
+    # Parse all fields from the same immutable snapshot, not several generations.
+    if ! snapshot=$(/usr/bin/plutil -convert xml1 -o - "$status_file" 2>/dev/null) ||
+       [[ "$(/usr/bin/plutil -extract schema raw -expect integer -o - - 2>/dev/null <<< "$snapshot")" != 1 ||
+          "$(/usr/bin/plutil -extract pid raw -expect integer -o - - 2>/dev/null <<< "$snapshot")" != "$pid" ]]; then
+        print -u2 -- "Desktop: running; waiting for a current frame report"
+        return 2
+    fi
+    local display_phase=''
+    for field in phase renderer scene canvas attempted presented issue; do
+        value=$(/usr/bin/plutil -extract "$field" raw -expect string -o - - 2>/dev/null <<< "$snapshot") || continue
+        [[ "$value" != *[[:cntrl:]]* ]] || continue
+        case "$field" in
+            phase) print -r -- "Desktop: $value"; display_phase=$value ;;
+            renderer) print -r -- "Renderer: $value" ;;
+            scene) print -r -- "Scene: $value" ;;
+            canvas) print -r -- "Display frame sizes: $value" ;;
+            attempted) print -r -- "Last render result (UTC): $value" ;;
+            presented) print -r -- "Last good frame (UTC): $value" ;;
+            issue) print -r -- "Latest failure: $value" ;;
+        esac
+    done
+    [[ "$display_phase" == displaying ]]
 }
 
 # An idle fileless helper has no Xplanet renderer child. The owned GUI job,
