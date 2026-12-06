@@ -3,6 +3,23 @@
 Use this guide for macOS setup, desktop control and troubleshooting. For Linux or
 data-only use, see [standalone TotalMarker](totalmarker-standalone.md).
 
+## Quick start
+
+1. Install through the [README one-liner](../README.md#install-on-macos), or clone
+   into a new directory and run `./scripts/xplanet.sh` for guided management.
+2. Follow Guided setup: prepare personal files, choose data sources and review
+   the proposed schedules. Keep unconfigured products disabled; cloud access
+   needs your source and credentials. Volcanoes use automatic source selection.
+3. Accept the optional start offer, or run `./scripts/xplanet.sh start` afterward.
+   This asks launchd to run the configured renderer; it does not certify a frame.
+4. Expect the live desktop to update asynchronously. If it does not, inspect
+   `logs/xplanet-error.log` before retrying.
+5. Run `./scripts/xplanet.sh health` for saved data status. Only an explicit
+   `health --live` checks provider access. Failed refreshes retain older output.
+6. To explore scenes independently, run `./scripts/xplanet.sh config` and
+   confirm the one-time preparation if prompted. Saving, selecting and restarting
+   are separate actions; the [studio guide](configurator/user-guide.md) explains them.
+
 ## TotalMarker timing units
 
 In `config/totalmarker.toml`, use whole units as named in each key:
@@ -56,23 +73,6 @@ last good cluster layer. Invalid feed responses do not replace either layer.
 TotalMarker retires unused sprites from known managed layers after a later
 successful cluster refresh, giving an in-progress render time to finish.
 It does not scan for or remove unrelated images.
-
-## Quick start
-
-1. Install through the [README one-liner](../README.md#install-on-macos), or clone
-   into a new directory and run `./scripts/xplanet.sh` for guided management.
-2. Follow Guided setup: prepare personal files, choose data sources and review
-   the proposed schedules. Keep unconfigured products disabled; cloud access
-   needs your source and credentials. Volcanoes use automatic source selection.
-3. Accept the optional start offer, or run `./scripts/xplanet.sh start` afterward.
-   This asks launchd to run the configured renderer; it does not certify a frame.
-4. Expect the live desktop to update asynchronously. If it does not, inspect
-   `logs/xplanet-error.log` before retrying.
-5. Run `./scripts/xplanet.sh health` for saved data status. Only an explicit
-   `health --live` checks provider access. Failed refreshes retain older output.
-6. To explore scenes independently, run `./scripts/xplanet.sh config` and
-   confirm the one-time preparation if prompted. Saving, selecting and restarting
-   are separate actions; the [studio guide](configurator/user-guide.md) explains them.
 
 ## Choose a cloud provider
 
@@ -461,17 +461,18 @@ for manual launches; historical scene metadata does not add names to Stop's scop
 
 ### Fileless desktop
 
-The managed desktop requires macOS 13 or newer. On macOS 11 or 12, do not run
-`update` across this transition: the launcher checkout can advance even if the
-new renderer cannot be installed. Keep your existing compatible renderer and
-launcher together. If you already updated, stop the managed job and restore
-your backed-up launcher and its matching LaunchAgents, along with the
-compatible renderer if it was replaced. Keep your local configuration and
-assets. If you have no launcher backup, use a separate checkout of
-[the last pre-fileless launcher](https://github.com/blogabe/Xplanet/tree/571826a2af50649045f7d17d61d2965d1cfbde22)
-with the compatible renderer already installed, and copy your own config into it
-before starting. This is recovery for existing installs, not a claim that
-current Homebrew can install the older formula on those systems.
+The default Xplanet 2 Homebrew installation is supported on Apple silicon
+with macOS Sequoia (15) or later. The standalone presenter's macOS 13
+build target is not a guarantee for the packaged renderer or desktop.
+The legacy 1.6.2 formula declares a macOS 13 minimum; current Homebrew
+support and dependency availability are separate requirements. On older
+systems, keep the known-compatible launcher and renderer together.
+If an update moved the launcher past its renderer, stop the job and restore
+the backed-up launcher, renderer and LaunchAgents while keeping your local
+configuration and assets. If no launcher backup exists, use a separate checkout
+of [the last pre-fileless launcher](https://github.com/blogabe/Xplanet/tree/571826a2af50649045f7d17d61d2965d1cfbde22)
+only with its compatible renderer already installed, and copy your config
+into it before starting.
 
 `scripts/xplanet.sh start` displays the configured scene on the main display
 without writing wallpaper images or changing your macOS wallpaper. Stopping
@@ -492,26 +493,15 @@ compatible textures in the active scene. With a reduced-codec renderer, start,
 restart and setup's automation step check resolved map files for unsupported
 formats before changing the desktop or job registrations.
 
-For a local trial with the packaged macOS v2 renderer and helper, set
-`XPLANET_DESKTOP_TRANSPORT=warm-png` in your own `config/xp.def` and run
-`scripts/xplanet.sh restart`. The default is `one-shot` PNG. The optional
-`warm-rgbx` value tries uncompressed RGBX on the preferred canvas; other
-canvases and frames over its byte limit use one-shot PNG. If the adjacent
-helper does not advertise warm transport, or the warm renderer is unavailable,
-the desktop uses the one-shot path. The launcher ignores injected warm
-environment variables. Reviewed Configurator desktop revisions and finite
-`render`/`preview` commands remain unchanged. This setting does not alter
-the selected renderer, presenter's refresh schedule, or LaunchAgent.
-
-To refresh early when specific local assets change, add
-`XPLANET_DESKTOP_REFRESH_WATCH=images/earth.png` to the same owned local
-`config/xp.def`. For several files, supply up to 64 project-relative
-paths in a newline-separated quoted value. The helper checks after a
-30-second minimum and keeps the five-minute refresh as a fallback.
-Paths may point to symlinks inside the checkout, such as a monthly map
-link. Without this setting, or with an older helper, refresh remains
-on the fixed interval. This option is not applied to reviewed
-Configurator desktop revisions.
+For Xplanet 2, set `transport = "warm-png"` in the `[desktop]` table of
+`config/launcher.toml` and restart to opt into the persistent worker.
+The default is one-shot PNG; `warm-rgbx` tries uncompressed RGBX on the
+preferred canvas. Other canvases can use one-shot PNG. Set `[desktop].watch`
+for selected project-relative assets if you want an early refresh on
+changes. See [Xplanet 2 configuration](launcher-config-migration.md) for
+transport examples. Without a watch list, the fixed interval still applies.
+See the [launcher template](../config/launcher.example.toml) for the watch list. Scoped legacy settings
+for the 1.6.2 renderer do not configure Xplanet 2.
 
 If a previous config contains `XPLANET_WALLPAPER_BACKEND`, remove that former
 setting from `xp.def`. It no longer selects a backend. After updating, run
@@ -972,7 +962,8 @@ for `aurora` refresh results and forecast timestamps.
 
 ### Homebrew install and upgrade
 
-From a fresh checkout on macOS, install the standard Xplanet 2 package:
+From a fresh checkout on Apple silicon with macOS Sequoia (15) or later,
+install the standard Xplanet 2 package:
 
 ```zsh
 ./scripts/xplanet.sh install --defaults

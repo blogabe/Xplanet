@@ -13,9 +13,8 @@ Neither upstream work is relicensed by this project’s license.
 
 ## Bundled runtime assets
 
-All finished textures remain bundled, including the planetary collection. Source
-records from the retired project guide, preserved archive READMEs and the primary
-references below provide attribution and terms. The retired guide URLs are recorded
+The bundled textures include optional planetary maps. The original map guide,
+source archive notes and the references below record attribution and terms. The retired guide URLs are recorded
 at the end of this page for provenance, not as current instructions.
 
 | Files / family | Source and credit | Terms / mapping limits |
@@ -35,16 +34,9 @@ comments; those data are not relicensed here. Live [Xeric cloud imagery](https:/
 is acquired by each configured subscriber, not bundled from a user's download;
 subscription access does not grant this project blanket redistribution rights.
 
-The raw GEBCO JPEG is now at `maps/bathymetry/gebco_bathy.21601x10801.jpg`
-(previously `assets/maps/other/gebco_bathy.21601x10801.jpg`). Update any custom
-references to the old path explicitly. Setup does not link this JPEG or rewrite
-custom links; its separate monthly and bump-map links are unchanged.
+## Additional map source credits
 
-## Preserved working sources
-
-Source tiles, the stitching script, a duplicate composite and five source ZIPs
-are local development material, outside the current public tree. Their archive
-READMEs preserve these additional source details:
+These source archive notes provide attribution for the relevant map variants.
 
 - `JestrEarthSpecular PNG.zip`: Jestr; NASA `landcover.E` / `landcover.W` inputs and hand edits.
 - `EarthSpec.zip`: JohnVV collection; its README tentatively identifies a 2004 Blue Marble source.
@@ -52,10 +44,7 @@ READMEs preserve these additional source details:
 - `2k4k8k.EarthNight.zip`: John K. Van Vliet's colour/cleanup work; NOAA NGDC / US Air Force DMSP `F162009.v4b.avg_lights_x_pct` inputs.
 - `earth-nightlights-hs.zip`: `2000_human_settlements_version1.tar` input and documented rescaling/colour processing; author not identified in that README.
 
-These are credits/source records, not a common redistribution license. The local
-preservation manifest records original paths, hashes and Git modes for restoration.
-Removing them from the current tree does not remove old Git history or necessarily
-reduce a full clone's size.
+These are credits and source records, not a common redistribution license.
 
 ## Retired guide references
 
