@@ -1,0 +1,18 @@
+# Editable Earth starter for Xplanet 2. Paths are relative to the checkout.
+# This is separate from the renderer package's installed stock desktop scene.
+schema_version = 1
+
+[target]
+body = "earth"
+
+[camera]
+projection = "orthographic"
+latitude_deg = 20
+longitude_deg = -105
+
+[maps]
+day = "maps/world/world.200412.3x5400x2700.png"
+
+[output]
+width = 960
+height = 600

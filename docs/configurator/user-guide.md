@@ -1,12 +1,12 @@
 # Scene studio user guide
 
-For the current Configurator JSON editor, see [Edit renderer v2 scenes](declarative-scenes.md).
+Bare `config` and the Configurator menu now open the [Xplanet 2 TOML editor](declarative-scenes.md). This guide covers the explicit 1.x studio.
 
 The configurator lets you explore Earth, planets and supported moons, preview a
 scene, and save a new native Xplanet configuration. It is an editor, not an installer
 or a desktop supervisor. **Save**, **select for next start**, and **restart** are
-separate operations. Bare `xplanet.sh` opens management; choose Configurator to
-enter this editor. The keys below describe the scene studio, not management.
+separate operations. The keys below describe the 1.x studio, not the default
+TOML editor or management.
 
 Read this guide inside the studio with **Help / F1**, or print it without starting
 Python, installing packages or opening the editor:
@@ -24,15 +24,14 @@ From a complete checkout, you need Python 3.11+, an installed Xplanet with PNG
 support, and the shipped assets. Permanent desktop setup, personal xp.def/xp.conf,
 TotalMarker configuration and registered jobs are not required for exploration.
 
-Run `./scripts/xplanet.sh config` in an interactive terminal, or choose
-**Configurator** in management. The first time, it offers to prepare a private
-environment. Nothing downloads until you answer yes. To prepare separately
-or before opening a specific view, run `./scripts/xplanet.sh config --prepare`.
+Run `./scripts/xplanet.sh config --legacy-1.6` in an interactive terminal.
+If you have not prepared the private editor environment, run
+`./scripts/xplanet.sh config --prepare` first. Nothing installs globally.
 Updates and desktop setup do not download UI dependencies.
 
 ```sh
 # For a renderer outside PATH, once the environment is ready:
-./scripts/xplanet.sh config --renderer /absolute/path/to/xplanet
+./scripts/xplanet.sh config --legacy-1.6 --renderer /absolute/path/to/xplanet
 ```
 
 Preparation uses the compatible interpreter from
@@ -52,9 +51,9 @@ For a first experiment, choose **Stock scenes…**, filter a name such as
 `moon-from-earth` or `saturn-rings`, inspect its summary and **Open selected**. The scene details scroll
 separately, so **Open selected** and **Back** stay visible.
 Stock files are starting points; your changes save under a new user-scene name.
-For offline Moon, Mars, Titan and Venus overlays on the bundled maps, choose
-**Planetary stock scenes…** in the studio with a v2 renderer; see
-[planetary stock scenes](stock-scenes.md#planetary-stock-scenes-for-xplanet-2).
+For offline Moon, Mars, Titan and Venus overlays, open the TOML files
+listed under [planetary stock scenes](stock-scenes.md#planetary-stock-scenes-for-xplanet-2)
+with the v2 editor instead.
 Their `.def` files use illustrative `/path/to/xplanet` executable and `/xplanet`
 asset-root metadata, not installation instructions. Opening a scene retains your
 current renderer choice; saving a new copy records that validated executable.

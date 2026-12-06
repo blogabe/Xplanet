@@ -1,7 +1,12 @@
 # Edit renderer v2 scenes
 
-Use the declarative editor when you want to work directly with a renderer
-v2 TOML scene, including a `.scene.toml` created by the legacy importer.
+Run `./scripts/xplanet.sh config` or choose **Configurator** in management
+to open the Xplanet 2 TOML editor. It uses the checkout's v2 renderer and
+opens the selected project scene. On a stock desktop or a new checkout, it
+opens a project-local Earth starter so you can preview and save a copy
+without writing into the installed renderer package.
+
+You can also open a specific TOML scene, including one created by the importer.
 JSON remains supported for machine-authored scenes. The editor does not
 change older `xp.conf`/`xp.def` views or start the desktop display.
 
@@ -37,8 +42,9 @@ relative assets still work. It will not overwrite a file or symlink.
 A copy can hold unfinished edits; use **Validate** to check it. The
 editor does not automatically save or activate a scene. Preview limits
 are 40 MiB encoded and 16 Mi pixels; for larger scenes, use the renderer
-CLI directly. The original Configurator mode is still available with
-`config` or `config --view`.
+CLI directly. The 1.x studio is still available with
+`config --legacy-1.6` (or `config --view` for an explicit legacy file);
+it requires a 1.x renderer.
 
 ### Select a TOML scene for the desktop
 

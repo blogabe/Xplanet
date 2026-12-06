@@ -194,7 +194,7 @@ class SceneSession:
     async def _invoke(self, text, *, validate, timeout):
         if self.workspace.busy:
             raise ValueError("A scene operation is already running.")
-        if self.renderer is None:
+        if not self.renderer:
             raise ValueError(
                 "Choose an installed Rust v2 renderer using config --scene FILE --renderer BINARY."
             )

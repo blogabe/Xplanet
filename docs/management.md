@@ -296,12 +296,12 @@ and the optional start offer, new/partial flows acknowledge the summary and exit
 return to management. macOS may show a notice for the background job; it does
 not need permission to control Finder.
 
-`config` opens the separate [scene studio](configurator/user-guide.md). Prepare
-its isolated dependencies explicitly; missing prerequisites leave management usable.
-Saving, [selecting for next start](configurator/apply-design.md) and restarting are
-separate actions. Closing or interrupting the editor does not roll back completed
-saves/selections; see [exit and recovery](configurator/recovery.md). Management
-retains installation, schedules and desktop lifecycle.
+`config` and the Configurator menu open the
+[Xplanet 2 TOML editor](configurator/declarative-scenes.md). The editor can guide
+you through private dependency preparation, and missing prerequisites leave
+management usable. Saving, selecting for next start and restarting are
+separate actions. For the 1.x studio and its recovery tools, use
+`config --legacy-1.6`. Management retains installation, schedules and lifecycle.
 
 Setup's apply-mode exit status is explicit: **0 completed**, **3 cancelled or
 stopped**, **1 failed core steps**, **2 invalid setup or ended input**. Exit 3 is

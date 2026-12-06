@@ -117,7 +117,7 @@ shell environment.
 
 Run `./scripts/xplanet.sh --help` for the current command list. Commands work from
 any directory. Bare `./scripts/xplanet.sh` opens [terminal management](docs/management.md);
-`config` opens the separate scene studio: reopen a saved view, preview,
+`config` opens the Xplanet 2 scene editor: reopen a TOML scene, preview,
 save a new copy or cancel; explicitly select a reviewed scene separately from restart. See [Configurator](docs/configurator/README.md)
 for its explicit isolated-runtime preparation and current limits. Management also offers
 [TotalMarker interpreter selection](docs/python-runtime.md): Homebrew is recommended,
@@ -129,7 +129,7 @@ with uv-managed Python available as an explicit choice. Guided setup also offers
 | `bootstrap` | Clone into a new `~/.xplanet`, then run install (Homebrew required) |
 | `install` | Install Xplanet and Python, then run setup |
 | `setup [--dry-run\|--check]` | Prepare or inspect this installation |
-| `config [--prepare]` | Open the scene studio; explicitly prepare its isolated UI if needed |
+| `config [--prepare]` | Open the TOML editor; use `--legacy-1.6` for the old studio |
 | `update` | Fast-forward Git, then reinstall Xplanet if the tap formula changed |
 | `start` / `stop` / `restart` | Start, stop, or restart the desktop display |
 | `cleanup [--dry-run]` | Preview or manually remove old Xplanet wallpaper cache files |

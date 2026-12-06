@@ -98,10 +98,20 @@ def rgb_from_png(raw):
     return bytes(pixels)
 
 
-async def edit_preview(launcher, scene, renderer, *, project_root=None):
+async def edit_preview(launcher, scene, renderer, *, project_root=None, default=False):
     sys.path.insert(0, str(launcher / "scripts"))
     try:
         from configurator import declarative
+
+        if default:
+            from configurator.renderer_discovery import default_authored_context
+
+            context_scene, context_renderer, _ = default_authored_context(project_root)
+            require(context_scene == scene, "bare Configurator chose a different scene")
+            require(
+                Path(context_renderer) == renderer, "bare Configurator chose a different renderer"
+            )
+            scene, renderer = context_scene, context_renderer
 
         anchor, source = declarative.read_scene(scene, allow_new=False)
         session = declarative.SceneSession(anchor, renderer, project_root=project_root)
@@ -264,6 +274,13 @@ def check(launcher, renderer, zsh, reference=None, require_toml_runtime=False):
                 project,
                 env,
             )
+        )
+        require(
+            asyncio.run(
+                edit_preview(launcher, scene, renderer, project_root=project, default=True)
+            )
+            == baseline,
+            "bare Configurator preview differs from the verified selected scene",
         )
         forbidden = scratch / "python-bootstrap-called"
         wrappers = {project / "scripts" / name for name in ("run-configurator", "run-totalmarker")}

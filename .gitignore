@@ -82,6 +82,7 @@
 !/docs/launcher-config-migration.md
 !/config/launcher.example.toml
 !/config/xplanet.example.toml
+!/config/configurator-start.scene.toml
 
 # Versioned, offline planetary assets only. Local textures and fonts stay out.
 !/docs/planetary-markers.md

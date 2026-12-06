@@ -66,7 +66,7 @@ With no command, an interactive terminal opens management.
 Redirected input or output prints usage instead.
 
 Explore and configure
-  config       Open the scene studio; save and selection are separate
+  config       Edit an Xplanet 2 scene; use --legacy-1.6 for the 1.x studio
   preview      Render one custom Earth frame or the active v2 scene
                Legacy preview size: 1920x1080
                Output: output/preview/earth-manual.png
@@ -117,9 +117,8 @@ Detailed help: install --help, update --help, config --help, config --guide,
                setup --help, health --help, diagnostics --help,
                log-view --help, log-trim --help, cleanup --help
 Bare config offers one-time setup in an interactive terminal.
-Use config --prepare to set up the isolated scene studio separately.
-For planetary examples, open Stock scenes in the studio or see
-docs/configurator/stock-scenes.md.
+Use config --prepare to set up the isolated editor separately.
+For planetary examples, see docs/configurator/stock-scenes.md.
 NORAD and eclipse need opt-in and separate Earth display settings. Interactive
 setup offers a first refresh when enabled and includes them in the selected
 automation. See the optional overlays in
@@ -183,7 +182,7 @@ case "$switch" in
     install) load_helpers install build-options v2-policy ;;
     update) load_helpers display update build-options ;;
     preview|render|start|stop|earth) load_helpers display ;;
-    --v2-renderer-path) load_helpers v2-policy ;;
+    --v2-renderer-path|--v2-configurator-context) load_helpers v2-policy ;;
     cleanup) load_helpers display wallpaper-cleanup ;;
     health) [[ "${2:-}" != --wallpaper ]] || load_helpers wallpaper-cleanup ;;
     restart)
@@ -248,6 +247,20 @@ case "$switch" in
         v2_desktop_requested || fail "this checkout has not opted into v2 TOML scenes"
         v2_load_policy
         print -r -- "${XPLANET_BIN:A}"
+        ;;
+    --v2-configurator-context)
+        [[ $# == 1 ]] || fail "--v2-configurator-context takes no arguments"
+        v2_desktop_requested || fail "this checkout has not opted into v2 TOML scenes"
+        v2_desktop_command
+        # Read-only: use the same policy and verified selection as the desktop.
+        # A stock scene is in the installed keg, not an editable project file.
+        if [[ "$V2_SCENE_ROOT" != "$project_root" ]]; then
+            print -rl -- "${XPLANET_BIN:A}" stock
+        elif [[ -n "$V2_REACTIVE" ]]; then
+            print -rl -- "${XPLANET_BIN:A}" reactive "$V2_SCENE"
+        else
+            print -rl -- "${XPLANET_BIN:A}" project "$V2_SCENE"
+        fi
         ;;
     preview)
         shift

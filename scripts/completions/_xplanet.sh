@@ -11,7 +11,7 @@ local -a subcommands=(
     'bootstrap:clone and install Xplanet'
     'cleanup:manage old wallpaper caches'
     'clouds:refresh the cloud image'
-    'config:open the scene studio'
+    'config:edit an Xplanet 2 TOML scene'
     'diagnostics:inspect renderer support'
     'earth:select the current Earth map'
     'eclipse:refresh central eclipse tracks'
