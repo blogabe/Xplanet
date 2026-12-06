@@ -1,0 +1,58 @@
+name: Renderer integration
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      renderer_revision:
+        description: "Optional exact public renderer commit (defaults to the checked-in pin)"
+        required: false
+        type: string
+permissions:
+  contents: read
+jobs:
+  paired-smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          path: launcher
+      - name: Validate and report the pinned pair
+        id: pair
+        env:
+          REQUESTED_RENDERER: ${{ inputs.renderer_revision }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          renderer="${REQUESTED_RENDERER:-$(cat launcher/tests/ci-renderer-revision)}"
+          [[ "$renderer" =~ ^[0-9a-f]{40}$ ]]
+          echo "revision=$renderer" >> "$GITHUB_OUTPUT"
+          echo "renderer=$renderer"
+          echo "launcher=$(git -C launcher rev-parse HEAD)"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: blogabe/xplanet-renderer
+          ref: ${{ steps.pair.outputs.revision }}
+          persist-credentials: false
+          path: renderer
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.11'
+      - name: Install zsh on Linux
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y zsh
+      - name: Build and exercise the real TOML renderer
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.100.1 --profile minimal
+          cargo +1.100.1 build --locked --release --features toml-runtime --manifest-path renderer/Cargo.toml
+          python -B launcher/tests/v2_cross_repo_smoke.py \
+            --renderer "$PWD/renderer/target/release/xplanet" --require-toml-runtime
