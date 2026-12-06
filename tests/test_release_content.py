@@ -1,4 +1,5 @@
 """Guard the private development checkout's current public-file boundary."""
+from textwrap import dedent
 import re
 import subprocess
 import tomllib
@@ -145,8 +146,8 @@ class ReleaseContentTests(unittest.TestCase):
                 and not any(name.startswith(("maps/", "assets/")) for _, name in self.tracked())):
             self.skipTest("optional asset bundle absent from source checkout; validate it in the complete checkout")
         readme = (PROJECT / "README.md").read_text()
-        examples = [tomllib.loads(block) for block in
-                    re.findall(r"^```toml\n(.*?)^```$", readme, re.M | re.S)]
+        examples = [tomllib.loads(dedent(block)) for block in
+                    re.findall(r"^[ \t]*```toml\n(.*?)^[ \t]*```$", readme, re.M | re.S)]
         names = [example["maps"]["monthly_set"] for example in examples
                  if isinstance(example.get("maps"), dict) and "monthly_set" in example["maps"]]
         self.assertEqual(len(names), 1, "README must show one TOML monthly map example")

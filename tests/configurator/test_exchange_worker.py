@@ -232,7 +232,7 @@ class ExchangeExitReportTests(unittest.TestCase):
         with (
             tempfile.TemporaryDirectory() as root,
             patch.dict(sys.modules, {"configurator.app": SimpleNamespace(ConfiguratorApp=FakeApp)}),
-            patch.object(sys, "argv", ["configurator", "--root", root]),
+            patch.object(sys, "argv", ["configurator", "--root", root, "--legacy-1.6"]),
             patch("sys.stdin.isatty", return_value=True),
             redirect_stdout(output),
             patch.object(output, "isatty", return_value=True),
@@ -264,7 +264,7 @@ class ExchangeExitReportTests(unittest.TestCase):
         with (
             tempfile.TemporaryDirectory() as root,
             patch.dict(sys.modules, {"configurator.app": SimpleNamespace(ConfiguratorApp=FakeApp)}),
-            patch.object(sys, "argv", ["configurator", "--root", root]),
+            patch.object(sys, "argv", ["configurator", "--root", root, "--legacy-1.6"]),
             patch("sys.stdin.isatty", return_value=True),
             redirect_stdout(output),
             patch.object(output, "isatty", return_value=True),
