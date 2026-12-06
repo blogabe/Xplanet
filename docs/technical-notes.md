@@ -64,6 +64,12 @@ may be incomplete and does not establish provider conventions by itself.
 
 ## First-install bootstrap
 
+Bootstrap accepts `--homebrew-v2`, `--homebrew-v2-cspice` or `--legacy-1.6`
+before the install options. Without an explicit choice, it uses the installed
+CSPICE keg if that is the only Xplanet 2 formula. If both are installed, it
+keeps the one linked by Homebrew, or asks for an explicit choice if neither
+owns `xplanet2`. A clean machine still defaults to standard Xplanet 2.
+
 `xplanet.sh bootstrap` downloads `xp-bootstrap.sh`, which requires Homebrew and
 Git, reserves `~/.xplanet`, clones the repository, and invokes the checkout's
 `xplanet.sh install`. Existing destinations, including empty directories and

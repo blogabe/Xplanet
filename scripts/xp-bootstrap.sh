@@ -12,6 +12,11 @@ fail() {
 (( $# >= 1 )) || fail "expected a repository branch or tag from xplanet.sh"
 ref=$1
 shift
+package=()
+case "${1:-}" in
+    --homebrew-v2|--homebrew-v2-cspice|--legacy-1.6)
+        package=("$1"); shift ;;
+esac
 if [[ "${1:-}" == --defaults ]]; then
     (( $# == 1 )) || fail "--defaults cannot be combined with build flags"
 else
@@ -29,6 +34,31 @@ brew_bin=$(command -v brew) || fail "Homebrew is required; install it from https
 git_bin=$(command -v git) || fail "Git is required"
 "$git_bin" check-ref-format --branch "$ref" >/dev/null || fail "invalid repository branch or tag"
 
+# Keep an installed XP2 choice on a fresh checkout. Only the ambiguous case
+# needs the global link: both kegs can exist after a failed Homebrew link.
+# Explicit selections and legacy build flags retain their existing meaning.
+if (( ${#package} == 0 )) && [[ $# == 0 || "$1" == --defaults ]]; then
+    if cspice_prefix=$(HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" --prefix --installed blogabe/xplanet/xplanet2-cspice 2>/dev/null); then
+        [[ "$cspice_prefix" == /* && -x "$cspice_prefix/bin/xplanet2" ]] ||
+            fail "the installed xplanet2-cspice keg has no executable; repair it or select a formula explicitly"
+        package=(--homebrew-v2-cspice)
+        if standard_prefix=$(HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" --prefix --installed blogabe/xplanet/xplanet2 2>/dev/null); then
+            brew_prefix=$(HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" --prefix) ||
+                fail "could not identify the linked renderer; select --homebrew-v2 or --homebrew-v2-cspice"
+            [[ "$brew_prefix" == /* && "$standard_prefix" == /* ]] ||
+                fail "could not identify the linked renderer; select --homebrew-v2 or --homebrew-v2-cspice"
+            linked="$brew_prefix/bin/xplanet2"
+            if [[ "$linked" -ef "$cspice_prefix/bin/xplanet2" ]]; then
+                :
+            elif [[ "$linked" -ef "$standard_prefix/bin/xplanet2" ]]; then
+                package=(--homebrew-v2)
+            else
+                fail "both Xplanet 2 formulas are installed but neither is linked; select --homebrew-v2 or --homebrew-v2-cspice"
+            fi
+        fi
+    fi
+fi
+
 # Reserve the destination first; even an empty directory or dangling symlink
 # belonging to the user must not be accepted by git clone.
 mkdir -- "$destination" || fail "could not reserve $destination; nothing was installed"
@@ -38,4 +68,4 @@ print -- "Cloning Xplanet ($ref) into $destination..."
     fail "clone failed; inspect $destination before removing it and retrying"
 [[ -f "$destination/scripts/xplanet.sh" && -x "$destination/scripts/xplanet.sh" ]] ||
     fail "checkout has no executable scripts/xplanet.sh; inspect $destination"
-exec "$destination/scripts/xplanet.sh" install "$@"
+exec "$destination/scripts/xplanet.sh" install "${package[@]}" "$@"

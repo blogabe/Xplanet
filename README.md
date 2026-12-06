@@ -43,7 +43,10 @@ private runtimes. A shallow manual clone is available; see [installation details
 ```
 
 The one-liner executes the current GitHub `main` scripts; review them before
-running if you need to verify that version. At Step 1, restore personal files
+running if you need to verify that version. Bootstrap keeps an installed
+`xplanet2-cspice` build rather than installing the standard formula over it.
+To choose CSPICE explicitly, append `--homebrew-v2-cspice` after `bootstrap`.
+At Step 1, restore personal files
 into `~/.xplanet/config/` before answering yes, or continue without copying
 anything for a fresh setup. Set your cloud URL in
 `~/.xplanet/config/totalmarker.toml` before enabling cloud refreshes.
