@@ -630,7 +630,9 @@ def preview_pack(source, destination, *, renderer):
         if completed.returncode:
             raise ValueError("The renderer refused this scene. Use a compatible v2 renderer.")
         return _publish(
-            destination, {"pack": preview_bytes(_read_input(frame, PREVIEW_LIMIT))}, as_directory=False
+            destination,
+            {"pack": preview_bytes(_read_input(frame, PREVIEW_LIMIT))},
+            as_directory=False,
         )
 
 

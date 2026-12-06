@@ -332,7 +332,9 @@ class SceneSession:
                 if code != 0:
                     detail = safe(details) or "Choose a renderer that supports --scene."
                     raise ValueError(f"Renderer did not produce a preview (exit {code}). {detail}")
-                work = Path(tempfile.mkdtemp(prefix="declarative-preview-", dir=self.workspace.root))
+                work = Path(
+                    tempfile.mkdtemp(prefix="declarative-preview-", dir=self.workspace.root)
+                )
                 image = work / "preview.png"
                 width, height = await self.workspace.file_operation(write_preview, captured, image)
         except BaseException:

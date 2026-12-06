@@ -109,9 +109,7 @@ def main():
                 scene = args.scene
                 renderer, note = discover_authored(root, args.renderer)
                 asset_root = args.project_root
-            return run_editor(
-                scene, renderer, note, project_root=asset_root, launcher_root=root
-            )
+            return run_editor(scene, renderer, note, project_root=asset_root, launcher_root=root)
         except (OSError, ValueError) as exc:
             from .resources import safe
 

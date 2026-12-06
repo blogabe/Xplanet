@@ -53,14 +53,22 @@ def default_authored_context(root, explicit=None):
         if explicit is not None:
             renderer, note = discover(root, explicit)
             return starter, renderer, note
-        candidates = [shutil.which("xplanet2"), "/opt/homebrew/bin/xplanet2", "/usr/local/bin/xplanet2"]
+        candidates = [
+            shutil.which("xplanet2"),
+            "/opt/homebrew/bin/xplanet2",
+            "/usr/local/bin/xplanet2",
+        ]
         if home := os.environ.get("HOME"):
             candidates.append(str(Path(home) / ".homebrew/bin/xplanet2"))
         renderer = next((path for path in candidates if path and executable(path)), "")
-        return starter, renderer, (
-            "Project-local Earth starter; desktop settings unchanged."
-            if renderer
-            else "Install xplanet2 or reopen with config --renderer /absolute/path/to/xplanet2."
+        return (
+            starter,
+            renderer,
+            (
+                "Project-local Earth starter; desktop settings unchanged."
+                if renderer
+                else "Install xplanet2 or reopen with config --renderer /absolute/path/to/xplanet2."
+            ),
         )
 
     try:
@@ -77,7 +85,8 @@ def default_authored_context(root, explicit=None):
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         detail = (getattr(exc, "stderr", "") or "").strip().removeprefix("xplanet.sh: ")
         raise ValueError(
-            detail or "Cannot read the v2 desktop scene. Open a file explicitly with config --scene."
+            detail
+            or "Cannot read the v2 desktop scene. Open a file explicitly with config --scene."
         ) from exc
     rows = result.stdout.removesuffix("\n").split("\n")
     if (

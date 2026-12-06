@@ -121,7 +121,6 @@ class DeclarativeEditorFilesTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "exceeds"):
             capture.value()
 
-
     def test_preview_stdout_stops_writing_after_budget(self):
         stored = BytesIO()
         capture = BoundedFile(stored, 4)
