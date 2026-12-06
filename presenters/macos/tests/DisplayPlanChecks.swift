@@ -23,6 +23,18 @@ enum DisplayPlanChecks {
         check(ultrawide.pixels == 24_883_200, "large backing is valid for an explicit placement")
         check((try? Canvas(argument: "7680x4320", forComposition: true)) != nil, "8K placement backing fits")
         check((try? Canvas(argument: "8192x4500", forComposition: true)) == nil, "composition cap stays bounded")
+        let filled = try Canvas.desktop(backingWidth: 7680, backingHeight: 3240,
+                                        logicalWidth: 3840, logicalHeight: 1620, placed: false)
+        check(filled.argument == "3840x1620", "oversized backing fills at the legacy logical raster size")
+        let placed = try Canvas.desktop(backingWidth: 7680, backingHeight: 3240,
+                                        logicalWidth: 3840, logicalHeight: 1620, placed: true)
+        check(placed == ultrawide, "explicit placement still uses backing pixels")
+        let normal = try Canvas.desktop(backingWidth: 5120, backingHeight: 2880,
+                                        logicalWidth: 2560, logicalHeight: 1440, placed: false)
+        check(normal == retina, "backing size remains the default under budget")
+        check((try? Canvas.desktop(backingWidth: 7680, backingHeight: 4320,
+                                   logicalWidth: 7680, logicalHeight: 4320, placed: false)) == nil,
+              "logical fallback cannot bypass render budget")
         var placementPlan = DisplayPlan()
         check(placementPlan.reconcile([DisplayTarget(id: "ultrawide", canvas: ultrawide), primary]),
               "placed display can share the existing composition budget")

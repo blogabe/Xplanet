@@ -210,6 +210,44 @@ def _aurora_position(lines, cloud):
     return target, column
 
 
+def _close_provisional_aurora_slot(lines, aurora, cloud):
+    """Close the vacated row only in an unmodified, contiguous stock stack."""
+    first = ROW.match(lines[aurora])["head"].split()[0]
+    last = ROW.match(lines[cloud])["head"].split()[0]
+    stock_slots = tuple(range(-53, -129, -15))
+    positions = {str(y): index for index, y in enumerate(stock_slots)}
+    if first not in positions or last not in positions or positions[first] >= positions[last]:
+        return
+    span = stock_slots[positions[first]:positions[last] + 1]
+    rows = {}
+    seen = set()
+    for index, line in enumerate(lines):
+        row = ROW.match(line)
+        if not row:
+            continue
+        y = float(row["head"].split()[0])
+        if y not in span:
+            continue
+        if index == aurora:
+            prefixes = (AURORA_PREFIX,)
+        elif index == cloud:
+            prefixes = (PREFIX,)
+        else:
+            prefixes = (QUAKE_PREFIX, STORM_PREFIX, VOLCANO_PREFIX, NORAD_PREFIX)
+        prefix = next((name for name in prefixes if matches_product(row["text"], name)), None)
+        if (prefix is None or prefix in seen or y in rows
+                or row["head"] != f'{y:g} -13 "'
+                or not re.fullmatch(r'" color=\S+ image=none position=pixel', row["tail"])):
+            return
+        rows[y] = (index, row)
+        seen.add(prefix)
+    if len(rows) != len(span):
+        return
+    for y in span[1:]:
+        index, row = rows[y]
+        lines[index] = f'{y + 15:g} -13 "{row["text"]}{row["tail"]}{row["nl"] or ""}'
+
+
 def refresh_aurora(fs, existing, settings, now, *, append=False):
     lines = existing.splitlines(keepends=True)
     own = [i for i, line in enumerate(lines)
@@ -234,6 +272,8 @@ def refresh_aurora(fs, existing, settings, now, *, append=False):
                 tail += " color=" + color
             lines[own[0]] = row["head"] + text + tail + (row["nl"] or "")
             return "".join(lines)
+        if len(own) == 1:
+            _close_provisional_aurora_slot(lines, own[0], cloud)
         for i in reversed(own):
             lines.pop(i)
             cloud -= i < cloud

@@ -905,13 +905,21 @@ if ask "Step 3) Install and register Xplanet automation?"; then
     automation_requested=true
     source "$script_dir/lib/xplanet/wallpaper-backends.zsh" || fail "missing wallpaper backend helper"
     resolve_desktop_layer_helper "$XPLANET_BIN" || fail "$REPLY; no automation was registered"
-    if desktop_needs_map_codec_check; then
+    # Recheck the actual desktop selection after preparation and optional
+    # refreshes. LaunchAgent registration alone cannot report a RunAtLoad
+    # refusal; preflight before touching any of the selected registrations.
+    if [[ "$setup_v2" == true ]] || desktop_needs_map_codec_check; then
         (
             source "$script_dir/lib/xplanet/display.zsh" || fail "missing desktop helpers; no automation was registered"
             typeset -a desktop_args
             desktop_command
             require_desktop_layer "no automation was registered"
-        ) || exit $?
+        ) || {
+            preflight_status=$?
+            print -ru2 -- "Desktop preflight failed; no automation was registered by this setup attempt. Existing registrations and preparation were left in place."
+            print -ru2 -- "Fix the error above, then retry: ${(q)launcher} setup"
+            exit "$preflight_status"
+        }
     fi
     arguments=(--home "${HOME:-}")
     jobs=(start earth-map quake storm)
@@ -1053,7 +1061,8 @@ else
     print -- "Setup complete."
 fi
 if [[ "$automation_requested" == true ]]; then
-    print -- "Allow a few minutes for the first desktop update to appear."
+    print -- "Desktop startup is asynchronous; registration does not confirm a visible update."
+    print -- "If no frame appears, check $project_root/logs/xplanet-error.log."
 fi
 
 if [[ "$interactive_setup" == true ]]; then

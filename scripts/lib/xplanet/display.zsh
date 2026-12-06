@@ -307,8 +307,12 @@ require_desktop_layer() {
         "$XPLANET_BIN" --frame-pipe 64x64 "${desktop_args[@]}" >/dev/null ||
             fail "the active reactive scene did not render; the desktop job was left unchanged"
     elif [[ -n "${V2_SCENE:-}" ]]; then
-        "$XPLANET_BIN" --validate --scene "$V2_SCENE" --project-root "${V2_SCENE_ROOT:-$project_root}" >/dev/null ||
+        local validation
+        if ! validation=$("$XPLANET_BIN" --validate --scene "$V2_SCENE" --project-root "${V2_SCENE_ROOT:-$project_root}"); then
+            # Native validation reports the failing field and path on stdout.
+            [[ -z "$validation" ]] || print -ru2 -- "$validation"
             fail "the TOML scene did not pass validation; the desktop job was left unchanged"
+        fi
     elif desktop_needs_map_codec_check; then
         desktop_map_codec_check "$XPLANET_BIN" "${XPLANET_SCENE_DIRECTORY:-$project_root}" "${desktop_args[@]}" ||
             fail "$REPLY; ${1:-the desktop job was left unchanged}"

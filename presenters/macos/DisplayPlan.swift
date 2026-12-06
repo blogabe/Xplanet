@@ -23,6 +23,24 @@ struct Canvas: Hashable, Sendable {
         self.height = height
     }
 
+    // Keep full-screen presentation when a scaled HiDPI backing is over the
+    // render cap. Render at the logical size the legacy presenter used; keep
+    // the display window full size. Explicit placement still uses backing pixels.
+    static func desktop(backingWidth: Int, backingHeight: Int,
+                        logicalWidth: Int, logicalHeight: Int,
+                        placed: Bool) throws -> Canvas {
+        if let native = try? Canvas(width: backingWidth, height: backingHeight,
+                                    forComposition: placed) {
+            return native
+        }
+        guard !placed, backingWidth > 0, backingHeight > 0,
+              backingWidth <= 32768, backingHeight <= 32768,
+              logicalWidth > 0, logicalHeight > 0,
+              logicalWidth <= backingWidth, logicalHeight <= backingHeight
+        else { throw Failure("unsupported display pixel dimensions") }
+        return try Canvas(width: logicalWidth, height: logicalHeight)
+    }
+
     init(argument: String, forComposition: Bool = false) throws {
         let pieces = argument.split(separator: "x", omittingEmptySubsequences: false)
         guard pieces.count == 2, let width = Int(pieces[0]), let height = Int(pieces[1]) else {

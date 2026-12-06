@@ -5,12 +5,18 @@ set -u
 
 # A downloaded entry point has no checkout-local dependencies yet.
 if [[ "${1:-}" == bootstrap ]]; then
-    if [[ "${2:-}" == --defaults ]]; then
-        (( $# == 2 )) || { print -u2 -- 'xplanet.sh: --defaults cannot be combined with build flags'; exit 2; }
+    shift
+    bootstrap_package=()
+    case "${1:-}" in
+        --homebrew-v2|--homebrew-v2-cspice|--legacy-1.6)
+            bootstrap_package=("$1"); shift ;;
+    esac
+    if [[ "${1:-}" == --defaults ]]; then
+        (( $# == 1 )) || { print -u2 -- 'xplanet.sh: --defaults cannot be combined with build flags'; exit 2; }
     else
-        for bootstrap_option in "${@:2}"; do
+        for bootstrap_option in "$@"; do
             [[ "$bootstrap_option" =~ '^--(with|without)-[A-Za-z0-9-]+$' ]] || {
-                print -u2 -- 'xplanet.sh: bootstrap accepts --defaults or exact formula build flags'
+                print -u2 -- 'xplanet.sh: bootstrap accepts an optional package selector, then --defaults or exact formula build flags'
                 exit 2
             }
         done
@@ -35,7 +41,7 @@ if [[ "${1:-}" == bootstrap ]]; then
     curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
         --output "$bootstrap_tmp/xp-bootstrap.sh" \
         "https://raw.githubusercontent.com/blogabe/Xplanet/$bootstrap_ref/scripts/xp-bootstrap.sh" || exit 1
-    /bin/zsh "$bootstrap_tmp/xp-bootstrap.sh" "$bootstrap_ref" "${@:2}"
+    /bin/zsh "$bootstrap_tmp/xp-bootstrap.sh" "$bootstrap_ref" "${bootstrap_package[@]}" "$@"
     exit $?
 fi
 script_dir=$(CDPATH= cd -- "$(dirname -- "${0:A}")" && pwd -P)
