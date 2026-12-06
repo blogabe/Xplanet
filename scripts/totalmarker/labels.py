@@ -142,9 +142,9 @@ def render_cloud(existing, source_created_at, now, warning, colors, *, append=Tr
                           colors, append=append, second_coordinate=-13)
 
 
-def render_volcano(existing, successful_at, now, warning, colors, *, append=True):
+def render_volcano(existing, successful_at, now, warning, colors, *, append=True, stale=False):
     return render_product(existing, VOLCANO_PREFIX, successful_at, now, warning,
-                          colors, append=append, second_coordinate=-13)
+                          colors, append=append, second_coordinate=-13, stale=stale)
 
 
 def render_quake(existing, successful_at, now, warning, colors, *, append=True, stale=False):
@@ -309,6 +309,13 @@ def _storm_stale(record, now):
 
 
 
+def _volcano_stale(record, now):
+    from .features.volcano import WEEKLY_MAX_AGE
+    cutoff = record.get("coverage_end_at")
+    return cutoff is not None and now > cutoff + WEEKLY_MAX_AGE
+
+
+
 def refresh_all(existing, state, settings, now, *, fs, append_product=None):
     """Re-age configured rows without changing their saved update timestamps."""
     products = state["products"]
@@ -331,6 +338,8 @@ def refresh_all(existing, state, settings, now, *, fs, append_product=None):
             stale = {"stale": _quake_stale(products.get("quake", {}), settings, now)}
         elif product == "storm":
             stale = {"stale": _storm_stale(products.get("storm", {}), now)}
+        elif product == "volcano":
+            stale = {"stale": _volcano_stale(products.get("volcano", {}), now)}
         elif product == "norad":
             stale = {"stale": bool(products.get("norad", {}).get("partial_ids"))}
         existing = render(existing, timestamp, now, warning, settings.colors,
@@ -399,6 +408,8 @@ def write_labels(fs, settings, text, state, *, now=None):
             severities[QUAKE_PREFIX] = 2
         if _storm_stale(products.get("storm", {}), now):
             severities[STORM_PREFIX] = 2
+        if _volcano_stale(products.get("volcano", {}), now):
+            severities[VOLCANO_PREFIX] = 2
         if products.get("norad", {}).get("partial_ids"):
             severities[NORAD_PREFIX] = 2
         disabled = {

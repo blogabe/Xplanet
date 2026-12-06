@@ -36,7 +36,9 @@ including its `data/` directory.
 Default outputs are `images/clouds-4096.jpg`, `markers/quake`, `markers/volcano`,
 `markers/storm`, `arcs/storm` and `markers/updatelabel`, with persistent state in
 `.state/totalmarker/` and events in `logs/totalmarker/events.jsonl`. Paths resolve
-against the checkout root. Failed refreshes preserve last-good outputs.
+against the checkout root. Failed refreshes retain verified last-good data until its product-specific
+expiry. A failed storm agency or satellite does not stop a validated peer
+from refreshing after the layer has been initialized.
 
 Linux users manage scheduling (for example, cron or systemd timers) and Xplanet
 rendering separately. The macOS install, setup, desktop launcher and launchd

@@ -220,7 +220,12 @@ class WeeklyVolcanoTests(Sandbox):
         stale = run(self.fs, settings, fetcher=Fetcher(ScriptedTransport(good)),
                     now=NOW + 21 * 86400)
         self.assertEqual(stale.outcome, 'failed')
-        self.assertEqual(self.fs.read(settings.volcano.marker), marker)
+        self.assertIn("expired volcano markers withdrawn", stale.message)
+        self.assertEqual((stale.successful_at, stale.count), (second.successful_at, 0))
+        self.assertNotEqual(self.fs.read(settings.volcano.marker), marker)
+        self.assertTrue(all(line.startswith(b"#") or not line
+                            for line in self.fs.read(settings.volcano.marker).splitlines()))
+        self.assertIn(b"color=Red", self.fs.read(settings.labels))
         state = self.read_state(settings)['products']['volcano']
         self.assertEqual(state['report_period_start'], '2026-10-08')
         self.assertEqual(state['report_period_end'], '2026-10-14')

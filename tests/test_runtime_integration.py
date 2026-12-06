@@ -175,6 +175,7 @@ class RuntimePathIntegrationTests(RuntimeFixture):
 
 
 QUAKE_DRIVER = """
+import json
 import sys
 from pathlib import Path
 from unittest.mock import patch
@@ -183,7 +184,9 @@ from totalmarker.http import Fetcher, HTTPTransport, Response
 from tests.support import ScriptedTransport
 body = Path(sys.argv[2]).read_bytes()
 transport = ScriptedTransport(Response(200, {"content-type": "application/geo+json"}, body))
+now = json.loads(body)["metadata"]["generated"] / 1000
 with (patch("totalmarker.features.quake.Fetcher", return_value=Fetcher(transport)),
+      patch("totalmarker.features.quake.time.time", return_value=now),
       patch.object(HTTPTransport, "request", side_effect=AssertionError("network used"))):
     status = main(["--root", sys.argv[1], "--config", "config/totalmarker.toml", "quake"])
 assert len(transport.calls) == 1

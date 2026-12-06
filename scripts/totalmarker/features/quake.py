@@ -173,6 +173,8 @@ def run(fs, settings, *, fetcher=None, now=None):
         if options.clusters_enabled or "cluster_marker_sha256" in record:
             try:
                 existing_cluster = _read_cluster_marker(fs)
+                if _matches_cluster(existing_cluster, record) and cluster_generation is not None:
+                    record.setdefault("cluster_feed_generated_at", cluster_generation)
             except StorageError as error:
                 cluster_warning = str(error)
             if options.clusters_enabled:
@@ -263,6 +265,7 @@ def run(fs, settings, *, fetcher=None, now=None):
         # and ordinary marker publication have all succeeded. Disabling the
         # optional layer does not depend on a healthy feed.
         cluster_before = copy.deepcopy(record)
+        cluster_replaced = False
         if cluster_warning is None:
             try:
                 if options.clusters_enabled and outcome != "failed" and cluster_response is not None:
@@ -274,6 +277,7 @@ def run(fs, settings, *, fetcher=None, now=None):
                         fs, record, existing_cluster, cluster_marker, assets, len(groups))
                     record.pop("cluster_pending", None)
                     record["cluster_feed_generated_at"] = generated_at
+                    cluster_replaced = True
                     if changed and outcome != "changed":
                         outcome, message = "changed", "Changed valid quake clusters published"
                 elif not_modified and options.clusters_enabled and "cluster_retired_assets" in record:
@@ -291,7 +295,7 @@ def run(fs, settings, *, fetcher=None, now=None):
                 cluster_warning = str(error)
         if (options.clusters_enabled and cluster_generation is not None
                 and now - cluster_generation > retire_after
-                and (cluster_response is None or cluster_warning is not None)
+                and not cluster_replaced
                 and record.get("cluster_count", 0) and _matches_cluster(existing_cluster, record)):
             try:
                 _, prune_warning = _publish_cluster(
