@@ -145,11 +145,16 @@ class ReleaseContentTests(unittest.TestCase):
                 and not any(name.startswith(("maps/", "assets/")) for _, name in self.tracked())):
             self.skipTest("optional asset bundle absent from source checkout; validate it in the complete checkout")
         readme = (PROJECT / "README.md").read_text()
-        match = re.search(r"`EARTH_MAP_PRE=([A-Za-z0-9.]+)`", readme)
-        self.assertIsNotNone(match)
-        (name,) = match.groups()
-        self.assertIn(f"EARTH_MAP_PRE={name}",
-                      (PROJECT / "config/xp.def.example").read_text())
+        examples = [tomllib.loads(block) for block in
+                    re.findall(r"^```toml\n(.*?)^```$", readme, re.M | re.S)]
+        names = [example["maps"]["monthly_set"] for example in examples
+                 if isinstance(example.get("maps"), dict) and "monthly_set" in example["maps"]]
+        self.assertEqual(len(names), 1, "README must show one TOML monthly map example")
+        (name,) = names
+        self.assertIsInstance(name, str)
+        self.assertRegex(name, r"^[A-Za-z0-9]+(?:\.[A-Za-z0-9]+)*$")
+        template = (PROJECT / "config/launcher.example.toml").read_text()
+        self.assertRegex(template, rf'(?m)^# monthly_set = "{re.escape(name)}"$')
         for month in range(1, 13):
             path = (PROJECT / "maps" / name /
                     f"{name}.2004{month:02d}.3x5400x2700.png")
@@ -158,9 +163,11 @@ class ReleaseContentTests(unittest.TestCase):
     def test_source_only_skip_does_not_hide_an_incomplete_release_bundle(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / "README.md").write_text("`EARTH_MAP_PRE=world.topo`")
+            (root / "README.md").write_text(
+                "```toml\n[maps]\nmonthly_set = \"world.topo\"\n```\n")
             (root / "config").mkdir()
-            (root / "config/xp.def.example").write_text("EARTH_MAP_PRE=world.topo")
+            (root / "config/launcher.example.toml").write_text(
+                '[maps]\n# monthly_set = "world.topo"\n')
             with patch(__name__ + ".PROJECT", root):
                 with patch.object(self, "tracked", return_value=iter(())):
                     with self.assertRaises(unittest.SkipTest):
@@ -168,7 +175,7 @@ class ReleaseContentTests(unittest.TestCase):
                 # A packaged bundle containing icons but omitting promised maps
                 # must fail rather than inheriting the source-only exemption.
                 with patch.object(self, "tracked", return_value=iter((("100644", "assets/icons/example.png"),))):
-                    with self.assertRaises(AssertionError):
+                    with self.assertRaisesRegex(AssertionError, r"world\.topo\.200401"):
                         self.test_readme_monthly_map_example_has_all_shipped_months()
 
     def test_public_toml_examples_contain_no_credentials(self):

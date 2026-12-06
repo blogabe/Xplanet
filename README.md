@@ -82,9 +82,16 @@ for lookup rules, optional data and the limits of packaged examples.
 
 The default Xplanet 2 scene uses the Earth texture from the installed
 package. To customize it, start with `config/xplanet.example.toml`. For
-example, select the included `world.topo` set in `config/launcher.toml`
-with `[maps].monthly_set`, then use `images/earth.png` as `[maps].day`
-in your scene. The `earth` command updates the link to the current
+example, add this to `config/launcher.toml` to select the included
+`world.topo` set:
+
+```toml
+[maps]
+monthly_set = "world.topo"
+```
+
+Use `images/earth.png` as `[maps].day` in your scene. The `earth`
+command updates the link to the current
 month’s map. The optional `earth-map` launchd job runs it on the first
 day of each month. See [Xplanet 2 configuration](docs/launcher-config-migration.md)
 for examples and legacy settings.
