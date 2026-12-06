@@ -315,6 +315,61 @@ desktop_bind_layer() {
     fi
 }
 
+desktop_configure_helper_transport() {
+    local warm_transport=''
+    case "$XPLANET_DESKTOP_TRANSPORT" in
+        warm-png) warm_transport=1 ;;
+        warm-rgbx) warm_transport=raw ;;
+    esac
+    local refresh_watch="${V2_WATCH:-$XPLANET_DESKTOP_REFRESH_WATCH}" capabilities=''
+    unset XPLANET_DESKTOP_TRANSPORT XPLANET_DESKTOP_REFRESH_WATCH
+    if [[ -n "${V2_FIT:-}" && -n "$warm_transport" ]]; then
+        print -u2 -- "xplanet desktop: centered fit currently uses one-shot PNG"
+        warm_transport=''
+    fi
+    if [[ -n "$warm_transport" || -n "$refresh_watch" ]]; then
+        capabilities=$(desktop_helper_capabilities "$XPLANET_DESKTOP_HELPER") || capabilities=''
+    fi
+    if [[ -n "$warm_transport" ]]; then
+        if [[ -n "${V2_REACTIVE:-}" ]]; then
+            print -u2 -- "xplanet desktop: reactive scenes currently use one-shot PNG"
+        elif desktop_helper_supports "$capabilities" "Warm frame transport: 1" &&
+             { [[ -z "${V2_POLICY_BIN:-}" ]] ||
+               desktop_helper_supports "$desktop_renderer_report" "Authored frame worker: 1"; }; then
+            export XPLANET_V2_WARM="$warm_transport"
+        else
+            print -u2 -- "xplanet desktop: the packaged renderer or helper does not advertise the required warm transport; using one-shot PNG"
+        fi
+    fi
+    if [[ -n "$refresh_watch" ]]; then
+        if desktop_helper_supports "$capabilities" "Asset refresh watch: 1"; then
+            export XPLANET_V2_REFRESH_WATCH="$refresh_watch"
+        else
+            print -u2 -- "xplanet desktop: the packaged helper does not advertise asset watching; using the fixed refresh interval"
+        fi
+    fi
+    if [[ -n "${V2_PLACEMENT:-}" ]]; then
+        export XPLANET_V2_PLACEMENT="$V2_PLACEMENT_CANVAS$V2_PLACEMENT"
+    elif [[ -n "${V2_FIT:-}" ]]; then
+        export XPLANET_V2_CENTER_FIT="$V2_FIT_CANVAS"
+    fi
+}
+
+# Run the same native display plan and transport off-screen for a restart.
+# Use no small-frame fallback: it can omit marker fonts and label layout.
+desktop_trial_displays() (
+    local capabilities
+    local consequence=$1
+    capabilities=$(desktop_helper_capabilities "$XPLANET_DESKTOP_HELPER") &&
+        desktop_helper_supports "$capabilities" "Desktop native preflight: 1" ||
+        fail "the packaged desktop helper cannot preflight native displays; install the paired renderer package; $consequence"
+    desktop_configure_helper_transport
+    renderer_numeric_locale
+    "$XPLANET_DESKTOP_HELPER" --check-desktop "$XPLANET_BIN" "${XPLANET_SCENE_DIRECTORY:-$project_root}" \
+        300 30 1 -- "${desktop_args[@]}" ||
+        fail "the scene did not render at native display sizes during preflight; $consequence"
+)
+
 # Decode the selected scene before handing off to launchd, at a small fixed
 # frame size. Decoding still touches real maps; cap the time spent in this
 # first-frame check, including when using an older renderer.
@@ -369,6 +424,10 @@ require_desktop_layer() {
         fi
     fi
     if [[ -n "${V2_SCENE:-}${V2_REACTIVE:-}" ]]; then
+        if [[ "${2:-}" == native-restart ]]; then
+            desktop_trial_displays "$consequence"
+            return $?
+        fi
         local scene_kind='TOML' result=0
         [[ -z "${V2_REACTIVE:-}" ]] || scene_kind='reactive'
         local -a trial_args=("${desktop_args[@]}")
@@ -403,7 +462,11 @@ _start_xplanet() {
     local -a desktop_args
     local map_note attempt job_info registered=false
     desktop_command
-    require_desktop_layer
+    if [[ "${2:-}" == native-checked && -n "${V2_POLICY_BIN:-}" ]]; then
+        desktop_bind_layer "the scene could not be rebound after desktop preflight"
+    else
+        require_desktop_layer
+    fi
     command -v launchctl >/dev/null || fail "launchctl is required for the desktop"
     desktop_agent_preflight "${1:-}"
     if job_info=$(launchctl print "$desktop_domain/$desktop_label" 2>/dev/null); then
@@ -555,12 +618,12 @@ _stop_xplanet() {
 }
 
 _restart_xplanet() {
-    # Validate the requested command before removing a working display. Start
-    # validates again after stop; no map links or service state change here.
+    # Render at the real display sizes before removing a working display.
+    # This is a preflight, not an acknowledgement of the later launchd job.
     (
         local -a desktop_args
         desktop_command
-        require_desktop_layer
+        require_desktop_layer "the desktop job was left unchanged" native-restart || return $?
         [[ -z "${EARTH_MAP_PRE:-}" ]] || select_earth_map --check >/dev/null
     ) || return $?
     desktop_agent_preflight restart
@@ -578,7 +641,7 @@ _restart_xplanet() {
     if [[ -n "${1:-}" ]]; then
         wallpaper_cleanup_python apply "$1" || cleanup_result=$?
     fi
-    if _start_xplanet restart; then
+    if _start_xplanet restart native-checked; then
         if (( cleanup_result != 0 )); then
             print -u2 -- 'xplanet.sh: display restarted, but wallpaper cleanup did not complete.'
         fi

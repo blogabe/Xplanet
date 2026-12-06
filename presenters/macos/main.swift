@@ -143,8 +143,9 @@ final class Layer: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func currentScreens() -> ([Screen], [String]) {
-        let screens = NSScreen.screens.compactMap { screen -> (CGDirectDisplayID, NSScreen)? in
+    private static func currentScreens(for configuration: Configuration) -> ([Screen], [String], Int) {
+        let inventory = NSScreen.screens
+        let screens = inventory.compactMap { screen -> (CGDirectDisplayID, NSScreen)? in
             let key = NSDeviceDescriptionKey("NSScreenNumber")
             guard let number = screen.deviceDescription[key] as? NSNumber else { return nil }
             return (number.uint32Value, screen)
@@ -156,16 +157,20 @@ final class Layer: NSObject, NSApplicationDelegate {
         var working: [(Bool, Screen)] = []
         var warnings: [String] = []
         var ids = Set<String>()
+        var rejected = inventory.count - screens.count
+        if rejected > 0 { warnings.append("skipping a display without a Core Graphics ID") }
         for (displayID, screen) in screens {
             let mirrorSource = CGDisplayMirrorsDisplay(displayID)
             if mirrorSource != kCGNullDirectDisplay && displayIDs.contains(mirrorSource) { continue }
             guard let uuid = CGDisplayCreateUUIDFromDisplayID(displayID)?.takeRetainedValue(),
                   let uuidString = CFUUIDCreateString(nil, uuid) else {
+                rejected += 1
                 warnings.append("skipping a display without a stable identity")
                 continue
             }
             let id = uuidString as String
             guard ids.insert(id).inserted else {
+                rejected += 1
                 warnings.append("skipping a duplicate display identity")
                 continue
             }
@@ -183,6 +188,7 @@ final class Layer: NSObject, NSApplicationDelegate {
                                                    logicalWidth: Int(logicalWidth), logicalHeight: Int(logicalHeight),
                                                    placed: configuration.placement != nil,
                                                    nativeUHD: configuration.centerFitAspect != nil) else {
+                rejected += 1
                 warnings.append("skipping a display with unsupported backing size \(width)×\(height)")
                 continue
             }
@@ -195,6 +201,7 @@ final class Layer: NSObject, NSApplicationDelegate {
                     fit = try CenteredFit(aspect: aspect, canvas: canvas,
                                           logicalWidth: Int(logicalWidth), logicalHeight: Int(logicalHeight))
                 } catch {
+                    rejected += 1
                     warnings.append("skipping centered fit for a display: \(error)")
                     continue
                 }
@@ -208,11 +215,76 @@ final class Layer: NSObject, NSApplicationDelegate {
             if $0.0 != $1.0 { return $0.0 }
             return $0.1.id < $1.1.id
         }.map(\.1)
-        return (ordered, warnings)
+        return (ordered, warnings, rejected)
+    }
+
+    /// Uses exactly the live display planner and renderer arguments, but never
+    /// creates a window. A full-scene failure must be detected before the
+    /// launcher can stop the current layer.
+    static func checkFirstPass(_ configuration: Configuration) throws {
+        let (inventory, warnings, rejected) = currentScreens(for: configuration)
+        for warning in warnings { note(warning) }
+        var plan = DisplayPlan()
+        plan.reconcile(inventory.map(\.target))
+        guard rejected == 0, !plan.targets.isEmpty, plan.targets.count == inventory.count else {
+            throw Failure("cannot preflight every active display within the desktop budget")
+        }
+        let queue = DispatchQueue(label: "org.xplanet.desktop.preflight")
+        let setting = ProcessInfo.processInfo.environment["XPLANET_V2_WARM"]
+        let format: WarmPixelFormat? = setting == "1" ? .pngRGB8 : (setting == "raw" ? .rawRGBX8 : nil)
+        let transport = DesktopTransport(configuration, queue: queue, format: format)
+        let cancellation = Cancellation()
+        let timer = DispatchSource.makeTimerSource(queue: .global(qos: .userInitiated))
+        timer.schedule(deadline: .now() + configuration.timeout)
+        timer.setEventHandler { cancellation.request() }
+        timer.resume()
+        for sig in [SIGTERM, SIGINT, SIGHUP] { signal(sig, SIG_IGN) }
+        let signals = [SIGTERM, SIGINT, SIGHUP].map { sig in
+            let source = DispatchSource.makeSignalSource(signal: sig, queue: .global(qos: .userInitiated))
+            source.setEventHandler { cancellation.request() }
+            source.resume()
+            return source
+        }
+        defer {
+            timer.cancel()
+            for source in signals { source.cancel() }
+            queue.sync { transport.close() }
+        }
+        let preferred = plan.targets.first?.canvas
+        while let ticket = plan.next(attemptLimit: 1) {
+            do {
+                _ = try queue.sync {
+                    try frame(for: ticket, configuration: configuration, transport: transport,
+                              preferred: preferred, cancellation: cancellation, recordHash: false)
+                }
+                if cancellation.isRequested { throw Failure("first-pass budget elapsed or interrupted") }
+            } catch {
+                throw Failure("desktop preflight failed for \(ticket.canvas.argument): \(error)")
+            }
+            _ = plan.complete(ticket)
+        }
+        let (final, _, finalRejected) = currentScreens(for: configuration)
+        guard finalRejected == 0, final.map(\.target) == inventory.map(\.target) else {
+            throw Failure("display geometry changed during preflight; retry when the displays are stable")
+        }
+    }
+
+    nonisolated private static func frame(for ticket: DisplayPlan.Render, configuration: Configuration,
+                                          transport: DesktopTransport, preferred: Canvas?,
+                                          cancellation: Cancellation, recordHash: Bool) throws -> Frame {
+        if let fit = ticket.key.fit {
+            return try configuration.renderFitted(fit, on: ticket.canvas,
+                                                  cancellation: cancellation, recordHash: recordHash)
+        }
+        let placement = configuration.placement
+        let frame = try transport.render(canvas: placement?.source ?? ticket.canvas,
+                                         preferred: placement?.source ?? preferred,
+                                         cancellation: cancellation, recordHash: recordHash)
+        return try placement.map { try frame.positioned($0, on: ticket.canvas) } ?? frame
     }
 
     private func reconcileScreens() {
-        let (inventory, warnings) = currentScreens()
+        let (inventory, warnings, _) = Self.currentScreens(for: configuration)
         if plan.reconcile(inventory.map(\.target)) {
             renderCancellation?.request()
             let remaining = Set(plan.targets.map(\.key))
@@ -277,22 +349,14 @@ final class Layer: NSObject, NSApplicationDelegate {
         renderCancellation = cancellation
         let preferred = plan.targets.first?.key
         let transport = self.transport
-        let placement = configuration.placement
         let recordHash = configuration.attempts > 0
         let assetSnapshot: [String: FileIdentity]? = ticket.key == preferred && refreshPolicy != nil
             ? (watch?.snapshot() ?? [:]) : nil
         let configuration = self.configuration
         worker.async {
             let result = Result {
-                if let fit = ticket.key.fit {
-                    return try configuration.renderFitted(fit, on: ticket.canvas,
-                                                          cancellation: cancellation, recordHash: recordHash)
-                }
-                let frame = try transport.render(canvas: placement?.source ?? ticket.canvas,
-                                                 preferred: placement?.source ?? preferred?.canvas,
-                                                 cancellation: cancellation, recordHash: recordHash)
-                if let placement { return try frame.positioned(placement, on: ticket.canvas) }
-                return frame
+                try Self.frame(for: ticket, configuration: configuration, transport: transport,
+                               preferred: preferred?.canvas, cancellation: cancellation, recordHash: recordHash)
             }
             DispatchQueue.main.async { self.renderComplete(ticket, result, assetSnapshot: assetSnapshot) }
         }
@@ -396,6 +460,10 @@ do {
         print("Asset refresh watch: 1")
         print("Desktop placement: 1")
         print("Desktop centered fit: 1")
+        print("Desktop native preflight: 1")
+    } else if arguments.first == "--check-desktop" {
+        arguments.removeFirst()
+        try MainActor.assumeIsolated { try Layer.checkFirstPass(Configuration(arguments)) }
     } else if arguments.first == "--check-centered-fit" {
         guard arguments.count > 4 else { throw Failure(Configuration.usage) }
         let canvas = try Canvas(argument: arguments[1])

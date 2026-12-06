@@ -34,10 +34,12 @@ class DesktopTransportTests(unittest.TestCase):
             "if sys.argv[1:] == ['--capabilities']:\n"
             "    print(os.environ.get('MOCK_HELPER_CAPABILITIES', ''))\n"
             "    sys.exit(int(os.environ.get('MOCK_CAPABILITY_EXIT', '0')))\n"
+            "if sys.argv[1:2] == ['--check-desktop']:\n"
+            "    sys.exit(int(os.environ.get('MOCK_NATIVE_PREFLIGHT_EXIT', '0')))\n"
         )
         self.helper.chmod(0o700)
         self.fixture.environment["MOCK_HELPER_LOG"] = str(self.log)
-        self.fixture.environment["MOCK_HELPER_CAPABILITIES"] = "Warm frame transport: 1"
+        self.fixture.environment["MOCK_HELPER_CAPABILITIES"] = "Warm frame transport: 1\nDesktop native preflight: 1"
 
     def write_mode(self, value, *, direct_export=False):
         text = self.original + f"XPLANET_DESKTOP_TRANSPORT={value}\n"
@@ -333,17 +335,37 @@ class DesktopTransportTests(unittest.TestCase):
         prior = tuple((path.read_bytes(), path.stat().st_ino) for path in (job, plist, binding))
         self.v2_calls.unlink()
 
-        refused = self.invoke_with_args("restart", MOCK_V2_RENDER_EXIT="17")
-        self.assertEqual(refused.returncode, 2, refused.stderr)
-        self.assertIn("scene did not render during preflight", refused.stderr)
-        self.assertIn("desktop job was left unchanged", refused.stderr)
-        self.assertEqual(
-            tuple((path.read_bytes(), path.stat().st_ino) for path in (job, plist, binding)), prior
-        )
-        self.assertEqual(
-            [args[0] for args in self.v2_argv() if args[0] in ("--validate", "--frame-pipe")],
-            ["--validate", "--frame-pipe"],
-        )
+        for capabilities, status, reason in (
+            ("Desktop native preflight: 10", None, "cannot preflight native displays"),
+            ("Desktop native preflight: 1", "17", "did not render at native display sizes"),
+        ):
+            with self.subTest(capabilities=capabilities):
+                self.log.unlink(missing_ok=True)
+                self.v2_calls.unlink(missing_ok=True)
+                refused = self.invoke_with_args(
+                    "restart", MOCK_HELPER_CAPABILITIES=capabilities,
+                    MOCK_NATIVE_PREFLIGHT_EXIT=status or "0",
+                )
+                self.assertEqual(refused.returncode, 2, refused.stderr)
+                self.assertIn(reason, refused.stderr)
+                self.assertIn("desktop job was left unchanged", refused.stderr)
+                self.assertEqual(
+                    tuple((path.read_bytes(), path.stat().st_ino) for path in (job, plist, binding)), prior
+                )
+                self.assertEqual(
+                    [args[0] for args in self.v2_argv() if args[0] in ("--validate", "--frame-pipe")],
+                    ["--validate"],
+                )
+                if status:
+                    preflight = self.records()[-1]
+                    self.assertEqual(preflight["args"][:7], [
+                        "--check-desktop", str(self.package), str(self.root), "300", "30", "1", "--",
+                    ])
+                    self.assertEqual(preflight["args"][-5:], [
+                        "--scene", str(self.root / "config/xplanet.toml"), "--project-root", str(self.root), "--live",
+                    ])
+                else:
+                    self.assertEqual([row["args"] for row in self.records()], [["--capabilities"]])
 
     def test_desktop_trial_render_checks_child_deadline(self):
         # Use the real timeout and job handling with a short budget, without
@@ -458,16 +480,20 @@ desktop_trial_frame 1 "$2"
         for helper, renderer, reason in (
             ("Desktop centered fit: 10", "Display label scale: 1", "does not support centered fit"),
             ("Desktop centered fit: 1", "Display label scale: 10", "does not support centered-fit label scaling"),
-            ("Desktop centered fit: 1", "Display label scale: 1", "did not render during preflight"),
+            ("Desktop centered fit: 1\nDesktop native preflight: 1", "Display label scale: 1",
+             "did not render at native display sizes"),
         ):
             result = self.invoke_with_args(
                 "restart", MOCK_V2_ROWS=rows, MOCK_HELPER_CAPABILITIES=helper,
-                MOCK_V2_CAPABILITIES=renderer, MOCK_V2_RENDER_EXIT="17",
+                MOCK_V2_CAPABILITIES=renderer, MOCK_NATIVE_PREFLIGHT_EXIT="17",
             )
             self.assertEqual(result.returncode, 2, result.stderr)
             self.assertIn(reason, result.stderr)
             self.assertEqual((job.read_bytes(), plist.read_bytes(), plist.stat().st_ino), saved)
-        self.assertEqual(self.v2_argv()[-1][-2:], ["--display-label-scale", "1000"])
+        self.assertEqual(self.records()[-1]["args"][0], "--check-desktop")
+        self.assertEqual(self.records()[-1]["fit"], "3240x1620")
+        self.assertNotIn("--frame-pipe", [args[0] for args in self.v2_argv()[-3:]])
+
 
     def test_v2_preview_follows_reactive_policy_and_keeps_last_success_on_failure(self):
         self.prepare_v2(

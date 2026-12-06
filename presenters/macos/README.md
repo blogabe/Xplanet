@@ -115,3 +115,11 @@ The helper advertises `Warm frame transport: 1`; a missing or invalid
 worker protocol falls back to one-shot PNG, and a withheld frame leaves
 the last good image visible. Headless developer checks are available via
 `--check-warm-frames` and `--check-raw-frames`.
+
+For a v2 `restart`, the paired helper first renders and decodes an
+off-screen frame for every active desktop target. It uses the same fitted
+geometry, label scale and selected frame transport as the live helper.
+Mirrored targets share their source display. A failed frame, unsupported
+display, unstable display plan or missing helper capability refuses the
+restart before launchd is touched. This is a preflight, not proof that
+the replacement launchd job has put its first frame on screen.
