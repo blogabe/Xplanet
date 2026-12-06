@@ -175,7 +175,8 @@ final class Layer: NSObject, NSApplicationDelegate {
             let width = backing.width.rounded()
             let height = backing.height.rounded()
             guard (1...32768).contains(width), (1...32768).contains(height),
-                  let canvas = try? Canvas(width: Int(width), height: Int(height)) else {
+                  let canvas = try? Canvas(width: Int(width), height: Int(height),
+                                           forComposition: configuration.placement != nil) else {
                 warnings.append("skipping a display with unsupported backing size \(width)×\(height)")
                 continue
             }
@@ -294,7 +295,8 @@ final class Layer: NSObject, NSApplicationDelegate {
                     surface.window.orderBack(nil)
                     if configuration.attempts > 0 {
                         let backing = surface.view.convertToBacking(surface.view.bounds)
-                        note("view backing \(backing.width)×\(backing.height); renderer \(ticket.canvas.argument)")
+                        let renderCanvas = configuration.placement?.source ?? ticket.canvas
+                        note("view backing \(backing.width)×\(backing.height); renderer \(renderCanvas.argument)")
                     }
                     successfulFrames += 1
                 }
@@ -369,7 +371,7 @@ do {
     } else if arguments.first == "--check-placement" {
         guard arguments.count > 4 else { throw Failure(Configuration.usage) }
         let mode = arguments[1]
-        let canvas = try Canvas(argument: arguments[2])
+        let canvas = try Canvas(argument: arguments[2], forComposition: true)
         let output = arguments[3]
         arguments.removeFirst(4)
         let config = try Configuration(arguments)
