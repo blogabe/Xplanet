@@ -225,3 +225,45 @@ struct DisplayPlan {
         return isAwake && ticket.epoch == epoch
     }
 }
+
+/// A new layer may publish only a complete, current display batch.
+/// Retain one frame per policy-budgeted distinct key. Never combine passes,
+/// even if the surviving keys after a failed render happen to match.
+struct FirstDisplayBatch<Value> {
+    private var epoch: UInt64?
+    private var pass: Int?
+    private var failed = false
+    private var frames: [DisplayFrameKey: Value] = [:]
+
+    mutating func invalidate() {
+        epoch = nil
+        pass = nil
+        failed = false
+        frames.removeAll()
+    }
+
+    private mutating func begin(_ ticket: DisplayPlan.Render, pass: Int) {
+        if epoch != ticket.epoch || self.pass != pass {
+            invalidate()
+            epoch = ticket.epoch
+            self.pass = pass
+        }
+    }
+
+    mutating func reject(_ ticket: DisplayPlan.Render, pass: Int) {
+        begin(ticket, pass: pass)
+        failed = true
+        frames.removeAll()
+    }
+
+    mutating func stage(_ frame: Value, _ ticket: DisplayPlan.Render, pass: Int,
+                        expected: Set<DisplayFrameKey>) -> [DisplayFrameKey: Value]? {
+        begin(ticket, pass: pass)
+        guard !failed, expected.contains(ticket.key) else { return nil }
+        frames[ticket.key] = frame
+        guard frames.count == expected.count, Set(frames.keys) == expected else { return nil }
+        let batch = frames
+        invalidate()
+        return batch
+    }
+}

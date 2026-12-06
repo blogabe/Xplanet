@@ -119,6 +119,8 @@ final class Layer: NSObject, NSApplicationDelegate {
     private let statusURL: URL?
     private var status: DesktopFrameReport
     private var warnedStatus = false
+    private var firstBatch: FirstDisplayBatch<Frame>? = FirstDisplayBatch()
+    private var firstBatchAssets: [String: FileIdentity]?
 
     init(_ configuration: Configuration) {
         self.configuration = configuration
@@ -221,6 +223,8 @@ final class Layer: NSObject, NSApplicationDelegate {
     }
 
     private func cancelAndSuspend() {
+        firstBatch?.invalidate()
+        firstBatchAssets = nil
         rebuild?.cancel()
         rebuild = nil
         renderCancellation?.request()
@@ -389,6 +393,8 @@ final class Layer: NSObject, NSApplicationDelegate {
     private func reconcileScreens() {
         let (inventory, warnings, _) = Self.currentScreens(for: configuration)
         if plan.reconcile(inventory.map(\.target)) {
+            firstBatch?.invalidate()
+            firstBatchAssets = nil
             renderCancellation?.request()
             let remaining = Set(plan.targets.map(\.key))
             failures = failures.filter { remaining.contains($0.key) }
@@ -483,32 +489,32 @@ final class Layer: NSObject, NSApplicationDelegate {
             switch checked {
             case .success(let frame):
                 failures.removeValue(forKey: ticket.key)
-                let image = NSImage(cgImage: frame.image, size: .zero)
-                for id in ticket.ids {
-                    guard let current = screens[id], current.target.key == ticket.key else { continue }
-                    let surface = surfaces[id] ?? Surface(current.screen)
-                    surfaces[id] = surface
-                    surface.view.image = image
-                    if surface.window.frame != current.screen.frame {
-                        surface.window.setFrame(current.screen.frame, display: true)
+                if firstBatch != nil {
+                    if let assetSnapshot { firstBatchAssets = assetSnapshot }
+                    let expected = Set(plan.targets.map(\.key))
+                    if let batch = firstBatch?.stage(frame, ticket, pass: plan.passes, expected: expected) {
+                        // Publish in one main-actor callback, only after every
+                        // distinct target has a frame in the same pass.
+                        for target in plan.targets {
+                            if let frame = batch[target.key] { publish(frame, key: target.key, ids: [target.id]) }
+                        }
+                        recordStatus(issue: nil)
+                        if let assets = firstBatchAssets {
+                            refreshPolicy?.displayed(at: ProcessInfo.processInfo.systemUptime, assets: assets)
+                        }
+                        firstBatch = nil
+                        firstBatchAssets = nil
                     }
-                    surface.window.orderBack(nil)
-                    surface.readyKey = ticket.key
-                    if configuration.attempts > 0 {
-                        let backing = surface.view.convertToBacking(surface.view.bounds)
-                        let renderCanvas = configuration.placement?.source ?? ticket.key.fit?.source ?? ticket.canvas
-                        note("view backing \(backing.width)×\(backing.height); renderer \(renderCanvas.argument)")
+                } else {
+                    publish(frame, key: ticket.key, ids: ticket.ids)
+                    recordStatus(issue: nil)
+                    if let assetSnapshot {
+                        refreshPolicy?.displayed(at: ProcessInfo.processInfo.systemUptime, assets: assetSnapshot)
                     }
-                    successfulFrames += 1
-                }
-                recordStatus(issue: nil)
-                if let assetSnapshot {
-                    refreshPolicy?.displayed(at: ProcessInfo.processInfo.systemUptime, assets: assetSnapshot)
-                }
-                if let hash = frame.hash {
-                    note("presented \(plan.passes) \(hash)")
                 }
             case .failure(let error):
+                firstBatch?.reject(ticket, pass: plan.passes)
+                firstBatchAssets = nil
                 let failure = String(describing: error)
                 if failures[ticket.key] != failure || configuration.attempts > 0 {
                     note("rejected \(plan.passes): \(failure) [\(ticket.canvas.argument)]")
@@ -519,6 +525,28 @@ final class Layer: NSObject, NSApplicationDelegate {
             }
         }
         launchNext()
+    }
+
+    private func publish(_ frame: Frame, key: DisplayFrameKey, ids: [String]) {
+        let image = NSImage(cgImage: frame.image, size: .zero)
+        for id in ids {
+            guard let current = screens[id], current.target.key == key else { continue }
+            let surface = surfaces[id] ?? Surface(current.screen)
+            surfaces[id] = surface
+            surface.view.image = image
+            if surface.window.frame != current.screen.frame {
+                surface.window.setFrame(current.screen.frame, display: true)
+            }
+            surface.window.orderBack(nil)
+            surface.readyKey = key
+            if configuration.attempts > 0 {
+                let backing = surface.view.convertToBacking(surface.view.bounds)
+                let renderCanvas = configuration.placement?.source ?? key.fit?.source ?? key.canvas
+                note("view backing \(backing.width)×\(backing.height); renderer \(renderCanvas.argument)")
+            }
+            successfulFrames += 1
+        }
+        if let hash = frame.hash { note("presented \(plan.passes) \(hash)") }
     }
 
     private func scheduleFinish() {

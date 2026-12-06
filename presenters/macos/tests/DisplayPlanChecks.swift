@@ -161,6 +161,39 @@ enum DisplayPlanChecks {
         budget.reconcile((1...20).map { DisplayTarget(id: String($0), canvas: retina) })
         check(budget.targets.count == DisplayPlan.displayLimit, "cap bounds windows even when images share")
 
+        var batch = FirstDisplayBatch<Int>()
+        var replacementPlan = DisplayPlan()
+        replacementPlan.reconcile([primary, external])
+        let expected = Set(replacementPlan.targets.map(\.key))
+
+        let a = replacementPlan.next()!
+        check(batch.stage(42, a, pass: replacementPlan.passes, expected: expected) == nil, "first canvas is held")
+        check(replacementPlan.complete(a), "finished first canvas")
+        let b = replacementPlan.next()!
+        batch.reject(b, pass: replacementPlan.passes)
+        check(batch.stage(91, b, pass: replacementPlan.passes, expected: expected) == nil,
+              "a failed pass cannot acknowledge a replacement")
+        check(replacementPlan.complete(b), "finished failed canvas")
+
+        replacementPlan.requestRefresh()
+        let a2 = replacementPlan.next()!
+        check(batch.stage(43, a2, pass: replacementPlan.passes, expected: expected) == nil, "second pass waits")
+        check(replacementPlan.complete(a2), "finished second pass first canvas")
+        let b2 = replacementPlan.next()!
+        let complete = batch.stage(92, b2, pass: replacementPlan.passes, expected: expected)
+        check(complete == [a2.key: 43, b2.key: 92], "only complete same-pass frames may publish")
+        check(replacementPlan.complete(b2), "finished second pass second canvas")
+
+        replacementPlan.requestRefresh()
+        let a3 = replacementPlan.next()!
+        check(batch.stage(44, a3, pass: replacementPlan.passes, expected: expected) == nil, "third pass waits")
+        check(replacementPlan.complete(a3), "finished stale canvas generation")
+        replacementPlan.invalidate()
+        let replacement = replacementPlan.next()!
+        check(replacement.epoch != a3.epoch, "mode change invalidates pending batch")
+        check(batch.stage(45, replacement, pass: replacementPlan.passes, expected: expected) == nil,
+              "stale frames cannot complete after invalidation")
+
         print("PASS: \(count) display planning assertions")
     }
 }
