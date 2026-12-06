@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 
 @main
 enum DisplayPlanChecks {
@@ -8,6 +9,16 @@ enum DisplayPlanChecks {
             count += 1
             precondition(result(), "Line \(line): \(message)")
         }
+        let runtime = NSTemporaryDirectory()
+        let canonical = realpath(runtime, nil)!
+        defer { free(canonical) }
+        let statusRoot = String(cString: canonical)
+        let primaryReport = statusRoot + "/local.xplanet.desktop.status.plist"
+        let alternateReport = statusRoot + "/local.xplanet.desktop.alt.status.plist"
+        check(desktopStatusURL(primaryReport)?.path == primaryReport, "accept the launcher's POSIX-canonical runtime path")
+        check(desktopStatusURL(alternateReport)?.path == alternateReport, "accept the private alternate-slot report")
+        check(desktopStatusURL(statusRoot + "/unexpected.plist") == nil, "reject unrelated filenames")
+        check(desktopStatusURL("/private/tmp/local.xplanet.desktop.status.plist") == nil, "reject paths outside the private runtime")
         let retina = try Canvas(width: 5120, height: 2880)
         let nonRetina = try Canvas(width: 1920, height: 1080)
         let portrait = try Canvas(width: 1080, height: 1920)

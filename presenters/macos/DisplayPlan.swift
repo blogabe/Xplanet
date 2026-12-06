@@ -1,5 +1,6 @@
 // Derived from Xplanet's GPL-2.0-or-later desktop helper.
 import Foundation
+import Darwin
 
 struct Failure: Error, CustomStringConvertible {
     let description: String
@@ -266,4 +267,27 @@ struct FirstDisplayBatch<Value> {
         invalidate()
         return batch
     }
+}
+
+func desktopStatusURL(_ path: String?) -> URL? {
+    guard let path, path.hasPrefix("/"), path.utf8.count < 4096 else { return nil }
+    let url = URL(fileURLWithPath: path)
+    guard ["local.xplanet.desktop.status.plist", "local.xplanet.desktop.alt.status.plist"]
+        .contains(url.lastPathComponent) else { return nil }
+    let directory = url.deletingLastPathComponent()
+    let capacity = confstr(_CS_DARWIN_USER_TEMP_DIR, nil, 0)
+    guard capacity > 1, capacity < 4096 else { return nil }
+    var configuredPath = [CChar](repeating: 0, count: capacity)
+    guard confstr(_CS_DARWIN_USER_TEMP_DIR, &configuredPath, capacity) == capacity else { return nil }
+    let bytes = configuredPath.dropLast().map { UInt8(bitPattern: $0) }
+    guard let configured = String(bytes: bytes, encoding: .utf8),
+          let canonical = realpath(configured, nil) else { return nil }
+    defer { free(canonical) }
+    // Foundation may preserve /var even after resolving symlinks.
+    // The launcher sends the POSIX-canonical directory (/private/var).
+    guard String(cString: canonical) == directory.path else { return nil }
+    var details = stat()
+    guard lstat(directory.path, &details) == 0, details.st_uid == geteuid(),
+          details.st_mode & (S_IFMT | 0o777) == (S_IFDIR | 0o700) else { return nil }
+    return url
 }
