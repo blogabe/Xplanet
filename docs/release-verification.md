@@ -1,6 +1,70 @@
-# Verify a macOS release across all three repositories
+# Verify an Xplanet release
 
-Use this gate before announcing a new managed macOS release. The renderer
+This is a maintainer checklist. Test installed software in disposable guests
+with no personal configuration. Do not run these checks on a working desktop.
+
+## Xplanet 2 release gate
+
+1. **Freeze the pair.** Name the full public renderer and launcher commits and
+   the tap commit. Record the candidate source archive digest, features and
+   stock-data manifest. When published, verify that the renderer tag resolves
+   to the recorded commit. Download every named release asset anonymously and
+   check it against `SHA256SUMS`. GitHub's generated source snapshot is not the
+   assembled source archive.
+2. **Check what the packages actually contain.** Verify both formula pins and
+   the exact renderer/presenter versions. Check packaged notices, data hashes,
+   source/build instructions and any declared native dependency floor. Run the
+   stock Earth scene and an authored scene without a project-local palette or
+   font. Verify the resolved helper and installed data directory. Test the
+   standard and CSPICE profiles separately; they install the same command.
+3. **Test Apple-silicon Homebrew.** Use the default prefix and test fresh
+   installs of `blogabe/xplanet/xplanet2` and
+   `blogabe/xplanet/xplanet2-cspice` in separate clean states. Run `brew test`
+   for each. Repeat an upgrade from the previous version without auto-cleanup
+   and check that the intended variant is still active and the prior keg is
+   intact. An unpublished rehearsal may use an isolated tap and a local source
+   URL for the exact pinned archive. Repeat the download check after
+   publication. The Homebrew formulas require macOS 15 or later on Apple silicon;
+   use a separate portable install for any Intel runtime qualification.
+4. **Test the managed desktop.** With the exact paired launcher, use a
+   disposable signed-in desktop. Verify setup and the first frame; observe a
+   later refresh without restarting the helper. Record the visible result and
+   timing, then stop and confirm the native wallpaper is restored. Check that
+   a bad scene is refused before an existing desktop session is stopped.
+   Test the explicit `--legacy-1.6` fallback without changing either keg.
+5. **Run each advertised binary on its own target.** Check version and
+   architecture, a bare invocation and an authored render. Record installed
+   stock checks and whether the loader and OS accept the binary as downloaded.
+   Source builds or cross-compilation are not portable-package acceptance;
+   language runtime, OS minimum, download warnings and managed desktop status
+   are separate claims. Windows and Linux rendering does not imply that the
+   launcher manages those desktops.
+
+### Qualification record
+
+For each published release or candidate, record the exact commit pair,
+archive SHA-256, OS version, architecture, package manager/toolchain, path
+tested, result and untested limits. Store a public-safe summary with the
+release; keep full logs that may contain local machine or account details
+outside public repos. A successful test of an older package does not qualify
+changed bytes.
+
+For example, the published 2.0.1 CSPICE and legacy 1.6.2 installed pairs
+each presented two distinct frames about 300 seconds apart in a disposable
+Apple-silicon macOS guest. Both presenters exited cleanly and installed
+binary hashes were unchanged. This checks the installed presenter paths,
+not every launcher bootstrap, display arrangement or upgrade path.
+
+The initial 2.0.2 candidate (renderer `56c71b0`, launcher `2232d8d`)
+passed fresh standard and CSPICE installs and the CSPICE 2.0.1 to 2.0.2
+upgrade in an Apple-silicon macOS guest on Homebrew 7.0.19. Those formulas
+used the same SHA-256-pinned source bytes as the draft but a local URL.
+The result is not an anonymous download check or a timed desktop test
+of 2.0.2. Recheck the final staged artifact after changes.
+
+## Legacy 1.6 verification reference
+
+The following procedures apply to the C/C++ 1.6 release path, not the Xplanet 2 formulas. The renderer
 source checks and the launcher's offline checks do not exercise a Homebrew
 install and the signed-in desktop together. This is a **manual, guest-only**
 checklist: its install and upgrade steps change the guest's package and desktop
