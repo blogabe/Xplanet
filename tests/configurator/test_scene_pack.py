@@ -182,6 +182,25 @@ height = 96
         self.assertEqual(scene_pack.preview_pack(self.archive, preview, renderer=renderer), preview)
         self.assertEqual(preview.read_bytes(), self.texture)
 
+    def test_8k_pack_can_be_shared_but_its_preview_fails_before_rendering(self):
+        scene = json.loads(self.source.read_bytes())
+        scene["output"] = {"width": 7680, "height": 4320}
+        self.source.write_bytes(encode(scene))
+        self._export()
+        self._import()
+        self.assertEqual(json.loads((self.output / "scene.json").read_bytes()), scene)
+
+        target = self.root / "8k-preview.png"
+        with (
+            patch(
+                "configurator.scene_pack.subprocess.run",
+                side_effect=AssertionError("oversized pack preview must not start a renderer"),
+            ),
+            self.assertRaisesRegex(ValueError, "Import the pack and open its scene"),
+        ):
+            scene_pack.preview_pack(self.archive, target, renderer=sys.executable)
+        self.assertFalse(target.exists())
+
     def test_project_root_export_preserves_checkout_relative_assets_and_refuses_escapes(self):
         config = self.source_dir / "config"
         config.mkdir()

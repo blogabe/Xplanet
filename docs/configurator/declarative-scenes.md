@@ -40,9 +40,14 @@ including symlinks and legacy layer resources.
 **Save copy** writes a new file in the same format and directory, so
 relative assets still work. It will not overwrite a file or symlink.
 A copy can hold unfinished edits; use **Validate** to check it. The
-editor does not automatically save or activate a scene. Preview limits
-are 40 MiB encoded and 16 Mi pixels; for larger scenes, use the renderer
-CLI directly. The 1.x studio is still available with
+editor does not automatically save or activate a scene. Preview uses the
+scene's actual output size, through native 7680×4320 (33,177,600 pixels),
+with a 32,768-pixel per-side limit and a 128 MiB encoded PNG ceiling. The
+editor uses temporary disk space and checks the PNG without holding the
+decoded image in memory. To export a permanent full-size image, use
+`xplanet2 --scene FILE.toml --output NEW.png` (add `--project-root` for
+checkout-relative assets). Scene pack attachments have separate, smaller
+limits. The 1.x studio is still available with
 `config --legacy-1.6` (or `config --view` for an explicit legacy file);
 it requires a 1.x renderer.
 

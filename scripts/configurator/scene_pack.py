@@ -20,6 +20,9 @@ import zipfile
 from .declarative import scene_format
 from .exchange import (
     LIMIT,
+    PREVIEW_LIMIT,
+    PREVIEW_MAX_PIXELS,
+    PREVIEW_MAX_SIDE,
     digest,
     encode,
     preview_bytes,
@@ -587,6 +590,22 @@ def preview_pack(source, destination, *, renderer):
     with TemporaryDirectory(prefix="xplanet-pack-preview-") as staging:
         root = Path(staging).resolve()
         bundle, scene_member = _restore_pack(source, root / "bundle")
+        scene = bundle / scene_member
+        output = read_scene_object(_read_input(scene, SCENE_LIMIT), scene_member)["output"]
+        width, height = output["width"], output["height"]
+        # The pack may carry an 8K scene, but exchanging its illustrative
+        # preview has a smaller envelope. Reject that preview before rendering.
+        if (
+            type(width) is not int
+            or type(height) is not int
+            or not 1 <= width <= PREVIEW_MAX_SIDE
+            or not 1 <= height <= PREVIEW_MAX_SIDE
+            or width * height > PREVIEW_MAX_PIXELS
+        ):
+            raise ValueError(
+                "The pack preview exceeds 4,096 pixels per side or 8,388,608 pixels total. "
+                "Import the pack and open its scene in the Configurator for a full-size preview."
+            )
         frame = root / "preview.png"
         try:
             with open(root / "renderer.log", "wb") as log:
@@ -594,7 +613,7 @@ def preview_pack(source, destination, *, renderer):
                     [
                         str(executable),
                         "--scene",
-                        str(bundle / scene_member),
+                        str(scene),
                         "--output",
                         str(frame),
                     ],
@@ -611,7 +630,7 @@ def preview_pack(source, destination, *, renderer):
         if completed.returncode:
             raise ValueError("The renderer refused this scene. Use a compatible v2 renderer.")
         return _publish(
-            destination, {"pack": preview_bytes(_read_input(frame, LIMIT))}, as_directory=False
+            destination, {"pack": preview_bytes(_read_input(frame, PREVIEW_LIMIT))}, as_directory=False
         )
 
 
