@@ -244,7 +244,9 @@ desktop_command() {
     # Reviewed scene revisions do not source personal shell definitions.
     unset XPLANET_V2_WARM XPLANET_DESKTOP_TRANSPORT XPLANET_DESKTOP_REFRESH_WATCH
     unset XPLANET_V2_REFRESH_WATCH XPLANET_V2_REFRESH_MOTION XPLANET_V2_PLACEMENT
+    unset XPLANET_V2_CENTER_FIT
     V2_PLACEMENT='' V2_PLACEMENT_CANVAS=''
+    V2_FIT='' V2_FIT_CANVAS=''
     XPLANET_DESKTOP_TRANSPORT=one-shot
     XPLANET_DESKTOP_REFRESH_WATCH=''
     V2_WATCH=''
@@ -260,7 +262,7 @@ desktop_command() {
         fail "a TOML Configurator scene is selected; restore the v2 configuration or explicitly clear the selection"
     selected_scene_command && return 0
     load_render_config
-    unset XPLANET_V2_WARM XPLANET_V2_REFRESH_WATCH XPLANET_V2_REFRESH_MOTION XPLANET_V2_PLACEMENT
+    unset XPLANET_V2_WARM XPLANET_V2_REFRESH_WATCH XPLANET_V2_REFRESH_MOTION XPLANET_V2_PLACEMENT XPLANET_V2_CENTER_FIT
     desktop_watch_config
     case "$XPLANET_DESKTOP_TRANSPORT" in
         one-shot|'') XPLANET_DESKTOP_TRANSPORT=one-shot ;;
@@ -298,6 +300,18 @@ desktop_bind_layer() {
         V2_PLACEMENT_CANVAS=$("$XPLANET_BIN" --scene-size "$V2_SCENE" --project-root "${V2_SCENE_ROOT:-$project_root}") &&
             [[ "$V2_PLACEMENT_CANVAS" == <1-32768>x<1-32768> ]] ||
             fail "could not read the authored placement dimensions; the desktop job was left unchanged"
+    elif [[ -n "${V2_FIT:-}" ]]; then
+        local capabilities
+        capabilities=$(desktop_helper_capabilities "$XPLANET_DESKTOP_HELPER") &&
+            desktop_helper_supports "$capabilities" "Desktop centered fit: 1" ||
+            fail "the packaged presenter does not support centered fit; ${1:-the desktop job was left unchanged}"
+        desktop_helper_supports "$desktop_renderer_report" "Display label scale: 1" ||
+            fail "the renderer does not support centered-fit label scaling; ${1:-the desktop job was left unchanged}"
+        [[ -n "$V2_SCENE" && -z "$V2_REACTIVE" ]] ||
+            fail "desktop.fit requires an authored TOML scene"
+        V2_FIT_CANVAS=$("$XPLANET_BIN" --scene-size "$V2_SCENE" --project-root "${V2_SCENE_ROOT:-$project_root}") &&
+            [[ "$V2_FIT_CANVAS" == <1-32768>x<1-32768> ]] ||
+            fail "could not read the authored fit dimensions; ${1:-the desktop job was left unchanged}"
     fi
 }
 
@@ -357,10 +371,19 @@ require_desktop_layer() {
     if [[ -n "${V2_SCENE:-}${V2_REACTIVE:-}" ]]; then
         local scene_kind='TOML' result=0
         [[ -z "${V2_REACTIVE:-}" ]] || scene_kind='reactive'
-        desktop_trial_frame 20 "${desktop_args[@]}" || result=$?
+        local -a trial_args=("${desktop_args[@]}")
+        if [[ -n "${V2_FIT:-}" ]]; then
+            # The renderer can differ from the policy reader; exercise the
+            # scaling argument before touching the running desktop.
+            trial_args+=(--display-label-scale 1000)
+        fi
+        desktop_trial_frame 20 "${trial_args[@]}" || result=$?
         if (( result == 124 )); then
             fail "the $scene_kind scene trial render timed out after 20 seconds; $consequence"
         elif (( result != 0 )); then
+            if [[ -n "${V2_FIT:-}" ]]; then
+                fail "the centered-fit scene did not render during preflight; check the matching renderer and scene; $consequence"
+            fi
             fail "the $scene_kind scene did not render during preflight; $consequence"
         fi
     elif desktop_needs_map_codec_check; then

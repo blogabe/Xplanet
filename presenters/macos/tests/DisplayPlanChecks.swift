@@ -113,6 +113,34 @@ enum DisplayPlanChecks {
         plan.invalidate()
         check(plan.next() != nil, "topology notification can refresh even if backing stays identical")
 
+        let aspect = try Canvas(argument: "2x1")
+        let homerFit = try CenteredFit(aspect: aspect, canvas: ultrawide,
+                                       logicalWidth: 3840, logicalHeight: 1620)
+        check(homerFit.placementArgument == "6480x3240+600+0" && homerFit.labelScaleMilli == 2000,
+              "Homer uses full height, equal side margins, and 2x glyph pixels")
+        let fourKCanvas = fourK.canvas
+        let at1x = try CenteredFit(aspect: aspect, canvas: fourKCanvas,
+                                  logicalWidth: 3840, logicalHeight: 2160)
+        let at2x = try CenteredFit(aspect: aspect, canvas: fourKCanvas,
+                                  logicalWidth: 1920, logicalHeight: 1080)
+        check(at1x.placementArgument == "3840x1920+0+120", "narrow display is letterboxed, not cropped")
+        check(at1x.source == at2x.source && at1x.labelScaleMilli == 1000 && at2x.labelScaleMilli == 2000,
+              "equal rasters do not imply equal glyph pixel sizes")
+        let oneX = DisplayTarget(id: "1x", canvas: fourKCanvas, fit: at1x)
+        let twoX = DisplayTarget(id: "2x", canvas: fourKCanvas, fit: at2x)
+        let oneXClone = DisplayTarget(id: "1x-clone", canvas: fourKCanvas, fit: at1x)
+        var mixedDPI = DisplayPlan()
+        check(mixedDPI.reconcile([oneX, twoX, oneXClone]), "accept mixed DPI and identical-layout clone")
+        let plain = mixedDPI.next()!
+        check(plain.ids == [oneX.id, oneXClone.id], "share only identical layout and typography")
+        check(mixedDPI.complete(plain), "present the 1x frame")
+        let oldTwoX = mixedDPI.next()!
+        check(oldTwoX.ids == [twoX.id], "same backing with another scale needs another frame")
+        let changedTwoX = DisplayTarget(id: twoX.id, canvas: fourKCanvas, fit: at1x)
+        check(mixedDPI.reconcile([oneX, changedTwoX, oneXClone]), "scale changed without a raster resize")
+        check(!mixedDPI.complete(oldTwoX), "stale DPI ticket cannot publish")
+        check(mixedDPI.next()?.ids == [oneX.id, twoX.id, oneXClone.id], "equal resolved layouts can share again")
+
         var limited = DisplayPlan()
         limited.reconcile([primary, external])
         var ticket = limited.next(attemptLimit: 1)!

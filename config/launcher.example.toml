@@ -10,6 +10,11 @@ schema_version = 1
 # Negative offsets anchor from the right or bottom. Leave commented to keep
 # the full-screen look of the legacy fileless presenter, even if xp.def had offsets.
 # placement = "+300+0"
+# macOS only: center the authored aspect ratio on each display without
+# cropping or stretching. Scales desktop labels for the display; file
+# export dimensions and labels stay as authored. One-shot PNG only.
+# Do not combine with placement or reactive_policy.
+# fit = "contain"
 # Optional persistent CPU renderer; default is one-shot PNG.
 # transport = "warm-png" # or "warm-rgbx"
 # A reactive policy always uses one-shot PNG.

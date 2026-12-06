@@ -31,6 +31,21 @@ inside the keg. The launcher manages its lifetime separately.
   `Layer.refresh()`; it re-resolves screens and queues a coalesced pass.
   One-shot PNG remains the default. Warm transport is opt-in.
 
+## Centered desktop fit
+
+Set `fit = "contain"` under `[desktop]` in `config/launcher.toml` for an
+authored TOML scene. Remove any `placement` entry. The presenter takes the
+aspect ratio from the scene's output dimensions, centers the largest
+undistorted frame on each display, and fills unused space with black.
+For example, a 2:1 scene on a 7680×3240 backing raster uses 6480×3240
+with 600-pixel side bars.
+
+In this mode, the paired renderer sizes status and marker text for the
+fitted desktop rather than treating a label's size as literal backing
+pixels. A 12-unit label uses 24 raster pixels at 2×. File exports,
+explicit placement, and scene files are unchanged. Centered fit currently
+uses one-shot PNG.
+
 ## Build and test
 
 `presenters/macos/build.sh /absolute/output/directory` builds the helper with

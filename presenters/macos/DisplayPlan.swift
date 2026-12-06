@@ -62,10 +62,57 @@ struct Canvas: Hashable, Sendable {
     }
 }
 
+/// Fitted source dimensions and label scale are resolved per display.
+struct CenteredFit: Hashable, Sendable {
+    let source: Canvas
+    let x: Int
+    let y: Int
+    let labelScaleMilli: Int
+
+    init(aspect: Canvas, canvas: Canvas, logicalWidth: Int, logicalHeight: Int) throws {
+        guard logicalWidth > 0, logicalHeight > 0 else {
+            throw Failure("centered fit requires valid display points")
+        }
+        let width: Int
+        let height: Int
+        if canvas.width * aspect.height >= canvas.height * aspect.width {
+            height = canvas.height
+            width = max(1, height * aspect.width / aspect.height)
+        } else {
+            width = canvas.width
+            height = max(1, width * aspect.height / aspect.width)
+        }
+        source = try Canvas(width: width, height: height)
+        x = (canvas.width - width) / 2
+        y = (canvas.height - height) / 2
+        // The fitted surface occupies the same fraction of the output raster
+        // and the display's logical rectangle, so those fractions cancel.
+        let scale = min(Double(canvas.width) / Double(logicalWidth),
+                        Double(canvas.height) / Double(logicalHeight))
+        labelScaleMilli = Int((scale * 1000).rounded())
+        guard (125...8000).contains(labelScaleMilli) else {
+            throw Failure("unsupported display label scale")
+        }
+    }
+
+    var placementArgument: String { "\(source.argument)+\(x)+\(y)" }
+}
+
+struct DisplayFrameKey: Hashable, Sendable {
+    let canvas: Canvas
+    let fit: CenteredFit?
+}
+
 struct DisplayTarget: Equatable {
     // Stable physical/logical display UUID, not a changing screen array index.
     let id: String
-    let canvas: Canvas
+    let key: DisplayFrameKey
+    var canvas: Canvas { key.canvas }
+
+    init(id: String, canvas: Canvas, fit: CenteredFit? = nil) {
+        self.id = id
+        key = DisplayFrameKey(canvas: canvas, fit: fit)
+    }
 }
 
 struct DisplayPlan {
@@ -74,12 +121,13 @@ struct DisplayPlan {
     struct Render: Equatable, Sendable {
         let serial: UInt64
         let epoch: UInt64
-        let canvas: Canvas
+        let key: DisplayFrameKey
         let ids: [String]
+        var canvas: Canvas { key.canvas }
     }
 
     private struct Group {
-        let canvas: Canvas
+        let key: DisplayFrameKey
         var ids: [String]
     }
 
@@ -94,7 +142,7 @@ struct DisplayPlan {
     var isAwake: Bool { sleepSources.isEmpty }
 
     // At most eight windows and 48M pixels of distinct last-good frames.
-    // Identical canvases share the same scene render and decoded CGImage.
+    // Identical output geometry and annotation scale share one decoded frame.
     // For a mode change, transient old and replacement frames can coexist.
     static let displayLimit = 8
     static let pixelLimit = 48_000_000
@@ -102,15 +150,15 @@ struct DisplayPlan {
     @discardableResult
     mutating func reconcile(_ inventory: [DisplayTarget]) -> Bool {
         var ids = Set<String>()
-        var canvases = Set<Canvas>()
+        var canvases = Set<DisplayFrameKey>()
         var pixels = 0
         var proposed: [DisplayTarget] = []
         for target in inventory {
             if proposed.count == Self.displayLimit { break }
             guard ids.insert(target.id).inserted else { continue }
-            if !canvases.contains(target.canvas) {
+            if !canvases.contains(target.key) {
                 guard target.canvas.pixels <= Self.pixelLimit - pixels else { continue }
-                canvases.insert(target.canvas)
+                canvases.insert(target.key)
                 pixels += target.canvas.pixels
             }
             proposed.append(target)
@@ -155,16 +203,16 @@ struct DisplayPlan {
             dirty = false
             passes += 1
             for target in targets {
-                if let i = queue.firstIndex(where: { $0.canvas == target.canvas }) {
+                if let i = queue.firstIndex(where: { $0.key == target.key }) {
                     queue[i].ids.append(target.id)
                 } else {
-                    queue.append(Group(canvas: target.canvas, ids: [target.id]))
+                    queue.append(Group(key: target.key, ids: [target.id]))
                 }
             }
         }
         let group = queue.removeFirst()
         serial &+= 1
-        let ticket = Render(serial: serial, epoch: epoch, canvas: group.canvas, ids: group.ids)
+        let ticket = Render(serial: serial, epoch: epoch, key: group.key, ids: group.ids)
         active = ticket
         return ticket
     }

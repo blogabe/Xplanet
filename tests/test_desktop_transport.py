@@ -29,6 +29,7 @@ class DesktopTransportTests(unittest.TestCase):
             "'watch': os.environ.get('XPLANET_V2_REFRESH_WATCH'), "
             "'motion': os.environ.get('XPLANET_V2_REFRESH_MOTION'), "
             "'placement': os.environ.get('XPLANET_V2_PLACEMENT'), "
+            "'fit': os.environ.get('XPLANET_V2_CENTER_FIT'), "
             "'definition_entry': os.environ.get('XPLANET_DESKTOP_TRANSPORT')}) + '\\n')\n"
             "if sys.argv[1:] == ['--capabilities']:\n"
             "    print(os.environ.get('MOCK_HELPER_CAPABILITIES', ''))\n"
@@ -69,7 +70,7 @@ class DesktopTransportTests(unittest.TestCase):
                 self.log.unlink(missing_ok=True)
                 result = self.foreground(
                     XPLANET_V2_WARM="raw", XPLANET_DESKTOP_TRANSPORT="warm-rgbx",
-                    XPLANET_V2_PLACEMENT="160x80+1+2",
+                    XPLANET_V2_PLACEMENT="160x80+1+2", XPLANET_V2_CENTER_FIT="160x80",
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
                 (launch,) = self.records()
@@ -86,6 +87,7 @@ class DesktopTransportTests(unittest.TestCase):
                 )
                 self.assertIsNone(launch["mode"])
                 self.assertIsNone(launch["placement"])
+                self.assertIsNone(launch["fit"])
                 self.assertIsNone(launch["definition_entry"])
 
     def test_valid_local_settings_use_exactly_the_adjacent_helpers_protocol(self):
@@ -221,6 +223,9 @@ class DesktopTransportTests(unittest.TestCase):
 
     def prepare_v2(self, rows=None):
         self.package = self.fixture.desktop_bin / "xplanet2"
+        # Isolate fixtures from a real Homebrew xplanet2 on the test host.
+        # Unbound policy discovery prefers fixed package paths over PATH.
+        self.fixture.environment["XPLANET_V2_MANAGED_BIN"] = str(self.package)
         self.v2_calls = self.fixture.base / "v2.jsonl"
         self.fixture.environment["MOCK_V2_CALLS"] = str(self.v2_calls)
         self.fixture.environment["MOCK_V2_ROWS"] = rows or (
@@ -297,7 +302,7 @@ class DesktopTransportTests(unittest.TestCase):
         # Even a caller with the default launchd PATH resolves the same
         # complete executable path. The desktop fixture isn't a real GUI.
         self.log.unlink()
-        result = self.foreground(PATH="/usr/bin:/bin:/usr/sbin:/sbin")
+        result = self.foreground(PATH="/usr/bin:/bin:/usr/sbin:/sbin", XPLANET_V2_MANAGED_BIN="")
         self.assertEqual(result.returncode, 0, result.stderr)
         probe, launch = self.records()
         self.assertEqual(probe["args"], ["--capabilities"])
@@ -417,6 +422,52 @@ desktop_trial_frame 1 "$2"
         self.assertIn("does not support desktop placement", result.stderr)
         self.assertEqual([row["args"] for row in self.records()], [["--capabilities"]])
         self.assertNotIn("--scene-size", [row[0] for row in self.v2_argv()])
+
+    def test_center_fit_uses_authored_dimensions_and_disables_warm_transport(self):
+        rows = "scene\tconfig/xplanet.toml\nlive\ttrue\nfit\tcontain\ntransport\twarm-rgbx\n"
+        self.prepare_v2(rows)
+        (self.root / "config/xplanet.toml").write_text("fixture")
+        settings = {
+            "MOCK_HELPER_CAPABILITIES": "Desktop centered fit: 1\nWarm frame transport: 1",
+            "MOCK_V2_CAPABILITIES": "Display label scale: 1",
+        }
+        result = self.foreground(**settings, XPLANET_V2_CENTER_FIT="42x43")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        probe, launch = self.records()
+        self.assertEqual(probe["args"], ["--capabilities"])
+        self.assertIsNone(probe["fit"])
+        self.assertEqual(launch["fit"], "3240x1620")
+        self.assertIsNone(launch["mode"])
+        self.assertIsNone(launch["placement"])
+        self.assertNotIn("--display-label-scale", launch["args"])
+
+        result = self.invoke_with_args("preview", **settings)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.v2_argv()[-1][:2], ["--frame-pipe", "scene"])
+        self.assertNotIn("--display-label-scale", self.v2_argv()[-1])
+
+    def test_center_fit_preflight_checks_capabilities_and_trial_before_restart(self):
+        self.prepare_v2("scene\tconfig/xplanet.toml\nlive\ttrue\n")
+        (self.root / "config/xplanet.toml").write_text("fixture")
+        first = self.invoke_with_args("start")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        job = self.fixture.desktop_bin / "launchctl.json"
+        plist = self.fixture.base / "Library/LaunchAgents/local.xplanet.desktop.plist"
+        saved = job.read_bytes(), plist.read_bytes(), plist.stat().st_ino
+        rows = "scene\tconfig/xplanet.toml\nlive\ttrue\nfit\tcontain\n"
+        for helper, renderer, reason in (
+            ("Desktop centered fit: 10", "Display label scale: 1", "does not support centered fit"),
+            ("Desktop centered fit: 1", "Display label scale: 10", "does not support centered-fit label scaling"),
+            ("Desktop centered fit: 1", "Display label scale: 1", "did not render during preflight"),
+        ):
+            result = self.invoke_with_args(
+                "restart", MOCK_V2_ROWS=rows, MOCK_HELPER_CAPABILITIES=helper,
+                MOCK_V2_CAPABILITIES=renderer, MOCK_V2_RENDER_EXIT="17",
+            )
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn(reason, result.stderr)
+            self.assertEqual((job.read_bytes(), plist.read_bytes(), plist.stat().st_ino), saved)
+        self.assertEqual(self.v2_argv()[-1][-2:], ["--display-label-scale", "1000"])
 
     def test_v2_preview_follows_reactive_policy_and_keeps_last_success_on_failure(self):
         self.prepare_v2(

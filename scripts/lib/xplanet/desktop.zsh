@@ -35,6 +35,10 @@ case "$XPLANET_DESKTOP_TRANSPORT" in
 esac
 local refresh_watch="${V2_WATCH:-$XPLANET_DESKTOP_REFRESH_WATCH}" capabilities=''
 unset XPLANET_DESKTOP_TRANSPORT XPLANET_DESKTOP_REFRESH_WATCH
+if [[ -n "${V2_FIT:-}" && -n "$warm_transport" ]]; then
+    print -u2 -- "xplanet desktop: centered fit currently uses one-shot PNG"
+    warm_transport=''
+fi
 if [[ -n "$warm_transport" || -n "$refresh_watch" ]]; then
     capabilities=$(desktop_helper_capabilities "$XPLANET_DESKTOP_HELPER") || capabilities=''
 fi
@@ -58,6 +62,8 @@ if [[ -n "$refresh_watch" ]]; then
 fi
 if [[ -n "${V2_PLACEMENT:-}" ]]; then
     export XPLANET_V2_PLACEMENT="$V2_PLACEMENT_CANVAS$V2_PLACEMENT"
+elif [[ -n "${V2_FIT:-}" ]]; then
+    export XPLANET_V2_CENTER_FIT="$V2_FIT_CANVAS"
 fi
 renderer_numeric_locale
 # The helper owns pacing, per-frame rendering and the pipe protocol.

@@ -163,6 +163,7 @@ struct Configuration: Sendable {
     let timeout: TimeInterval
     let attempts: Int
     let placement: Placement?
+    let centerFitAspect: Canvas?
 
     init(_ args: [String]) throws {
         guard args.count >= 6, args[5] == "--", args[0].hasPrefix("/"), args[1].hasPrefix("/"),
@@ -182,9 +183,22 @@ struct Configuration: Sendable {
         self.cadence = cadence
         self.timeout = timeout
         self.attempts = attempts
-        placement = try ProcessInfo.processInfo.environment["XPLANET_V2_PLACEMENT"].map(Placement.init)
+        let environment = ProcessInfo.processInfo.environment
+        placement = try environment["XPLANET_V2_PLACEMENT"].map(Placement.init)
+        centerFitAspect = try environment["XPLANET_V2_CENTER_FIT"].map { try Canvas(argument: $0) }
+        if centerFitAspect != nil && (placement != nil || !renderArgs.contains("--scene")) {
+            throw Failure("centered fit requires an authored scene without explicit placement")
+        }
     }
-    func render(canvas: Canvas, cancellation: Cancellation, recordHash: Bool) throws -> Frame {
+
+    func renderFitted(_ fit: CenteredFit, on canvas: Canvas, cancellation: Cancellation, recordHash: Bool) throws -> Frame {
+        let frame = try render(canvas: fit.source, cancellation: cancellation, recordHash: recordHash,
+                               labelScaleMilli: fit.labelScaleMilli)
+        return try frame.positioned(Placement(fit.placementArgument), on: canvas)
+    }
+
+    func render(canvas: Canvas, cancellation: Cancellation, recordHash: Bool,
+                labelScaleMilli: Int? = nil) throws -> Frame {
         if cancellation.isRequested { throw Failure("interrupted") }
         let p = Process()
         let pipe = Pipe()
@@ -193,7 +207,9 @@ struct Configuration: Sendable {
         guard fcntl(fd, F_SETFL, O_NONBLOCK) == 0 else { throw Failure("cannot configure frame pipe") }
         p.executableURL = renderer
         p.currentDirectoryURL = scene
-        p.arguments = ["--frame-pipe", canvas.argument] + renderArgs
+        var args = ["--frame-pipe", canvas.argument] + renderArgs
+        if let labelScaleMilli { args += ["--display-label-scale", String(labelScaleMilli)] }
+        p.arguments = args
         p.standardOutput = pipe
         let done = DispatchSemaphore(value: 0)
         p.terminationHandler = { _ in done.signal() }

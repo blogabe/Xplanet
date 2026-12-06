@@ -8,7 +8,8 @@ final class Layer: NSObject, NSApplicationDelegate {
     private struct Screen {
         let id: String
         let screen: NSScreen
-        let canvas: Canvas
+        let target: DisplayTarget
+        var canvas: Canvas { target.canvas }
     }
 
     @MainActor
@@ -50,7 +51,7 @@ final class Layer: NSObject, NSApplicationDelegate {
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
     private var signals: [DispatchSourceSignal] = []
     private var successfulFrames = 0
-    private var failures: [Canvas: String] = [:]
+    private var failures: [DisplayFrameKey: String] = [:]
     private var lastInventoryWarnings: [String] = []
     private var finished = false
 
@@ -180,14 +181,28 @@ final class Layer: NSObject, NSApplicationDelegate {
                   (1...32768).contains(logicalWidth), (1...32768).contains(logicalHeight),
                   let canvas = try? Canvas.desktop(backingWidth: Int(width), backingHeight: Int(height),
                                                    logicalWidth: Int(logicalWidth), logicalHeight: Int(logicalHeight),
-                                                   placed: configuration.placement != nil) else {
+                                                   placed: configuration.placement != nil,
+                                                   nativeUHD: configuration.centerFitAspect != nil) else {
                 warnings.append("skipping a display with unsupported backing size \(width)×\(height)")
                 continue
             }
             if canvas.width != Int(width) || canvas.height != Int(height) {
                 warnings.append("backing size \(Int(width))×\(Int(height)) exceeds the render budget; filling display with \(canvas.argument)")
             }
-            working.append((displayID == primary, Screen(id: id, screen: screen, canvas: canvas)))
+            let fit: CenteredFit?
+            if let aspect = configuration.centerFitAspect {
+                do {
+                    fit = try CenteredFit(aspect: aspect, canvas: canvas,
+                                          logicalWidth: Int(logicalWidth), logicalHeight: Int(logicalHeight))
+                } catch {
+                    warnings.append("skipping centered fit for a display: \(error)")
+                    continue
+                }
+            } else {
+                fit = nil
+            }
+            let target = DisplayTarget(id: id, canvas: canvas, fit: fit)
+            working.append((displayID == primary, Screen(id: id, screen: screen, target: target)))
         }
         let ordered = working.sorted {
             if $0.0 != $1.0 { return $0.0 }
@@ -198,9 +213,9 @@ final class Layer: NSObject, NSApplicationDelegate {
 
     private func reconcileScreens() {
         let (inventory, warnings) = currentScreens()
-        if plan.reconcile(inventory.map { DisplayTarget(id: $0.id, canvas: $0.canvas) }) {
+        if plan.reconcile(inventory.map(\.target)) {
             renderCancellation?.request()
-            let remaining = Set(plan.targets.map(\.canvas))
+            let remaining = Set(plan.targets.map(\.key))
             failures = failures.filter { remaining.contains($0.key) }
         }
         let included = Set(plan.targets.map(\.id))
@@ -236,7 +251,7 @@ final class Layer: NSObject, NSApplicationDelegate {
             return
         }
         guard !finished, plan.isAwake, rebuild == nil, plan.active == nil else { return }
-        let speed = tracksMotion ? plan.targets.first.map { RectangularEarthMotion.pixelsPerSecond(canvas: configuration.placement?.source ?? $0.canvas) } : nil
+        let speed = tracksMotion ? plan.targets.first.map { RectangularEarthMotion.pixelsPerSecond(canvas: configuration.placement?.source ?? $0.key.fit?.source ?? $0.canvas) } : nil
         guard policy.due(at: ProcessInfo.processInfo.systemUptime, awake: true, rendering: false,
                          motionPixelsPerSecond: speed, assets: watch?.snapshot() ?? [:]) else { return }
         refresh()
@@ -260,16 +275,21 @@ final class Layer: NSObject, NSApplicationDelegate {
         }
         let cancellation = Cancellation()
         renderCancellation = cancellation
-        let preferred = plan.targets.first?.canvas
+        let preferred = plan.targets.first?.key
         let transport = self.transport
         let placement = configuration.placement
         let recordHash = configuration.attempts > 0
-        let assetSnapshot: [String: FileIdentity]? = ticket.canvas == preferred && refreshPolicy != nil
+        let assetSnapshot: [String: FileIdentity]? = ticket.key == preferred && refreshPolicy != nil
             ? (watch?.snapshot() ?? [:]) : nil
+        let configuration = self.configuration
         worker.async {
             let result = Result {
+                if let fit = ticket.key.fit {
+                    return try configuration.renderFitted(fit, on: ticket.canvas,
+                                                          cancellation: cancellation, recordHash: recordHash)
+                }
                 let frame = try transport.render(canvas: placement?.source ?? ticket.canvas,
-                                                 preferred: placement?.source ?? preferred,
+                                                 preferred: placement?.source ?? preferred?.canvas,
                                                  cancellation: cancellation, recordHash: recordHash)
                 if let placement { return try frame.positioned(placement, on: ticket.canvas) }
                 return frame
@@ -289,10 +309,10 @@ final class Layer: NSObject, NSApplicationDelegate {
         if canPresent {
             switch result {
             case .success(let frame):
-                failures.removeValue(forKey: ticket.canvas)
+                failures.removeValue(forKey: ticket.key)
                 let image = NSImage(cgImage: frame.image, size: .zero)
                 for id in ticket.ids {
-                    guard let current = screens[id], current.canvas == ticket.canvas else { continue }
+                    guard let current = screens[id], current.target.key == ticket.key else { continue }
                     let surface = surfaces[id] ?? Surface(current.screen)
                     surfaces[id] = surface
                     surface.view.image = image
@@ -302,7 +322,7 @@ final class Layer: NSObject, NSApplicationDelegate {
                     surface.window.orderBack(nil)
                     if configuration.attempts > 0 {
                         let backing = surface.view.convertToBacking(surface.view.bounds)
-                        let renderCanvas = configuration.placement?.source ?? ticket.canvas
+                        let renderCanvas = configuration.placement?.source ?? ticket.key.fit?.source ?? ticket.canvas
                         note("view backing \(backing.width)×\(backing.height); renderer \(renderCanvas.argument)")
                     }
                     successfulFrames += 1
@@ -315,10 +335,10 @@ final class Layer: NSObject, NSApplicationDelegate {
                 }
             case .failure(let error):
                 let failure = String(describing: error)
-                if failures[ticket.canvas] != failure || configuration.attempts > 0 {
+                if failures[ticket.key] != failure || configuration.attempts > 0 {
                     note("rejected \(plan.passes): \(failure) [\(ticket.canvas.argument)]")
                 }
-                failures[ticket.canvas] = failure
+                failures[ticket.key] = failure
                 if assetSnapshot != nil { refreshPolicy?.failed(at: ProcessInfo.processInfo.systemUptime) }
             }
         }
@@ -375,6 +395,19 @@ do {
         print("Warm frame transport: 1")
         print("Asset refresh watch: 1")
         print("Desktop placement: 1")
+        print("Desktop centered fit: 1")
+    } else if arguments.first == "--check-centered-fit" {
+        guard arguments.count > 4 else { throw Failure(Configuration.usage) }
+        let canvas = try Canvas(argument: arguments[1])
+        let logical = try Canvas(argument: arguments[2])
+        let output = arguments[3]
+        arguments.removeFirst(4)
+        let config = try Configuration(arguments)
+        guard let aspect = config.centerFitAspect else { throw Failure("desktop centered fit is not set") }
+        let fit = try CenteredFit(aspect: aspect, canvas: canvas, logicalWidth: logical.width, logicalHeight: logical.height)
+        try config.renderFitted(fit, on: canvas, cancellation: Cancellation(), recordHash: false)
+            .writePNG(to: URL(fileURLWithPath: output))
+        print("\(fit.placementArgument) labels \(fit.labelScaleMilli)")
     } else if arguments.first == "--check-placement" {
         guard arguments.count > 4 else { throw Failure(Configuration.usage) }
         let mode = arguments[1]
