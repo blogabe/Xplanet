@@ -1,0 +1,73 @@
+{
+  "responses": [
+    {
+      "url": "https://www.nhc.noaa.gov/CurrentStorms.json",
+      "file": "nhc.json",
+      "bytes": 24,
+      "sha256": "faea5cf4718512d456018c5081c2b274d7709e4f7f69e4d0bb2556d0d33360d7",
+      "status": 200,
+      "date": "Sun, 06 Dec 2026 08:10:05 GMT",
+      "provenance": "working-install rejection receipt",
+      "captured_at": 1796544605.5204108,
+      "date_provenance": "Synthetic replay Date from receipt capture time; original HTTP headers were not saved."
+    },
+    {
+      "url": "https://www.metoc.navy.mil/jtwc/rss/jtwc.rss",
+      "file": "rss.xml",
+      "bytes": 5109,
+      "sha256": "ff6542ed46d02b3e596bf798b4a7f0958770bfea65d4a5b574a7e1cd4265f4be",
+      "status": 200,
+      "date": "Sun, 06 Dec 2026 08:10:05 GMT",
+      "provenance": "working-install rejection receipt",
+      "captured_at": 1796544605.5204108,
+      "date_provenance": "Synthetic replay Date from receipt capture time; original HTTP headers were not saved."
+    },
+    {
+      "url": "https://www.metoc.navy.mil/jtwc/products/wp9226web.txt",
+      "file": "wp9226web.txt",
+      "bytes": 2422,
+      "sha256": "b5b47d80fa26a4ef96d6348d20bacfdab09f173230b764a7dad253303d540efa",
+      "status": 200,
+      "date": "Sun, 06 Dec 2026 08:10:05 GMT",
+      "provenance": "working-install rejection receipt",
+      "captured_at": 1796544605.5204108,
+      "date_provenance": "Synthetic replay Date from receipt capture time; original HTTP headers were not saved."
+    },
+    {
+      "url": "https://www.metoc.navy.mil/jtwc/products/sh0527web.txt",
+      "file": "sh0527web.txt",
+      "bytes": 8534,
+      "sha256": "930eaf31115c3ffe7d42b9a153e7bebb5afc14949ff5d125a912a1c0db99a2e2",
+      "status": 200,
+      "date": "Sun, 06 Dec 2026 08:18:05 GMT",
+      "captured_at": "2026-12-06T08:18:04.607313+00:00"
+    },
+    {
+      "url": "https://www.metoc.navy.mil/jtwc/products/sh0527.kmz",
+      "file": "sh0527.kmz",
+      "bytes": 458095,
+      "sha256": "425a761069503114bd7ed35da9a2c8b24433a9d7cb7426fc33a32397f23c8aee",
+      "status": 200,
+      "date": "Sun, 06 Dec 2026 08:18:04 GMT",
+      "captured_at": "2026-12-06T08:18:04.798737+00:00"
+    },
+    {
+      "url": "https://www.metoc.navy.mil/jtwc/products/abpwweb.txt",
+      "file": "abpwweb.txt",
+      "bytes": 2252,
+      "sha256": "4ea6f7ef67309a8c16703ab53e31cd1c87ebb378875f4d754b35bf3323d173bf",
+      "status": 200,
+      "date": "Sun, 06 Dec 2026 08:18:06 GMT",
+      "captured_at": "2026-12-06T08:18:05.191816+00:00"
+    },
+    {
+      "url": "https://www.metoc.navy.mil/jtwc/products/abioweb.txt",
+      "file": "abioweb.txt",
+      "bytes": 2085,
+      "sha256": "a8395f62921144b018c0384985b743b4671898b24e05d77dad6f8ff122a898fd",
+      "status": 200,
+      "date": "Sun, 06 Dec 2026 08:18:06 GMT",
+      "captured_at": "2026-12-06T08:18:05.559596+00:00"
+    }
+  ]
+}
