@@ -77,6 +77,10 @@ you have the right to use. From the launcher checkout:
   --project-root "$PWD" --renderer /absolute/path/to/xplanet2
 ```
 
+## Optional installed sky examples
+
+The package's Bright Stars and Constellations templates require your own authorized star catalogue and (for Constellations) sky-arc data. They are not part of the planetary gallery above. See the installed \`share/xplanet/config/README.md\` for copying a template into your project.
+
 ## Interpretation and limits
 
 Ordinary body-origin cameras use the origin body's **centre**. `earth-from-moon`
