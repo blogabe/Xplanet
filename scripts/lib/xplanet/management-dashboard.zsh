@@ -1,5 +1,18 @@
 # Read-only metadata and bounded saved-health snapshots; no live refresh.
 management_selection_facts() {
+    load_helpers v2-policy
+    if v2_desktop_requested; then
+        if [[ -e "$project_root/config/desktop-v2.scene" || -L "$project_root/config/desktop-v2.scene" ]]; then
+            management_selection='selected Xplanet 2 scene; start verifies the review'
+        else
+            management_selection='Xplanet 2 TOML configuration'
+        fi
+        return 0
+    fi
+    if v2_fresh_checkout; then
+        management_selection='no scene configured; Guided setup installs Xplanet 2'
+        return 0
+    fi
     management_selection='custom configuration (xp.def / xp.conf)'
     local selector="$project_root/config/desktop.scene" description
     [[ -e "$selector" || -L "$selector" ]] || return 0

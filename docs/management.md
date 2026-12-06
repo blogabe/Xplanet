@@ -370,6 +370,10 @@ selected command, not renderer readiness or data health.
 
 Guided setup separates prerequisites, missing dependency installation,
 configuration/data/schedules, and optional desktop start with headings and spacing.
+A fresh checkout uses the standard XP2 package. To choose CSPICE instead,
+use the [explicit install command](#homebrew-install-and-upgrade). An
+existing 1.6.2 checkout stays on 1.6.2; an existing TOML checkout runs
+setup with its configured renderer without installing another package.
 Its final summary reports whether setup completed and start was skipped, succeeded
 or failed. Cancelling or stopping still retains any preparation already completed.
 Installer failures keep their output on screen until acknowledged; direct install
