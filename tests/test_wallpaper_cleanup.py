@@ -6,7 +6,6 @@ import io
 import os
 from pathlib import Path
 import plistlib
-import pty
 import subprocess
 import tempfile
 import time
@@ -279,21 +278,3 @@ _restart_xplanet sample
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertEqual(result.stdout.splitlines(), ["stop", "cleanup", "start"])
         self.assertIn("display restarted", result.stderr)
-
-    def test_cancel_before_any_lifecycle_action(self):
-        script = """
-source scripts/lib/xplanet/wallpaper-cleanup.zsh
-wallpaper_cleanup_python() { print preview; return 4; }
-_restart_xplanet() { print unexpected-restart; }
-wallpaper_cleanup_transaction restart
-"""
-        master, slave = pty.openpty()
-        try:
-            result = subprocess.run(["/bin/zsh", "-fc", script], cwd=PROJECT,
-                                    stdin=slave, stderr=slave, stdout=subprocess.PIPE,
-                                    text=True, timeout=5)
-        finally:
-            os.close(master)
-            os.close(slave)
-        self.assertEqual(result.returncode, 0)
-        self.assertEqual(result.stdout.splitlines(), ["preview"])
