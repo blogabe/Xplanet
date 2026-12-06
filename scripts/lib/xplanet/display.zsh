@@ -244,7 +244,7 @@ desktop_command() {
     # Reviewed scene revisions do not source personal shell definitions.
     unset XPLANET_V2_WARM XPLANET_DESKTOP_TRANSPORT XPLANET_DESKTOP_REFRESH_WATCH
     unset XPLANET_V2_REFRESH_WATCH XPLANET_V2_REFRESH_MOTION XPLANET_V2_PLACEMENT
-    unset XPLANET_V2_CENTER_FIT XPLANET_V2_STATUS_PATH XPLANET_V2_REVIEW_ROOT
+    unset XPLANET_V2_CENTER_FIT XPLANET_V2_STATUS_PATH XPLANET_V2_REVIEW_ROOT XPLANET_V2_HANDOFF_TOKEN
     V2_PLACEMENT='' V2_PLACEMENT_CANVAS=''
     V2_FIT='' V2_FIT_CANVAS=''
     XPLANET_DESKTOP_TRANSPORT=one-shot
@@ -464,7 +464,10 @@ source "$script_dir/lib/xplanet/desktop-agent.zsh" || return 2
 
 _start_xplanet() {
     local -a desktop_args
-    local map_note attempt job_info registered=false
+    local map_note attempt job_info registered=false desktop_label
+    desktop_find_loaded_slot ||
+        fail "two Xplanet desktop slots are registered; use stop before starting a new display"
+    desktop_label=$REPLY
     desktop_command
     if [[ "${2:-}" == native-checked && -n "${V2_POLICY_BIN:-}" ]]; then
         desktop_bind_layer "the scene could not be rebound after desktop preflight"
@@ -516,10 +519,46 @@ _start_xplanet() {
     interactive_note "Xplanet desktop start requested; launchd accepted the request. Rendering is asynchronous."
 }
 
+desktop_job_pid() {
+    REPLY=$(/usr/bin/awk '$1 == "pid" && $2 == "=" {n++; pid=$3}
+        END {if (n != 1 || pid !~ /^[1-9][0-9]*$/) exit 1; print pid}' <<< "$1")
+}
+
+# Return one private, bounded snapshot tied to an owned job's PID and generation.
+# The caller must prove ownership using the loaded registration first.
+desktop_frame_snapshot() {
+    local file=$1 pid=$2 token=$3 snapshot
+    [[ -f "$file" && ! -L "$file" && -O "$file" &&
+        "$(/usr/bin/stat -f %z "$file")" == <1-65536> &&
+        "$(/usr/bin/stat -f %Lp "$file")" == 600 ]] || return 1
+    snapshot=$(/usr/bin/plutil -convert xml1 -o - "$file" 2>/dev/null) || return 1
+    [[ "$(/usr/bin/plutil -extract schema raw -expect integer -o - - 2>/dev/null <<< "$snapshot")" == 1 &&
+       "$(/usr/bin/plutil -extract pid raw -expect integer -o - - 2>/dev/null <<< "$snapshot")" == "$pid" ]] ||
+        return 1
+    if [[ -n "$token" ]]; then
+        [[ "$(/usr/bin/plutil -extract token raw -expect string -o - - 2>/dev/null <<< "$snapshot")" == "$token" ]] ||
+            return 1
+    fi
+    REPLY=$snapshot
+}
+
+desktop_replacement_snapshot() {
+    desktop_frame_snapshot "$1" "$2" "$3" || return 1
+    local snapshot=$REPLY
+    [[ "$(/usr/bin/plutil -extract renderer raw -expect string -o - - 2>/dev/null <<< "$snapshot")" == "$4" &&
+       "$(/usr/bin/plutil -extract scene raw -expect string -o - - 2>/dev/null <<< "$snapshot")" == "$5" ]] ||
+        return 1
+    REPLY=$snapshot
+}
+
 # Report only the record belonging to our presently owned launchd job.
-# Never use a record as authority to signal a PID or change job ownership.
 desktop_frame_health() {
-    local info pid runtime status_file snapshot field value
+    local info pid token status_file snapshot field value desktop_label
+    if ! desktop_find_loaded_slot; then
+        print -u2 -- "Desktop: handoff in progress or interrupted; use stop to resolve an interrupted handoff"
+        return 2
+    fi
+    desktop_label=$REPLY
     desktop_agent_paths read
     if ! info=$(launchctl print "$desktop_domain/$desktop_label" 2>/dev/null); then
         print -- "Desktop: not registered"
@@ -533,25 +572,20 @@ desktop_frame_health() {
         print -- "Desktop: registered, not running"
         return 0
     fi
-    pid=$(/usr/bin/awk '$1 == "pid" && $2 == "=" {n++; pid=$3}
-        END {if (n != 1 || pid !~ /^[0-9]+$/) exit 1; print pid}' <<< "$info") ||
-        fail "owned desktop job did not report a single PID"
-    desktop_runtime_directory
-    runtime="$REPLY"
-    status_file="$runtime/local.xplanet.desktop.status.plist"
-    if [[ ! -f "$status_file" || -L "$status_file" || ! -O "$status_file" ||
-        "$(/usr/bin/stat -f %z "$status_file")" != <1-65536> ||
-        "$(/usr/bin/stat -f %Lp "$status_file")" != 600 ]]; then
+    token=$desktop_job_token
+    desktop_job_pid "$info" || fail "owned desktop job did not report a single PID"
+    pid=$REPLY
+    desktop_status_file "$desktop_label"
+    status_file=$REPLY
+    if [[ ! -e "$status_file" ]]; then
         print -u2 -- "Desktop: running; no bounded frame report from its presenter yet"
         return 2
     fi
-    # Parse all fields from the same immutable snapshot, not several generations.
-    if ! snapshot=$(/usr/bin/plutil -convert xml1 -o - "$status_file" 2>/dev/null) ||
-       [[ "$(/usr/bin/plutil -extract schema raw -expect integer -o - - 2>/dev/null <<< "$snapshot")" != 1 ||
-          "$(/usr/bin/plutil -extract pid raw -expect integer -o - - 2>/dev/null <<< "$snapshot")" != "$pid" ]]; then
+    if ! desktop_frame_snapshot "$status_file" "$pid" "$token"; then
         print -u2 -- "Desktop: running; waiting for a current frame report"
         return 2
     fi
+    snapshot=$REPLY
     local display_phase=''
     for field in phase renderer scene canvas attempted presented issue; do
         value=$(/usr/bin/plutil -extract "$field" raw -expect string -o - - 2>/dev/null <<< "$snapshot") || continue
@@ -572,7 +606,9 @@ desktop_frame_health() {
 # An idle fileless helper has no Xplanet renderer child. The owned GUI job,
 # rather than searching for helper process names, supplies its running status.
 desktop_status() {
-    local listing job_info
+    local listing job_info desktop_label
+    desktop_find_loaded_slot || return 2
+    desktop_label=$REPLY
     listing=$(xplanet_pids) || return $?
     if [[ -n "$listing" ]]; then
         print -r -- "$listing"
@@ -630,18 +666,27 @@ xplanet_pids() {
 }
 
 _stop_xplanet() {
-    local listing pid remaining attempt kill_bin job_info job_error=0
+    local listing pid remaining attempt kill_bin job_info job_error=0 desktop_label
+    local -a loaded_slots=()
     kill_bin=$(whence -p kill) || fail "cannot locate the PID-specific kill command"
     [[ "$kill_bin" == /* && -x "$kill_bin" ]] ||
         fail "cannot use the PID-specific kill command"
     # Remove the managed job before broad termination so a queued start cannot
     # recreate it. No KeepAlive or background supervisor respawns the renderer.
-    desktop_agent_paths read
-    if job_info=$(launchctl print "$desktop_domain/$desktop_label" 2>/dev/null); then
-        desktop_job_owned "$job_info" || fail "desktop job is foreign or unverified; refusing to stop it"
+    # Check both slots before changing either. This also recovers an
+    # interrupted handoff with two recognized registrations.
+    for desktop_label in local.xplanet.desktop local.xplanet.desktop.alt; do
+        desktop_agent_paths read
+        if job_info=$(launchctl print "$desktop_domain/$desktop_label" 2>/dev/null); then
+            desktop_job_owned "$job_info" || fail "desktop job is foreign or unverified; refusing to stop it"
+            loaded_slots+=("$desktop_label")
+        fi
+    done
+    for desktop_label in "${loaded_slots[@]}"; do
+        desktop_agent_paths read
+        job_info=$(launchctl print "$desktop_domain/$desktop_label" 2>/dev/null) || continue
+        desktop_job_owned "$job_info" || fail "desktop job changed before stop"
         if launchctl bootout "$desktop_domain/$desktop_label"; then
-            # Removal may still be visible after bootout returns. Observe the
-            # exact target before allowing restart to register a replacement.
             for ((attempt = 0; attempt < 20; attempt++)); do
                 launchctl print "$desktop_domain/$desktop_label" >/dev/null 2>&1 || break
                 sleep 0.25
@@ -650,7 +695,7 @@ _stop_xplanet() {
         else
             job_error=1
         fi
-    fi
+    done
     listing=$(xplanet_pids) || fail "could not inspect this user's Xplanet processes"
     if [[ -z "$listing" ]]; then
         (( job_error == 0 )) || fail "Xplanet processes stopped, but desktop job removal failed; review launchctl before starting again"
@@ -674,6 +719,110 @@ _stop_xplanet() {
     [[ "${1:-}" == quiet ]] || interactive_note "Xplanet display stopped."
 }
 
+# Operates only between two fixed owned launchd slots, under desktop_lifecycle.
+# Return safely if the candidate never presents a complete first batch;
+# a candidate receipt is not accepted for another PID or launch generation.
+desktop_handoff_transaction() (
+    local incumbent=$1 incumbent_info=$2 incumbent_root=$3
+    local candidate=local.xplanet.desktop.alt token desktop_label
+    local expected_renderer=${XPLANET_BIN:A} expected_scene=${V2_REACTIVE:-${V2_SCENE:-}}
+    [[ "$expected_renderer" == /* && "$expected_scene" == /* ]] ||
+        fail "no verified renderer or scene for desktop handoff"
+    [[ "$incumbent" == "$candidate" ]] && candidate=local.xplanet.desktop
+    desktop_label_valid "$incumbent" || fail "invalid incumbent desktop slot"
+    local incumbent_token=$desktop_job_token incumbent_pid
+    desktop_job_pid "$incumbent_info" || fail "incumbent desktop has no verified PID"
+    incumbent_pid=$REPLY
+    token=$(/usr/bin/uuidgen) || fail "could not generate desktop handoff identity"
+    token=${token:l}
+    desktop_token_valid "$token" || fail "invalid generated desktop handoff identity"
+    desktop_label=$candidate
+    desktop_agent_prepare restart "$token" || return $?
+    desktop_agent_paths read
+    local candidate_plist=$desktop_plist
+    desktop_status_file "$candidate"
+    local status_file=$REPLY candidate_pid='' info='' snapshot='' phase=''
+    local armed=false keep_candidate=false
+    cleanup_candidate() {
+        [[ "$armed" == true && "$keep_candidate" == false ]] || return 0
+        local desktop_label=$candidate owned
+        desktop_agent_paths read
+        owned=$(launchctl print "$desktop_domain/$candidate" 2>/dev/null) || return 0
+        desktop_job_owned "$owned" && [[ "$REPLY" == "$project_root" &&
+            "$desktop_job_path" == "$candidate_plist" && "$desktop_job_token" == "$token" ]] ||
+            { print -u2 -- "Candidate ownership changed; left it untouched."; return 0; }
+        launchctl bootout "$desktop_domain/$candidate" ||
+            print -u2 -- "Could not remove the candidate slot; use stop to resolve it."
+    }
+    trap 'cleanup_candidate' EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    trap 'exit 129' HUP
+    armed=true
+    launchctl bootstrap "$desktop_domain" "$candidate_plist" ||
+        fail "replacement registration failed; the current desktop was left running"
+    info=$(launchctl print "$desktop_domain/$candidate" 2>/dev/null) &&
+        desktop_job_owned "$info" && [[ "$REPLY" == "$project_root" &&
+        "$desktop_job_path" == "$candidate_plist" && "$desktop_job_token" == "$token" ]] ||
+        fail "replacement registration could not be verified; the current desktop was left running"
+    launchctl kickstart "$desktop_domain/$candidate" ||
+        fail "replacement could not start; the current desktop was left running"
+    local -F SECONDS=0
+    while (( SECONDS < ${4:-60} )); do
+        if info=$(launchctl print "$desktop_domain/$candidate" 2>/dev/null) &&
+            desktop_job_owned "$info" && [[ "$REPLY" == "$project_root" &&
+                "$desktop_job_path" == "$candidate_plist" && "$desktop_job_token" == "$token" ]] &&
+            desktop_job_reports_running "$info" && desktop_job_pid "$info"; then
+            candidate_pid=$REPLY
+            if desktop_replacement_snapshot "$status_file" "$candidate_pid" "$token" \
+                "$expected_renderer" "$expected_scene"; then
+                snapshot=$REPLY
+                phase=$(/usr/bin/plutil -extract phase raw -expect string -o - - 2>/dev/null <<< "$snapshot") || phase=''
+                [[ "$phase" != displaying ]] || break
+                if [[ "$phase" == "waiting for a good frame" ]]; then
+                    local issue
+                    issue=$(/usr/bin/plutil -extract issue raw -expect string -o - - 2>/dev/null <<< "$snapshot") || issue=''
+                    [[ "$issue" != *[[:cntrl:]]* ]] || issue=''
+                    [[ -z "$issue" ]] || print -ru2 -- "Replacement render: $issue"
+                    fail "replacement failed to draw every display; the current desktop was left running"
+                fi
+            fi
+        fi
+        sleep 0.25
+    done
+    [[ "$phase" == displaying && -n "$candidate_pid" ]] ||
+        fail "replacement did not acknowledge a complete first frame batch; the current desktop was left running"
+
+    # Verify both jobs again at the switch. No broad PID/name kill is used.
+    info=$(launchctl print "$desktop_domain/$candidate" 2>/dev/null) &&
+        desktop_job_owned "$info" && [[ "$REPLY" == "$project_root" && "$desktop_job_token" == "$token" ]] &&
+        desktop_job_reports_running "$info" && desktop_job_pid "$info" && [[ "$REPLY" == "$candidate_pid" ]] ||
+        fail "replacement ownership or process changed; the current desktop was left running"
+    desktop_label=$incumbent
+    desktop_agent_paths read
+    info=$(launchctl print "$desktop_domain/$incumbent" 2>/dev/null) &&
+        desktop_job_owned "$info" && [[ "$REPLY" == "$incumbent_root" && "$desktop_job_token" == "$incumbent_token" ]] &&
+        desktop_job_reports_running "$info" && desktop_job_pid "$info" && [[ "$REPLY" == "$incumbent_pid" ]] ||
+        fail "incumbent ownership or process changed; no old desktop was stopped"
+    desktop_replacement_snapshot "$status_file" "$candidate_pid" "$token" \
+        "$expected_renderer" "$expected_scene" &&
+        [[ "$(/usr/bin/plutil -extract phase raw -expect string -o - - 2>/dev/null <<< "$REPLY")" == displaying ]] ||
+        fail "replacement frame acknowledgement changed; the current desktop was left running"
+    # Once bootout is attempted, preserve the verified replacement on ambiguous
+    # failure: the original may have stopped asynchronously.
+    keep_candidate=true
+    launchctl bootout "$desktop_domain/$incumbent" ||
+        fail "could not confirm the old desktop stopped; retained the verified replacement"
+    local attempt
+    for ((attempt = 0; attempt < 20; attempt++)); do
+        launchctl print "$desktop_domain/$incumbent" >/dev/null 2>&1 || break
+        sleep 0.25
+    done
+    ! launchctl print "$desktop_domain/$incumbent" >/dev/null 2>&1 ||
+        fail "old desktop removal has not completed; retained the verified replacement"
+    interactive_note "Xplanet desktop restarted after the new frame batch was ready."
+)
+
 _restart_xplanet() {
     # Render at the real display sizes before removing a working display.
     # This is a preflight, not an acknowledgement of the later launchd job.
@@ -683,8 +832,11 @@ _restart_xplanet() {
         require_desktop_layer "the desktop job was left unchanged" native-restart || return $?
         [[ -z "${EARTH_MAP_PRE:-}" ]] || select_earth_map --check >/dev/null
     ) || return $?
+    local job_info desktop_label incumbent_root
+    desktop_find_loaded_slot ||
+        fail "two Xplanet desktop slots are registered; use stop to resolve an interrupted handoff"
+    desktop_label=$REPLY
     desktop_agent_preflight restart
-    local job_info
     if job_info=$(launchctl print "$desktop_domain/$desktop_label" 2>/dev/null); then
         if [[ ! -e "$desktop_plist" && ! -L "$desktop_plist" &&
               "$job_info" == *"path = $desktop_plist"$'\n'* ]]; then
@@ -692,6 +844,24 @@ _restart_xplanet() {
                 fail "desktop plist is missing and the loaded job is unverified; refusing restart before stop"
         fi
         desktop_job_owned "$job_info" || fail "desktop job is foreign or unverified; refusing restart before stop"
+        incumbent_root=$REPLY
+        if v2_desktop_requested && desktop_job_reports_running "$job_info"; then
+            local -a desktop_args
+            desktop_command
+            desktop_bind_layer "the current desktop was left running"
+            local capabilities
+            capabilities=$(desktop_helper_capabilities "$XPLANET_DESKTOP_HELPER") &&
+                desktop_helper_supports "$capabilities" "Desktop ready generation: 1" ||
+                fail "the renderer package lacks an atomic desktop handoff helper; the current desktop was left running"
+            desktop_handoff_transaction "$desktop_label" "$job_info" "$incumbent_root" || return $?
+            if [[ -n "${1:-}" ]]; then
+                wallpaper_cleanup_python apply "$1" || {
+                    print -u2 -- 'xplanet.sh: display restarted, but wallpaper cleanup did not complete.'
+                    return 1
+                }
+            fi
+            return 0
+        fi
     fi
     local cleanup_result=0 start_result
     _stop_xplanet quiet || return $?

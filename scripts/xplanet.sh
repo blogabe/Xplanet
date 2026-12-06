@@ -84,7 +84,7 @@ Control the desktop
   start        Start the launchd-owned foreground display
   stop         Remove desktop job; stop normal/configured Xplanet processes
                Includes matching finite renders
-  restart      Stop, wait for exit, then start one display
+  restart      Replace the desktop; a managed v2 restart waits for new frames
                --cleanup previews and confirms manual wallpaper cleanup first
   earth        Select the current month's configured Earth map link
 
@@ -149,7 +149,8 @@ Workflow notes (macOS)
   Stop removes that job and stops this
   user's processes named xplanet or by the trusted xp.def renderer, including
   matching finite renders. Historical scene names are not signal targets.
-  Restart waits for that stop before starting one display.
+  A managed v2 restart waits for a complete replacement frame batch before
+  stopping the old display; a legacy restart stops before it starts.
 USAGE
 }
 

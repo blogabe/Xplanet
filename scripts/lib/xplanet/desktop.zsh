@@ -6,6 +6,13 @@ project_root=$(CDPATH= cd -- "$(dirname -- "$0")/../../.." && pwd -P) || exit 2
 script_dir="$project_root/scripts"
 fail() { print -u2 -- "xplanet desktop: $1"; exit 2; }
 source "$script_dir/lib/xplanet/display.zsh" || exit 2
+local launched_slot=local.xplanet.desktop launched_token=''
+if (( $# )); then
+    (( $# == 2 )) && desktop_label_valid "$1" && desktop_token_valid "$2" ||
+        fail "invalid managed desktop slot and generation"
+    launched_slot=$1
+    launched_token=$2
+fi
 local -a desktop_args
 desktop_command
 if [[ -n "${V2_POLICY_BIN:-}" ]]; then
@@ -30,8 +37,11 @@ if [[ -n "${XPLANET_SCENE_DIRECTORY:-}" ]]; then
 fi
 desktop_configure_helper_transport
 if [[ -n "${V2_POLICY_BIN:-}" ]]; then
-    desktop_runtime_directory
-    export XPLANET_V2_STATUS_PATH="$REPLY/local.xplanet.desktop.status.plist"
+    desktop_status_file "$launched_slot"
+    export XPLANET_V2_STATUS_PATH="$REPLY"
+    if [[ -n "$launched_token" ]]; then
+        export XPLANET_V2_HANDOFF_TOKEN="$launched_token"
+    fi
 fi
 renderer_numeric_locale
 # The helper owns pacing, per-frame rendering and the pipe protocol.

@@ -151,7 +151,13 @@ def stub_desktop_launchctl(scripts, binaries):
     path.write_text('#!' + sys.executable + '\n' + r'''import json, os, plistlib, subprocess, sys
 from pathlib import Path
 args=sys.argv[1:]
-state=Path(__file__).with_suffix('.json')
+slot="local.xplanet.desktop"
+if args[0] in ("print", "bootout", "kickstart") and args[-1].endswith("/local.xplanet.desktop.alt"):
+    slot="local.xplanet.desktop.alt"
+if args[0]=="bootstrap":
+    incoming=plistlib.loads(Path(args[2]).read_bytes())
+    slot=incoming["Label"]
+state=Path(__file__).with_suffix(".alt.json" if slot.endswith(".alt") else ".json")
 doc=json.loads(state.read_text()) if state.exists() else None
 if os.environ.get('MOCK_LAUNCHCTL_TRACE'):
     with open(os.environ['MOCK_LAUNCHCTL_TRACE'],'a') as stream: stream.write(' '.join(args)+'\n')
@@ -161,6 +167,9 @@ if args[0] in ('list','print'):
         print('\tpath = '+doc['_path'])
         print('\ttype = LaunchAgent')
         print('\tstate = '+('running' if doc.get('_running') else 'not running'))
+        if doc.get("_running") and not any(
+                line.startswith("\tpid =") for line in doc.get("_extra_print", "").splitlines()):
+            print('\tpid = '+str(910 if slot.endswith(".alt") else 909))
         print('\tprogram = '+doc['ProgramArguments'][0])
         print('\tworking directory = '+doc['WorkingDirectory'])
         print('\targuments = {')
@@ -175,7 +184,7 @@ if args[0] in ('list','print'):
     raise SystemExit(0 if doc else 113)
 if args[0]=='bootstrap':
     if doc: raise SystemExit(5)
-    doc=plistlib.loads(Path(args[2]).read_bytes())
+    doc=incoming
     doc['_path']=args[2]
     state.write_text(json.dumps(doc)); raise SystemExit(0)
 if args[0]=='bootout':
@@ -188,6 +197,25 @@ if args[0]=='kickstart':
     if not doc.get('_running') or (tablefile and '909' not in table):
         subprocess.run(doc['ProgramArguments'], check=False)
         doc['_running']=True; state.write_text(json.dumps(doc))
+        if len(doc["ProgramArguments"]) == 4 and os.environ.get("MOCK_READY_MODE") != "none":
+            _, _, _, token=doc["ProgramArguments"]
+            report=Path(__file__).parent/"lifecycle-runtime"/f"{slot}.status.plist"
+            phase="waiting for a good frame" if os.environ.get("MOCK_READY_MODE") == "fail" else "displaying"
+            if os.environ.get("MOCK_READY_MODE") == "wrong-token":
+                token="11111111-1111-1111-1111-111111111111"
+            wire={"schema": 1, "pid": 910 if slot.endswith(".alt") else 909,
+                  "token": token, "phase": phase,
+                  "renderer": os.environ.get("XPLANET_V2_MANAGED_BIN", ""),
+                  "scene": str(Path(doc["WorkingDirectory"])/"config"/
+                               ("reviewed.toml" if (Path(doc["WorkingDirectory"])/"config/desktop-v2.scene").exists()
+                                else "xplanet.toml"))}
+            if os.environ.get("MOCK_READY_MODE") == "incumbent-moved":
+                original=Path(__file__).with_suffix(".json")
+                old=json.loads(original.read_text())
+                old["_extra_print"]="\tpid = 911"
+                original.write_text(json.dumps(old))
+            report.write_bytes(plistlib.dumps(wire))
+            report.chmod(0o600)
         if tablefile:
             table['909']='desktop'; Path(tablefile).write_text(json.dumps(table))
     raise SystemExit(0)

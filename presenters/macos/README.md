@@ -121,8 +121,14 @@ off-screen frame for every active desktop target. It uses the same fitted
 geometry, label scale and selected frame transport as the live helper.
 Mirrored targets share their source display. A failed frame, unsupported
 display, unstable display plan or missing helper capability refuses the
-restart before launchd is touched. This is a preflight, not proof that
-the replacement launchd job has put its first frame on screen.
+restart before launchd is touched. With an owned v2 desktop already
+running, the launcher stages the replacement in a second fixed launchd
+slot; the old job stays registered until the new helper acknowledges its
+whole first display batch for its verified PID and launch generation.
+A rejected or timed-out replacement leaves the old display running. An
+interrupted restart may leave both known slots registered; explicit
+`stop` verifies and removes both. The legacy v1 path still stops before
+starting.
 
 Use `xplanet.sh health --desktop` to see the last good frame and any
 more recent failure. A failed refresh leaves the last image visible. The

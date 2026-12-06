@@ -8,6 +8,7 @@ private struct DesktopFrameReport: Encodable {
     let schema = 1
     let pid = getpid()
     let renderer: String
+    let token: String?
     let scene: String?
     var phase = "starting"
     var canvas: String?
@@ -17,6 +18,8 @@ private struct DesktopFrameReport: Encodable {
 
     init(_ configuration: Configuration) {
         renderer = Self.safe(configuration.renderer.path)
+        token = ProcessInfo.processInfo.environment["XPLANET_V2_HANDOFF_TOKEN"]
+            .map { String($0.prefix(36)) }
         scene = configuration.renderArgs.enumerated().first {
             $0.element == "--scene" || $0.element == "--reactive"
         }.flatMap { row in
@@ -32,7 +35,8 @@ private struct DesktopFrameReport: Encodable {
     static func localURL(_ path: String?) -> URL? {
         guard let path, path.hasPrefix("/"), path.utf8.count < 4096 else { return nil }
         let url = URL(fileURLWithPath: path)
-        guard url.lastPathComponent == "local.xplanet.desktop.status.plist" else { return nil }
+        guard ["local.xplanet.desktop.status.plist", "local.xplanet.desktop.alt.status.plist"]
+            .contains(url.lastPathComponent) else { return nil }
         let directory = url.deletingLastPathComponent()
         let capacity = confstr(_CS_DARWIN_USER_TEMP_DIR, nil, 0)
         guard capacity > 1, capacity < 4096 else { return nil }
@@ -391,8 +395,29 @@ final class Layer: NSObject, NSApplicationDelegate {
     }
 
     private func reconcileScreens() {
-        let (inventory, warnings, _) = Self.currentScreens(for: configuration)
+        let (inventory, warnings, rejected) = Self.currentScreens(for: configuration)
+        if status.token != nil {
+            // A managed replacement's ready flag covers the real topology.
+            // Withhold the whole batch if any target would be omitted.
+            var probe = DisplayPlan()
+            probe.reconcile(inventory.map(\.target))
+            if rejected != 0 || probe.targets.count != inventory.count || inventory.isEmpty {
+                plan.reconcile([])
+                renderCancellation?.request()
+                firstBatch = FirstDisplayBatch()
+                firstBatchAssets = nil
+                status.phase = status.presented == nil ? "waiting for a good frame" : "holding a good frame"
+                status.issue = "not all active displays fit within the presenter budget"
+                publishStatus()
+                return
+            }
+        }
         if plan.reconcile(inventory.map(\.target)) {
+            if status.token != nil {
+                firstBatch = FirstDisplayBatch()
+                status.phase = "starting"
+                publishStatus()
+            }
             firstBatch?.invalidate()
             firstBatchAssets = nil
             renderCancellation?.request()
@@ -601,6 +626,7 @@ do {
         print("Desktop placement: 1")
         print("Desktop centered fit: 1")
         print("Desktop native preflight: 1")
+        print("Desktop ready generation: 1")
     } else if arguments.first == "--check-desktop" {
         arguments.removeFirst()
         try MainActor.assumeIsolated { try Layer.checkFirstPass(Configuration(arguments)) }
