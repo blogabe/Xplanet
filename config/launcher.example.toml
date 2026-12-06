@@ -7,7 +7,8 @@ schema_version = 1
 # scene = "config/xplanet.toml"
 # live = false
 # macOS only: place the scene at its authored size, using display pixels.
-# Negative offsets anchor from the right or bottom. Omit to fill the display.
+# Negative offsets anchor from the right or bottom. Leave commented to keep
+# the full-screen look of the legacy fileless presenter, even if xp.def had offsets.
 # placement = "+300+0"
 # Optional persistent CPU renderer; default is one-shot PNG.
 # transport = "warm-png" # or "warm-rgbx"

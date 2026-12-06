@@ -45,14 +45,17 @@ reactive policy does not need a separate `config/xplanet.toml`.
 Use `scripts/xplanet.sh preview --at YYYY-MM-DDTHH:MM:SSZ` to check a
 particular UTC instant without changing the desktop or jobs.
 
-On macOS, opt into legacy desktop placement with
+On macOS, opt into literal desktop placement with
 `placement = "+300+0"` under `[desktop]`. The presenter copies the authored
 `[output]` size without scaling onto each display's black canvas. The signed
 offsets count drawable pixels from left and top; negative signs measure
 from right and bottom, including `-0`. Out-of-bounds pixels are clipped.
 The setting affects desktop presentation only, not previews or exported
-frames. Omit it to fill each display. It requires the matching renderer
-and macOS presenter and cannot be combined with a reactive policy.
+frames. Omit it to fill each display, matching the legacy fileless desktop.
+The legacy fileless presenter filled the screen even when `XPLANET_GEOMETRY`
+included offsets. Carry over those offsets only if you want a smaller image
+placed at its authored size. Placement requires the matching renderer and
+macOS presenter and cannot be combined with a reactive policy.
 
 The default desktop transport is one-shot PNG. Set
 `transport = "warm-png"` under the `[desktop]` table to opt into the persistent CPU worker.
@@ -77,7 +80,7 @@ execute it. Move the settings you still need by hand:
 | In `xp.def` | In Xplanet 2 |
 | --- | --- |
 | `XPLANET_PROJECTION` and `XPLANET_LONGITUDE` | `projection` and `longitude_deg` under `[camera]` in the scene. |
-| `XPLANET_GEOMETRY=3240x1620+300+0` | Set `width = 3240` and `height = 1620` under `[output]` in the scene. On macOS, set `placement = "+300+0"` under `[desktop]` in `launcher.toml`. |
+| `XPLANET_GEOMETRY=3240x1620+300+0` | Set `width = 3240` and `height = 1620` under `[output]` for previews and file renders. Leave `[desktop].placement` unset to keep the legacy fileless full-screen look. Set `placement = "+300+0"` only if you want the frame placed at that size and offset. |
 | `EARTH_MAP_PRE=world.topo/world.topo` | Set `monthly_set = "world.topo"` under `[maps]` in `launcher.toml` and `day = "images/earth.png"` under `[maps]` in the scene. |
 
 Preview the TOML before selecting it for the desktop. Keep your
