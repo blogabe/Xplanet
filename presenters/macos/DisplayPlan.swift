@@ -12,19 +12,23 @@ struct Canvas: Hashable, Sendable {
     var argument: String { "\(width)x\(height)" }
     var pixels: Int { width * height }
 
-    init(width: Int, height: Int) throws {
+    // Oversized backing is allowed only when composing a separately
+    // bounded render onto it. A 36 MP composition cap admits 8K while
+    // the display plan still caps retained distinct canvases at 48 MP.
+    init(width: Int, height: Int, forComposition: Bool = false) throws {
+        let pixelLimit = forComposition ? 36_000_000 : 24_000_000
         guard width > 0, height > 0, width <= 32768, height <= 32768,
-              width <= 24_000_000 / height else { throw Failure("unsupported display pixel dimensions") }
+              width <= pixelLimit / height else { throw Failure("unsupported display pixel dimensions") }
         self.width = width
         self.height = height
     }
 
-    init(argument: String) throws {
+    init(argument: String, forComposition: Bool = false) throws {
         let pieces = argument.split(separator: "x", omittingEmptySubsequences: false)
         guard pieces.count == 2, let width = Int(pieces[0]), let height = Int(pieces[1]) else {
             throw Failure("expected a WIDTHxHEIGHT canvas")
         }
-        try self.init(width: width, height: height)
+        try self.init(width: width, height: height, forComposition: forComposition)
     }
 }
 

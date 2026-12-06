@@ -18,7 +18,9 @@ mkdir "$scratch/refresh-fixture"
 "$scratch/refresh-policy" "$scratch/refresh-fixture"
 helper="$scratch/xplanet-desktop"
 "$helper" --help | grep -q '^Usage: xplanet-desktop'
-[ "$("$helper" --capabilities)" = 'Warm frame transport: 1' ]
+capabilities=$("$helper" --capabilities)
+printf '%s\n' "$capabilities" | grep -qx 'Warm frame transport: 1'
+printf '%s\n' "$capabilities" | grep -qx 'Desktop placement: 1'
 printf '%s\n' 'PASS: headless helper advertises exact warm transport capability'
 cd "$scratch/scene"
 

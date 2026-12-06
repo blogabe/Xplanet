@@ -27,6 +27,7 @@ class DesktopTransportTests(unittest.TestCase):
             "'mode': os.environ.get('XPLANET_V2_WARM'), "
             "'watch': os.environ.get('XPLANET_V2_REFRESH_WATCH'), "
             "'motion': os.environ.get('XPLANET_V2_REFRESH_MOTION'), "
+            "'placement': os.environ.get('XPLANET_V2_PLACEMENT'), "
             "'definition_entry': os.environ.get('XPLANET_DESKTOP_TRANSPORT')}) + '\\n')\n"
             "if sys.argv[1:] == ['--capabilities']:\n"
             "    print(os.environ.get('MOCK_HELPER_CAPABILITIES', ''))\n"
@@ -66,7 +67,8 @@ class DesktopTransportTests(unittest.TestCase):
                     self.write_mode("one-shot", direct_export=True)
                 self.log.unlink(missing_ok=True)
                 result = self.foreground(
-                    XPLANET_V2_WARM="raw", XPLANET_DESKTOP_TRANSPORT="warm-rgbx"
+                    XPLANET_V2_WARM="raw", XPLANET_DESKTOP_TRANSPORT="warm-rgbx",
+                    XPLANET_V2_PLACEMENT="160x80+1+2",
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
                 (launch,) = self.records()
@@ -82,6 +84,7 @@ class DesktopTransportTests(unittest.TestCase):
                     ],
                 )
                 self.assertIsNone(launch["mode"])
+                self.assertIsNone(launch["placement"])
                 self.assertIsNone(launch["definition_entry"])
 
     def test_valid_local_settings_use_exactly_the_adjacent_helpers_protocol(self):
@@ -234,6 +237,8 @@ class DesktopTransportTests(unittest.TestCase):
             "    print(os.environ['MOCK_V2_CAPABILITIES'])\n"
             "elif args[0] == '--launcher-policy':\n"
             "    print(os.environ['MOCK_V2_ROWS'], end='')\n"
+            "elif args[0] == '--scene-size':\n"
+            "    print(os.environ.get('MOCK_V2_SCENE_SIZE', '3240x1620'))\n"
             "elif args[0] == '--frame-pipe':\n"
             "    print('fake frame')\n"
             "    sys.exit(int(os.environ.get('MOCK_V2_RENDER_EXIT', '0')))\n"
@@ -304,6 +309,36 @@ class DesktopTransportTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), str(self.package))
+
+    def test_v2_placement_uses_scene_size_and_verified_helper(self):
+        self.prepare_v2("scene\tconfig/xplanet.toml\nlive\ttrue\nplacement\t+300+0\n")
+        (self.root / "config/xplanet.toml").write_text("fixture")
+        result = self.foreground(
+            XPLANET_V2_PLACEMENT="160x80-0-0",
+            MOCK_HELPER_CAPABILITIES="Desktop placement: 1",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        probe, launch = self.records()
+        self.assertIsNone(probe["placement"])
+        self.assertEqual(launch["placement"], "3240x1620+300+0")
+        self.assertIn(
+            [
+                "--scene-size",
+                str(self.root / "config/xplanet.toml"),
+                "--project-root",
+                str(self.root),
+            ],
+            self.v2_argv(),
+        )
+
+    def test_v2_placement_refuses_missing_capability_before_restart(self):
+        self.prepare_v2("scene\tconfig/xplanet.toml\nlive\ttrue\nplacement\t+300+0\n")
+        (self.root / "config/xplanet.toml").write_text("fixture")
+        result = self.invoke_with_args("restart")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("does not support desktop placement", result.stderr)
+        self.assertEqual([row["args"] for row in self.records()], [["--capabilities"]])
+        self.assertNotIn("--scene-size", [row[0] for row in self.v2_argv()])
 
     def test_v2_preview_follows_reactive_policy_and_keeps_last_success_on_failure(self):
         self.prepare_v2(

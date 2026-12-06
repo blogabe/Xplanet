@@ -56,6 +56,9 @@ if [[ -n "$refresh_watch" ]]; then
         print -u2 -- "xplanet desktop: the packaged helper does not advertise asset watching; using the fixed refresh interval"
     fi
 fi
+if [[ -n "${V2_PLACEMENT:-}" ]]; then
+    export XPLANET_V2_PLACEMENT="$V2_PLACEMENT_CANVAS$V2_PLACEMENT"
+fi
 renderer_numeric_locale
 # The helper owns pacing, per-frame rendering and the pipe protocol.
 exec "$XPLANET_DESKTOP_HELPER" "$XPLANET_BIN" "${XPLANET_SCENE_DIRECTORY:-$project_root}" \

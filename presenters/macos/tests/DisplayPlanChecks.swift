@@ -18,6 +18,16 @@ enum DisplayPlanChecks {
         check(retina.argument == "5120x2880", "use drawable pixels (not 2560x1440 points)")
         check((try? Canvas(width: 0, height: 480)) == nil, "zero dimensions rejected")
         check((try? Canvas(width: 7680, height: 4320)) == nil, "do not bypass renderer pixel cap")
+        check((try? Canvas(argument: "7680x3240")) == nil, "large backing is not a render request")
+        let ultrawide = try Canvas(argument: "7680x3240", forComposition: true)
+        check(ultrawide.pixels == 24_883_200, "large backing is valid for an explicit placement")
+        check((try? Canvas(argument: "7680x4320", forComposition: true)) != nil, "8K placement backing fits")
+        check((try? Canvas(argument: "8192x4500", forComposition: true)) == nil, "composition cap stays bounded")
+        var placementPlan = DisplayPlan()
+        check(placementPlan.reconcile([DisplayTarget(id: "ultrawide", canvas: ultrawide), primary]),
+              "placed display can share the existing composition budget")
+        check(placementPlan.targets.count == 2, "combined 39.6 MP stays within the 48 MP retention cap")
+
         check((try? Canvas(argument: "32768x32768")) == nil, "oversize dimensions rejected")
         check((try? Canvas(argument: "1x2x3")) == nil, "malformed dimensions rejected")
 
