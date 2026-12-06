@@ -15,6 +15,7 @@ from .features import aurora, clouds, eclipse, norad, quake, storm, volcano
 from .http import Fetcher
 from .labels import color_for
 from .paths import RootFS
+from .quake_geojson import feed_freshness, feed_max_age
 from .state import load_state
 from .storm_sources import JTWC_RSS, NHC_INDEX
 
@@ -113,13 +114,7 @@ def quake_feed_freshness(record, settings, now):
     # Frozen scene captures do not retain the refresh policy; do not invent one.
     if settings is None:
         return 'unknown'
-    generated = record.get('feed_generated_at')
-    if type(generated) not in (int, float) or not math.isfinite(generated):
-        return 'unknown'
-    age = now - generated
-    if age < -60:
-        return 'unknown'
-    return 'current' if age <= max(2 * settings.quake.interval, 300) else 'stale'
+    return feed_freshness(record.get('feed_generated_at'), now, settings.quake.interval)
 
 
 def saved_norad_freshness(fs, settings, record, output, now):
@@ -205,7 +200,8 @@ class _ProbeFetcher:
 def _probe_settings(settings):
     options = {}
     for name in ('quake', 'storm', 'volcano', 'norad', 'eclipse'):
-        changes = {'journal': f'.state/totalmarker/{name}-pending.json', 'interval': 0}
+        changes = {'journal': f'.state/totalmarker/{name}-pending.json',
+                   'interval': settings.quake.interval if name == 'quake' else 0}
         if name == 'norad':
             changes['satellite'] = 'satellites/norad'
         else:
@@ -309,7 +305,7 @@ def check(fs, settings, *, live=False, now=None, fetcher_factory=Fetcher):
         if enabled:
             row['freshness'] = _freshness(product, record, settings, now)
             if product == 'quake':
-                row['freshness_tolerance_seconds'] = max(2 * settings.quake.interval, 300)
+                row['freshness_tolerance_seconds'] = feed_max_age(settings.quake.interval)
                 if not live and row['freshness'] == 'current':
                     try:
                         matches = record.get('source_key') == quake._source_key(fs, settings.quake)

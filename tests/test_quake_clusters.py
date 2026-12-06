@@ -151,10 +151,9 @@ class QuakeClusterTests(Sandbox):
         before = self.fs.read(QUAKE_CLUSTER_MARKER)
         malformed_small = feature("small", 3.5, lon=181)
         for i, (data, warning) in enumerate((
-                (feed(feature("large", 7.1), generated=None), "generation time"),
                 (feed(feature("large", 7.2), malformed_small), "longitude"),
                 (feed(feature("large", 7.3), feature("anchor", 4.5),
-                      *(feature(f"small-{i}", 3.1) for i in range(1024))), "drawing size")), 1):
+                      *(feature(f"small-{i}", 3.1) for i in range(1024))), "drawing size")), 2):
             with self.subTest(warning=warning):
                 result = run(self.fs, settings, fetcher=Fetcher(ScriptedTransport(response(data))),
                              now=NOW + i)

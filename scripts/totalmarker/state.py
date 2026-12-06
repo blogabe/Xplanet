@@ -125,7 +125,7 @@ def _validate_quake_state(quake):
         raise StorageError("Invalid quake state")
     _validate_product_timestamps(
         quake, ('installed_at', 'successful_at', 'checked_at', 'fetched_at',
-        'feed_generated_at', 'latest_origin_at', 'latest_revision_at', 'source_modified_at',
+        'feed_generated_at', 'cluster_feed_generated_at', 'latest_origin_at', 'latest_revision_at', 'source_modified_at',
         'legacy_label_at'),
         'Invalid quake state timestamp',
     )

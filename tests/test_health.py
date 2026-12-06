@@ -372,7 +372,7 @@ class FreshnessPolicyTests(Sandbox):
         report=health.check(self.fs,self.settings,live=True,now=self.now,
             fetcher_factory=lambda:Fetcher(ScriptedTransport(Response(200,{'content-type':'application/json'},body))))
         quake_row=rows(report)['quake']
-        self.assertEqual(quake_row['count'],0)
+        self.assertIsNone(quake_row['count'])  # Stale is not a confirmed empty list.
         self.assertEqual(quake_row['freshness'],'stale')
         self.assertEqual(quake_row['status'],'stale')
         self.assertEqual(snapshot(self.root),before)

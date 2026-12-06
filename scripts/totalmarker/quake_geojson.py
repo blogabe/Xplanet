@@ -36,6 +36,29 @@ def _number(value, description, minimum, maximum, *, nullable=False):
     return result
 
 
+def feed_max_age(interval):
+    """Publication and saved-health share the same generation-age window."""
+    return max(2 * interval, 300)
+
+
+def feed_freshness(generated, now, interval):
+    if type(generated) not in (int, float) or not math.isfinite(generated):
+        return "unknown"
+    age = now - generated
+    if age < -60:
+        return "unknown"
+    return "current" if age <= feed_max_age(interval) else "stale"
+
+
+def validate_generation(generated, now, interval):
+    status = feed_freshness(generated, now, interval)
+    if status == "stale":
+        raise FeedError("Quake feed generation time is stale")
+    if status != "current":
+        raise FeedError("Quake feed generation time is missing or in the future")
+
+
+
 def parse_geojson(raw, minimum):
     def invalid_constant(_value):
         raise ValueError

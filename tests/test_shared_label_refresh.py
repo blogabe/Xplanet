@@ -34,7 +34,7 @@ class SharedLabelRefreshTests(Sandbox):
                f'color=Green image=none position=pixel\n{custom}')
         self.fs.write(settings.labels, old.encode())
         self.fs.write(settings.state, json_bytes({"schema": 1, "products": {
-            "quake": {"successful_at": NOW}}}))
+            "quake": {"successful_at": NOW, "feed_generated_at": NOW}}}))
         self.assertEqual(run_clouds(self.fs, settings, label_only=True, now=NOW).outcome,
                          "unchanged")
         self.assertTrue(self.fs.read(settings.labels).decode().startswith(old))
@@ -100,12 +100,12 @@ class SharedLabelRefreshTests(Sandbox):
 
     def test_hex_healthy_color_is_shared_without_changing_warning_or_error(self):
         settings = self.toml_config(
-            '[labels]\ncompact_output = "markers/compact"\nwarning_quake_hours = 1\n'
+            '[labels]\ncompact_output = "markers/compact"\nwarning_quake_hours = 1\n[quake]\ncheck_interval_minutes = 60\n'
             '[labels.colors]\nok = "0xE6EEF5"\n')
         self.fs.write(settings.labels,
                       b'-53 -13 "Earthquake Information Last Updated UNKNOWN" color=Red position=pixel\n')
         self.fs.write(settings.state, json_bytes({"schema": 1, "products": {
-            "quake": {"successful_at": NOW}}}))
+            "quake": {"successful_at": NOW, "feed_generated_at": NOW}}}))
         for elapsed, legacy_color, compact_color in (
             (0, "0xE6EEF5", "0xE6EEF5"),
             (3601, "Yellow", "0xE5BC75"),
@@ -121,12 +121,12 @@ class SharedLabelRefreshTests(Sandbox):
 
     def test_compact_freshness_does_not_depend_on_duplicate_legacy_color_names(self):
         settings = self.toml_config(
-            '[labels]\ncompact_output = "markers/compact"\nwarning_quake_hours = 1\n'
+            '[labels]\ncompact_output = "markers/compact"\nwarning_quake_hours = 1\n[quake]\ncheck_interval_minutes = 60\n'
             '[labels.colors]\nok = "Gold"\nwarning = "Gold"\nerror = "Gold"\n')
         self.fs.write(settings.labels,
                       b'-53 -13 "Earthquake Information Last Updated UNKNOWN" color=Gold position=pixel\n')
         self.fs.write(settings.state, json_bytes({"schema": 1, "products": {
-            "quake": {"successful_at": NOW}}}))
+            "quake": {"successful_at": NOW, "feed_generated_at": NOW}}}))
         for elapsed, color in ((0, "Gold"), (3601, "0xE5BC75"), (7201, "0xF2A878")):
             with self.subTest(elapsed=elapsed):
                 run_clouds(self.fs, settings, label_only=True, now=NOW + elapsed)
@@ -145,7 +145,7 @@ class SharedLabelRefreshTests(Sandbox):
                'color=Red image=none position=pixel\n')
         self.fs.write(settings.labels, old.encode())
         self.fs.write(settings.state, json_bytes({"schema": 1, "products": {
-            product: {"successful_at": NOW}
+            product: {"successful_at": NOW, "feed_generated_at": NOW}
             for product in ("quake", "storm", "volcano")}}))
         self.assertEqual(run_clouds(self.fs, settings, label_only=True, now=NOW).outcome,
                          "unchanged")
@@ -174,7 +174,7 @@ class SharedLabelRefreshTests(Sandbox):
         self.fs.write(settings.labels, old.encode())
         record = {"installed_at": NOW - 1000, "successful_at": NOW}
         self.fs.write(settings.state, json.dumps({"schema": 1, "products": {
-            "quake": record.copy(),
+            "quake": {**record, "feed_generated_at": NOW},
             "volcano": {**record, "source_report_at": NOW - 86400},
             "storm": record.copy(),
             "clouds": {"installed_at": NOW - 1000},
@@ -271,10 +271,12 @@ class SharedLabelRefreshTests(Sandbox):
     def test_waiting_quake_keeps_newer_storm_label_and_future_guard(self):
         settings = self.config("QuakeCheckIntervalSeconds=3600\n")
         fixture = Path(__file__).parent / "fixtures/usgs_quake_selected_20261019.geojson"
+        sample = json.loads(fixture.read_bytes())
+        sample["metadata"]["generated"] = NOW * 1000
         initial = run_quake(self.fs, settings, now=NOW,
                             fetcher=Fetcher(ScriptedTransport(Response(
                                 200, {"content-type": "application/geo+json"},
-                                fixture.read_bytes()))))
+                                json.dumps(sample).encode()))))
         self.assertEqual(initial.outcome, "changed")
 
         before = NOW + 60.0

@@ -22,6 +22,16 @@ hour before the body's start, but only when that exact header time also appears
 as the matching reissue in JTWC's RSS. This does not extend the body's expiry or
 turn that later body start into a newer invest fix.
 
+USGS quake freshness uses the feed generation time, not an event's age or
+the last successful check. Default tolerance is twice the check interval
+(at least five minutes), with up to one minute of remote clock skew. An old
+feed, a missing timestamp, or an unverified HTTP 304 cannot renew the saved
+data. Labels flag an outdated feed even if the last check was recent. A
+failed refresh retains verified ordinary and cluster layers for a short
+outage, then clears their rows after their own generation age exceeds both
+the feed tolerance and twice the quake label warning interval. A new valid
+feed restores them normally.
+
 NORAD and eclipse are disabled by default. NORAD supports at most 16 selected IDs. It requests CelesTrak TLE for IDs up to 99999. If the project renderer reports Alpha-5 support, it requests CelesTrak OMM JSON for IDs 100000–339999 and converts the orbital elements to Alpha-5 TLE for Xplanet. Selectors and diagnostics retain the real numeric IDs. Unsupported IDs are skipped with a warning when supported selections remain; an all-unsupported selection fails without replacing last-good files. Display requires a separate Xplanet `satellite_file` setting. Eclipse handles NASA central total, annular, and hybrid paths, not partial-only events; its marker and arc settings must also be enabled in Xplanet. The volcano weekly-HTML option uses a static coordinate catalogue only to locate volcanoes named in the weekly report; that catalogue does not determine activity. CAP and weekly HTML must identify one seven-day reporting period. Coverage ends at midnight UTC after its final day; reports more than 14 days past that cutoff, or more than one hour in the future, retain the last good markers without advancing the successful-refresh time. CAP uses headline coverage dates, not the alert sent time. Missing, malformed or conflicting CAP periods fail the refresh. This also applies to cached output and HTTP 304 responses.
 
 Each normal refresh creates one fetch client. Its total network budget starts with
