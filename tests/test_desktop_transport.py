@@ -1,6 +1,7 @@
 """Fixture-only launchd and foreground tests for the local warm mode."""
 
 import json
+import os
 import plistlib
 import shutil
 import subprocess
@@ -340,10 +341,11 @@ class DesktopTransportTests(unittest.TestCase):
         )
 
     def test_desktop_trial_render_checks_child_deadline(self):
-        # Shorten the polling interval here, while using the real shell job
-        # bookkeeping and child process. This never reaches a desktop service.
+        # Use the real timeout and job handling with a short budget, without
+        # calling any desktop service or mocking the shell's timer.
+        pid_file = self.fixture.base / "renderer.pid"
         sleeper = self.fixture.base / "renderer-sleeper"
-        sleeper.write_text("#!/bin/sh\nexec /bin/sleep 25\n")
+        sleeper.write_text('#!/bin/sh\nprintf "%s\\n" "$$" > "$3"\nexec /bin/sleep 25\n')
         sleeper.chmod(0o700)
         script = """
 project_root=$PWD
@@ -351,11 +353,10 @@ script_dir=$PWD/scripts
 source scripts/lib/xplanet/display.zsh || exit 1
 fail() { print -ru2 -- "$*"; exit 2; }
 XPLANET_BIN=$1
-zselect() { builtin zselect -t 1; }
-desktop_trial_frame
+desktop_trial_frame 1 "$2"
 """
         result = subprocess.run(
-            ["/bin/zsh", "-fc", script, "preflight", str(sleeper)],
+            ["/bin/zsh", "-fc", script, "preflight", str(sleeper), str(pid_file)],
             cwd=self.root,
             env=self.fixture.environment,
             capture_output=True,
@@ -363,6 +364,8 @@ desktop_trial_frame
             timeout=10,
         )
         self.assertEqual(result.returncode, 124, result.stderr)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(int(pid_file.read_text()), 0)
 
     def test_v2_placement_uses_scene_size_and_verified_helper(self):
         self.prepare_v2("scene\tconfig/xplanet.toml\nlive\ttrue\nplacement\t+300+0\n")

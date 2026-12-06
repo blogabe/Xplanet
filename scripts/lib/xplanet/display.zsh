@@ -308,7 +308,11 @@ desktop_trial_frame() (
     unsetopt BG_NICE
     zmodload zsh/zselect && zmodload zsh/parameter ||
         fail "could not bound the desktop render preflight"
-    local pid job='' attempt
+    # The caller supplies the budget, not the shell environment.
+    local -F budget=$1
+    shift
+    local -F SECONDS=0
+    local pid job=''
     trap '[[ -z "$job" ]] || kill -KILL "%$job" 2>/dev/null || true' EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM
@@ -321,9 +325,10 @@ desktop_trial_frame() (
     # collects its saved status in that case.
     job=${(k)jobstates[(r)*:${pid}=*]}
     if [[ -n "$job" ]]; then
-        for ((attempt = 0; attempt < 400; attempt++)); do
-            [[ ${jobstates[$job]:-} == (running|suspended):* ]] || break
-            zselect -t 5 || true
+        # Sleep durations can overrun on a busy host. Use elapsed time,
+        # rather than counting polls, to enforce the preflight budget.
+        while (( SECONDS < budget )) && [[ ${jobstates[$job]:-} == (running|suspended):* ]]; do
+            builtin zselect -t 5 || true
         done
         if [[ ${jobstates[$job]:-} == (running|suspended):* ]]; then
             kill -KILL "%$job" 2>/dev/null || true
@@ -352,7 +357,7 @@ require_desktop_layer() {
     if [[ -n "${V2_SCENE:-}${V2_REACTIVE:-}" ]]; then
         local scene_kind='TOML' result=0
         [[ -z "${V2_REACTIVE:-}" ]] || scene_kind='reactive'
-        desktop_trial_frame "${desktop_args[@]}" || result=$?
+        desktop_trial_frame 20 "${desktop_args[@]}" || result=$?
         if (( result == 124 )); then
             fail "the $scene_kind scene trial render timed out after 20 seconds; $consequence"
         elif (( result != 0 )); then
