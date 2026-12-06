@@ -59,7 +59,7 @@ def read_record(raw):
         if (
             not isinstance(value, dict)
             or type(value.get("schema")) is not int
-            or value["schema"] != 2
+            or value["schema"] not in (2, 3)
             or not isinstance(value["scene"], str)
             or not isinstance(value["renderer"], str)
             or not HASH.fullmatch(value["source"]["sha256"])
