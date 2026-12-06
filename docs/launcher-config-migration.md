@@ -55,7 +55,10 @@ frames. Omit it to fill each display, matching the legacy fileless desktop.
 The legacy fileless presenter filled the screen even when `XPLANET_GEOMETRY`
 included offsets. Carry over those offsets only if you want a smaller image
 placed at its authored size. Placement requires the matching renderer and
-macOS presenter and cannot be combined with a reactive policy.
+macOS presenter and cannot be combined with a reactive policy. In full-screen
+mode, if a scaled macOS backing exceeds the render budget, the presenter
+renders at the logical display size when that fits. The wallpaper still
+fills the display; this is not native 8K rendering.
 
 The default desktop transport is one-shot PNG. Set
 `transport = "warm-png"` under the `[desktop]` table to opt into the persistent CPU worker.

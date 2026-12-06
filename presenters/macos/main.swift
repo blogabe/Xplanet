@@ -174,11 +174,18 @@ final class Layer: NSObject, NSApplicationDelegate {
             let backing = screen.convertRectToBacking(screen.frame)
             let width = backing.width.rounded()
             let height = backing.height.rounded()
+            let logicalWidth = screen.frame.width.rounded()
+            let logicalHeight = screen.frame.height.rounded()
             guard (1...32768).contains(width), (1...32768).contains(height),
-                  let canvas = try? Canvas(width: Int(width), height: Int(height),
-                                           forComposition: configuration.placement != nil) else {
+                  (1...32768).contains(logicalWidth), (1...32768).contains(logicalHeight),
+                  let canvas = try? Canvas.desktop(backingWidth: Int(width), backingHeight: Int(height),
+                                                   logicalWidth: Int(logicalWidth), logicalHeight: Int(logicalHeight),
+                                                   placed: configuration.placement != nil) else {
                 warnings.append("skipping a display with unsupported backing size \(width)×\(height)")
                 continue
+            }
+            if canvas.width != Int(width) || canvas.height != Int(height) {
+                warnings.append("backing size \(Int(width))×\(Int(height)) exceeds the render budget; filling display with \(canvas.argument)")
             }
             working.append((displayID == primary, Screen(id: id, screen: screen, canvas: canvas)))
         }
