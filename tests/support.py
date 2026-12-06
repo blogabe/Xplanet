@@ -198,6 +198,9 @@ if args[0]=='kickstart':
         subprocess.run(doc['ProgramArguments'], check=False)
         doc['_running']=True; state.write_text(json.dumps(doc))
         if len(doc["ProgramArguments"]) == 4 and os.environ.get("MOCK_READY_MODE") != "none":
+            if os.environ.get("MOCK_READY_MODE") == "delayed":
+                import time
+                time.sleep(0.75)
             _, _, _, token=doc["ProgramArguments"]
             report=Path(__file__).parent/"lifecycle-runtime"/f"{slot}.status.plist"
             phase="waiting for a good frame" if os.environ.get("MOCK_READY_MODE") == "fail" else "displaying"

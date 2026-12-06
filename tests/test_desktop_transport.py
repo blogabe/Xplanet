@@ -6,6 +6,7 @@ import plistlib
 import shutil
 import subprocess
 import sys
+import time
 import unittest
 
 from .support import prepare_fixture
@@ -419,6 +420,39 @@ class DesktopTransportTests(unittest.TestCase):
         stopped = self.invoke_with_args("stop", **settings)
         self.assertEqual(stopped.returncode, 0, stopped.stderr)
         self.assertFalse(base.exists())
+
+    def test_explicit_stop_waits_for_the_handoff_lifecycle_lock(self):
+        self.prepare_v2()
+        (self.root / "config/xplanet.toml").write_text("fixture")
+        first = self.invoke_with_args("start")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        trace = self.fixture.base / "launchctl.trace"
+        settings = {"MOCK_LAUNCHCTL_TRACE": str(trace)}
+        base = self.fixture.desktop_bin / "launchctl.json"
+        alt = self.fixture.desktop_bin / "launchctl.alt.json"
+        pending = subprocess.Popen(
+            [str(self.fixture.wrapper), "restart"], cwd=self.fixture.base,
+            env=self.fixture.environment | settings | {"MOCK_READY_MODE": "delayed"},
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        )
+        try:
+            deadline = time.monotonic() + 10
+            while not alt.exists() and pending.poll() is None and time.monotonic() < deadline:
+                time.sleep(0.025)
+            self.assertTrue(alt.exists(), "restart did not register its candidate in time")
+            stopped = self.invoke_with_args("stop", **settings)
+            self.assertEqual(stopped.returncode, 0, stopped.stderr)
+            _, err = pending.communicate(timeout=10)
+            self.assertEqual(pending.returncode, 0, err)
+        finally:
+            if pending.poll() is None:
+                pending.terminate()
+                pending.communicate(timeout=10)
+        self.assertFalse(base.exists())
+        self.assertFalse(alt.exists())
+        retired = [line.split()[-1].split("/")[-1] for line in trace.read_text().splitlines()
+                   if line.startswith("bootout ")]
+        self.assertEqual(retired, ["local.xplanet.desktop", "local.xplanet.desktop.alt"])
 
     def test_desktop_handoff_rejects_wrong_generation_without_stopping_old(self):
         self.prepare_v2()
