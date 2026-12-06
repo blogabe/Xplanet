@@ -22,6 +22,7 @@ class LauncherInstallTests(Sandbox):
         self.environment["TM_PREFIX"] = str(self.v2_prefix)
         self._script(self.launcher.with_name("xp-setup.sh"), """#!/bin/sh
 printf 'bound %s\n' "$XPLANET_V2_MANAGED_BIN" >> "$TM_TRACE"
+printf 'setup %s\n' "$*" >> "$TM_TRACE"
 """)
         formula = self.v2_prefix / f"{formula_name}.rb"
         formula.write_text("class Xplanet2 < Formula; end\n")
@@ -32,7 +33,7 @@ case "$*" in
   '--prefix --installed blogabe/xplanet/xplanet2')
     test -f "$TM_PREFIX/INSTALL_RECEIPT.json" || exit 1
     printf '%s\n' "$TM_PREFIX" ;;
-  'formula blogabe/xplanet/xplanet2') printf '%s\n' "$TM_PREFIX/xplanet2.rb" ;;
+  '--repository blogabe/xplanet') printf '%s\n' "$TM_PREFIX" ;;
   'info --json=v2 --formula blogabe/xplanet/xplanet2')
     echo '{"formulae":[{"full_name":"blogabe/xplanet/xplanet2","options":[]}]}' ;;
   'install --formula --build-from-source blogabe/xplanet/xplanet2')
@@ -59,6 +60,9 @@ esac
         self.assertIn("brew trust --formula blogabe/xplanet/xplanet2", calls)
         self.assertNotIn("brew trust --formula blogabe/xplanet/xplanet", calls)
         self.assertIn(f"bound {self.v2_prefix}/bin/xplanet2", calls)
+        self.assertIn("setup --defaults", calls)
+        self.assertIn("brew --repository blogabe/xplanet", calls)
+        self.assertFalse(any(call.startswith("brew formula ") for call in calls))
         self.assertEqual((self.prefix / "bin/xplanet").read_bytes(), stable)
 
     def test_fresh_install_defaults_to_stock_xp2_without_writing_legacy_files(self):
@@ -240,7 +244,7 @@ esac
             "brew tap blogabe/xplanet",
             "brew trust --formula blogabe/xplanet/xplanet",
             "brew --prefix --installed blogabe/xplanet/xplanet",
-            "brew formula blogabe/xplanet/xplanet",
+            "brew --repository blogabe/xplanet",
             "brew info --json=v2 --formula blogabe/xplanet/xplanet",
             "brew install --formula --build-from-source blogabe/xplanet/xplanet",
             "brew --prefix --installed blogabe/xplanet/xplanet",

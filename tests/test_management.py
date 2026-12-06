@@ -342,14 +342,16 @@ class ManagementTests(Sandbox):
         self.write_script(self.bin / 'brew',
                           'echo "brew $*" >> "$TRACE"\n'
                           'case "$*" in\n'
-                          '  "tap blogabe/xplanet"|"trust --formula blogabe/xplanet/xplanet2") exit 0;;\n'
+                          '  "tap blogabe/xplanet"|"trust --formula blogabe/xplanet/xplanet2"|"install python") exit 0;;\n'
                           '  "--prefix --installed blogabe/xplanet/xplanet2") echo "$FIXTURE_KEG";;\n'
                           '  "info --json=v2 --formula blogabe/xplanet/xplanet2")\n'
                           '    echo \'{"formulae":[{"full_name":"blogabe/xplanet/xplanet2","options":[]}]}\';;\n'
                           '  *) exit 19;;\nesac\n')
         self.write_script(self.scripts / 'xp-setup.sh',
-                          '[ "$XPLANET_V2_MANAGED_BIN" = "$FIXTURE_KEG/bin/xplanet2" ] || exit 17\n'
-                          'echo setup >> "$TRACE"\n')
+                          'if [ "$1" = --defaults ]; then\n'
+                          '  [ "$XPLANET_V2_MANAGED_BIN" = "$FIXTURE_KEG/bin/xplanet2" ] || exit 17\n'
+                          '  echo setup-defaults >> "$TRACE"\n'
+                          'else echo setup >> "$TRACE"; fi\n')
         legacy = (self.bin / 'xplanet').read_bytes()
         code, output = self.terminal('1\ny\nn\n ')
         self.assertEqual(code, 0, output)
@@ -359,7 +361,8 @@ class ManagementTests(Sandbox):
             'brew tap blogabe/xplanet', 'brew trust --formula blogabe/xplanet/xplanet2',
             'brew --prefix --installed blogabe/xplanet/xplanet2',
             'brew info --json=v2 --formula blogabe/xplanet/xplanet2',
-            'brew --prefix --installed blogabe/xplanet/xplanet2', 'setup'])
+            'brew install python', 'brew --prefix --installed blogabe/xplanet/xplanet2',
+            'setup-defaults', 'setup'])
         self.assertIn('scene = "stock"', (config / 'launcher.toml').read_text())
         for name in ('xp.def', 'xp.conf'):
             self.assertFalse((config / name).exists())

@@ -130,6 +130,8 @@ Workflow notes (macOS)
   or virtual environment; it delegates to xp-setup.sh and prompts before
   file preparation, live marker refresh and launchd activation.
   setup --dry-run and setup --check inspect directory preparation only.
+  setup --defaults prepares files without prompts, refreshes or launchd.
+  Xplanet 2 install --defaults also uses that preparation mode.
   setup --check-handoff DIR checks a scene bundle without preparing files
   or changing jobs.
 

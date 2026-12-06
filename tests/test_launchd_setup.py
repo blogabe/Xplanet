@@ -26,15 +26,24 @@ class LaunchdSetupTests(Sandbox):
             shutil.copy2(source, self.source / source.name)
         self.agents = self.home / "Library/LaunchAgents"
 
-    def prepare(self, *, clouds=False, aurora=False, home=None):
+    def prepare(self, *, clouds=False, aurora=False, stock_only=False, home=None):
         command = [str(self.root / "scripts/xp-setup.sh"), "--prepare-launchd", "--home",
                    str(self.home if home is None else home)]
+        if stock_only:
+            command.append("--stock-only")
         if clouds:
             command.append("--include-clouds")
         if aurora:
             command.append("--include-aurora")
         return subprocess.run(command, cwd=PROJECT, capture_output=True,
                               text=True, check=False)
+
+    def test_stock_desktop_prepares_only_the_login_job(self):
+        result = self.prepare(clouds=True, aurora=True, stock_only=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual([p.name for p in self.agents.iterdir()],
+                         ["local.xplanet.start.plist"])
+        self.assertFalse(list(self.source.glob("local.xplanet.quake.plist")))
 
     def test_aurora_is_an_independent_five_minute_job(self):
         first = self.prepare(aurora=True)

@@ -10,7 +10,7 @@ project_root=$(CDPATH= cd -- "$script_dir/.." && pwd -P)
 if [[ "${1:-}" == --help || "${1:-}" == -h ]]; then
     (( $# == 1 )) || { print -u2 -- 'xp-setup.sh: --help takes no other arguments'; exit 2; }
     cat <<'USAGE'
-Usage: scripts/xplanet.sh setup [--help | --dry-run | --check]
+Usage: scripts/xplanet.sh setup [--help | --dry-run | --check | --defaults]
        scripts/xplanet.sh setup --check-handoff DIRECTORY
 
 With no option, prompt before preparing files, live data refresh and optional
@@ -24,6 +24,8 @@ existing directory you choose from your shell's fpath. It never edits dotfiles.
   --help, -h          Show help before configuration/prerequisite inspection
   --dry-run          Describe directory/file/link preparation without writing
   --check            Check that preparation; 0 ready, 1 preparation needed
+  --defaults         Prepare missing files without prompts or live actions.
+                     No refresh, job registration, desktop start or completion.
   --check-handoff DIR Verify a scene review bundle without preparation or jobs
 
 Preparation checks do not establish provider access or live launchd readiness.
@@ -66,14 +68,16 @@ prepare_launchd_files() (
     plist_has() { plist_type "$1" "$2" >/dev/null; }
     plist_set() { /usr/bin/plutil -replace "$2" -string "$3" -- "$1" >/dev/null || fail "Cannot render $1"; }
 
-    (( $# >= 2 && $# <= 7 )) || fail "expected --home PATH [--include-clouds] [--exclude-volcano] [--include-aurora] [--include-norad] [--include-eclipse]"
+    (( $# >= 2 && $# <= 9 )) || fail "expected --home PATH and optional job flags"
     [[ "$1" == --home ]] || fail "expected --home PATH"
     home="$2"
     shift 2
     local include_clouds=false include_volcano=true include_aurora=false
-    local include_norad=false include_eclipse=false
+    local include_norad=false include_eclipse=false stock_only=false skip_monthly=false
     for flag in "$@"; do
         case "$flag" in
+            --stock-only) stock_only=true ;;
+            --skip-monthly) skip_monthly=true ;;
             --include-clouds) include_clouds=true ;;
             --exclude-volcano) include_volcano=false ;;
             --include-aurora) include_aurora=true ;;
@@ -219,12 +223,16 @@ prepare_launchd_files() (
         (( prepared += 1 ))
     }
 
-    jobs=(start earth-map quake storm)
-    [[ "$include_volcano" == false ]] || jobs+=(volcano)
-    [[ "$include_clouds" == false ]] || jobs+=(clouds)
-    [[ "$include_aurora" == false ]] || jobs+=(aurora)
-    [[ "$include_norad" == false ]] || jobs+=(norad)
-    [[ "$include_eclipse" == false ]] || jobs+=(eclipse)
+    jobs=(start)
+    if [[ "$stock_only" == false ]]; then
+        [[ "$skip_monthly" == true ]] || jobs+=(earth-map)
+        jobs+=(quake storm)
+        [[ "$include_volcano" == false ]] || jobs+=(volcano)
+        [[ "$include_clouds" == false ]] || jobs+=(clouds)
+        [[ "$include_aurora" == false ]] || jobs+=(aurora)
+        [[ "$include_norad" == false ]] || jobs+=(norad)
+        [[ "$include_eclipse" == false ]] || jobs+=(eclipse)
+    fi
     agents="$home/Library/LaunchAgents"
     for directory in "$home/Library" "$agents"; do
         if entry_exists "$directory"; then real_dir "$directory"; fi
@@ -323,13 +331,18 @@ ask() {
 }
 
 if (( $# > 1 )); then
-    fail "expected --dry-run, --check or no option"
+    fail "expected --dry-run, --check, --defaults or no option"
 fi
 case "${1:-}" in
-    --dry-run|--check|'') ;;
-    *) fail "expected --dry-run, --check or no option" ;;
+    --dry-run|--check|--defaults|'') ;;
+    *) fail "expected --dry-run, --check, --defaults or no option" ;;
 esac
 setup_mode=${1:-apply}
+setup_defaults=false
+if [[ "$setup_mode" == --defaults ]]; then
+    setup_defaults=true
+    setup_mode=apply
+fi
 
 entry_exists() { [[ -e "$1" || -L "$1" ]]; }
 real_dir() {
@@ -418,31 +431,41 @@ if [[ "$setup_mode" == apply ]]; then
     if [[ "$shared_python" != "$python_bin" ]]; then
         print -- "TOTALMARKER_PYTHON overrides this setup invocation; unpinned scheduled jobs use $shared_python."
     fi
-    print -- "Step 1: create missing personal configs, directories, map links and Earth marker,"
-    print -- "        refresh choices come after preparation."
-    print -- "        Restoring an existing setup? Copy your files into $project_root/config/ now,"
-    print -- "        before confirming below. Setup preserves existing files."
-    print -- "        Starting fresh? Continue without copying anything."
-    print -- "        Setup preserves custom links and may relocate old links it manages."
-    print -- "        Review $project_root/config/totalmarker.toml before any refresh."
-    print -- "Step 2: optionally update the cloud image through your configured Xeric or custom provider."
-    print -- "Step 3: optionally install and register Xplanet launchd jobs; this may start Xplanet."
-    print -- "No Python package or virtual environment will be installed."
-    if ! ask "Step 1) Continue with Xplanet preparation?"; then
-        print -- "Setup cancelled without preparing files."
-        exit 3
+    if [[ "$setup_defaults" == true ]]; then
+        print -- "Preparing local configuration and links without prompts. Existing personal files are preserved."
+    else
+        print -- "Step 1: create missing personal configs, directories, map links and Earth marker,"
+        print -- "        refresh choices come after preparation."
+        print -- "        Restoring an existing setup? Copy your files into $project_root/config/ now,"
+        print -- "        before confirming below. Setup preserves existing files."
+        print -- "        Starting fresh? Continue without copying anything."
+        print -- "        Setup preserves custom links and may relocate old links it manages."
+        print -- "        Review $project_root/config/totalmarker.toml before any refresh."
+        print -- "Step 2: optionally update the cloud image through your configured Xeric or custom provider."
+        print -- "Step 3: optionally install and register Xplanet launchd jobs; this may start Xplanet."
+        print -- "No Python package or virtual environment will be installed."
+        if ! ask "Step 1) Continue with Xplanet preparation?"; then
+            print -- "Setup cancelled without preparing files."
+            exit 3
+        fi
     fi
 fi
 
 # The migration prompt is a handoff: plan from the files that exist after it.
 real_dir config
 setup_v2=false
+stock_desktop=false
 missing_v2_binding=0
 if [[ -f "$script_dir/lib/xplanet/v2-policy.zsh" ]]; then
     source "$script_dir/lib/xplanet/v2-policy.zsh" || exit 2
     if v2_desktop_requested; then
         setup_v2=true
         v2_load_policy
+        # The native policy reader resolves only the installed stock scene
+        # against a root other than the checkout.
+        if [[ "$V2_SCENE_ROOT" != "$project_root" ]]; then
+            stock_desktop=true
+        fi
     fi
 fi
 if [[ "$setup_v2" == true ]]; then
@@ -654,6 +677,8 @@ for index in "${existing_personal[@]}"; do
 done
 if [[ "$setup_v2" == false && -n "$installed_bin" && "$definition" != "$project_root/config/xp.def.example" &&
       "$configured_bin" != "$installed_bin" ]]; then
+    [[ "$setup_defaults" == false ]] ||
+        fail "Kept config/xp.def unchanged; set XPLANET_BIN or rerun guided setup to review the replacement"
     print -- "Installed Xplanet differs from config/xp.def; review the proposed binary change."
     if ! ask "Set XPLANET_BIN in config/xp.def to $installed_bin?"; then
         fail "Kept config/xp.def unchanged; set XPLANET_BIN before setup"
@@ -747,6 +772,11 @@ fi
 if [[ "$setup_v2" == true ]]; then
     v2_save_renderer_binding || exit $?
 fi
+if [[ "$setup_defaults" == true ]]; then
+    print -- "Setup complete. No feeds were refreshed, jobs registered or desktop started."
+    print -- "Run scripts/xplanet.sh start when ready, or scripts/xplanet.sh setup to review automation."
+    exit 0
+fi
 # The separate exploration flow never silently applies proposed desktop files.
 print -- "Explore sample views with scripts/xplanet.sh config; saving there does not apply setup settings."
 print -- "Review or edit $project_root/config/totalmarker.toml now."
@@ -775,128 +805,137 @@ except (KeyError, OSError, TypeError, ValueError):
     sys.exit(1)
 ' "$V2_SCENE"
 }
-local_reply=''
-read -r "local_reply?Press Enter after reviewing the TOML, or type q to stop: " ||
-    fail "input ended before marker refresh"
-if [[ "$local_reply" == [Qq] ]]; then
-    print -- "Setup stopped before live marker refresh; preparation was retained."
-    exit 3
-fi
-if aurora_bound; then
-    "$script_dir/run-totalmarker" aurora --prepare ||
-        fail "Aurora night-map preparation stopped; fix the TotalMarker error shown above, then rerun setup"
-fi
-
-setup_options=$("$script_dir/run-totalmarker" setup-options) || {
-    [[ -z "$setup_options" ]] || print -r -u2 -- "$setup_options"
-    fail "Could not read enabled TotalMarker options; fix the error above and rerun setup"
-}
-setup_has() {
-    [[ $'\n'"${setup_options}"$'\n' == *$'\n'"$1"$'\n'* ]]
-}
-
 failures=()
 refresh_products=()
 refresh_reasons=()
 launcher="$project_root/scripts/xplanet.sh"
-record_refresh_result() {
-    local product="$1" exit_code="$2" output="$3" reason='' message='' outcome=''
-    # Require JSON object shape; plutil validates syntax and field types.
-    # An exit-1 warning must be a failed TotalMarker result, not a broken
-    # interpreter or launcher. plutil alone also accepts XML plists.
-    if [[ "$output" == \{*\} && "$output" == *'"outcome"'* &&
-          "$output" == *'"message"'* ]]; then
-        message=$(/usr/bin/plutil -extract message raw -expect string -o - - \
-            <<< "$output" 2>/dev/null) || message=''
-    fi
-    if (( exit_code == 1 )) && [[ -n "$message" ]]; then
-        outcome=$(/usr/bin/plutil -extract outcome raw -expect string -o - - \
-            <<< "$output" 2>/dev/null) || outcome=''
-    fi
-    if (( exit_code == 1 )) && [[ "$outcome" == failed ]]; then
-        refresh_products+=("$product")
-        refresh_reasons+=("$message")
-        print -u2 -- "$product refresh failed; continuing setup with a warning."
-    else
-        if (( exit_code == 1 )); then
-            reason="command exited with status 1 without a valid failed TotalMarker result"
-        elif [[ -n "$message" ]]; then
-            reason="$message"
-        elif [[ -z "$output" ]]; then
-            reason="command exited with status $exit_code without a result"
-        else
-            reason="command exited with status $exit_code; see detailed result above"
-        fi
-        failures+=("$product refresh: $reason (exit $exit_code). Fix the cause, then retry: ${(q)launcher} $product")
-        print -u2 -- "$product refresh could not complete; setup will report a core failure."
-    fi
-}
-
-volcano_ready() {
-    [[ "$(volcano_status "$volcano_config")" == ready ]]
-}
-marker_products=(quake storm)
-if volcano_ready; then
-    marker_products+=(volcano)
-else
-    print -- "Volcanoes disabled or source not configured; skipping its refresh and new automation."
-    print -- "To enable it later, choose a source in config/totalmarker.toml and run setup again."
-fi
-for product in "${marker_products[@]}"; do
-    if ask "Refresh $product markers now?"; then
-        if [[ "$product" == volcano ]] && ! volcano_ready; then
-            print -- "Volcano source is no longer configured; not refreshing."
-            continue
-        fi
-        product_output=$("$script_dir/run-totalmarker" "$product")
-        product_status=$?
-        [[ -z "$product_output" ]] || print -r -- "$product_output"
-        if (( product_status != 0 )); then
-            record_refresh_result "$product" "$product_status" "$product_output"
-        fi
-    fi
-done
-if [[ "$interactive_setup" == false && ${marker_products[-1]} != volcano ]]; then
-    # Keep scripted yes/no answers for clouds and automation in their original
-    # positions, without giving a skipped volcano answer any side effect.
-    read -r 'answer?Volcano refresh skipped. Continue: ' ||
-        fail "input ended before cloud refresh"
-fi
-
-for product in aurora norad eclipse; do
-    if ! setup_has "$product"; then
-        print -- "$product is disabled in TotalMarker; skipping its first refresh."
-    elif [[ "$interactive_setup" == false ]]; then
-        print -- "$product is enabled; scripted setup leaves the optional refresh to scripts/xplanet.sh $product."
-    elif ask "Refresh $product now?"; then
-        product_output=$("$script_dir/run-totalmarker" "$product")
-        product_status=$?
-        [[ -z "$product_output" ]] || print -r -- "$product_output"
-        if (( product_status != 0 )); then
-            record_refresh_result "$product" "$product_status" "$product_output"
-        fi
-    else
-        print -- "Skipped first $product refresh; automation is chosen separately."
-    fi
-done
-if setup_has compact-labels; then
-    product_output=$("$script_dir/run-totalmarker" labels)
-    product_status=$?
-    [[ -z "$product_output" ]] || print -r -- "$product_output"
-    if (( product_status != 0 )); then
-        record_refresh_result labels "$product_status" "$product_output"
-    fi
-fi
-
 cloud_selected=false
-if ask "Step 2) Update the cloud image using the configured provider?"; then
-    cloud_selected=true
-    product_output=$("$script_dir/run-totalmarker" clouds)
-    product_status=$?
-    [[ -z "$product_output" ]] || print -r -- "$product_output"
-    if (( product_status != 0 )); then
-        record_refresh_result clouds "$product_status" "$product_output"
+offer_live_refreshes() {
+    local_reply=''
+    read -r "local_reply?Press Enter after reviewing the TOML, or type q to stop: " ||
+        fail "input ended before marker refresh"
+    if [[ "$local_reply" == [Qq] ]]; then
+        print -- "Setup stopped before live marker refresh; preparation was retained."
+        exit 3
     fi
+    if aurora_bound; then
+        "$script_dir/run-totalmarker" aurora --prepare ||
+            fail "Aurora night-map preparation stopped; fix the TotalMarker error shown above, then rerun setup"
+    fi
+
+    setup_options=$("$script_dir/run-totalmarker" setup-options) || {
+        [[ -z "$setup_options" ]] || print -r -u2 -- "$setup_options"
+        fail "Could not read enabled TotalMarker options; fix the error above and rerun setup"
+    }
+    setup_has() {
+        [[ $'\n'"${setup_options}"$'\n' == *$'\n'"$1"$'\n'* ]]
+    }
+
+    record_refresh_result() {
+        local product="$1" exit_code="$2" output="$3" reason='' message='' outcome=''
+        # Require JSON object shape; plutil validates syntax and field types.
+        # An exit-1 warning must be a failed TotalMarker result, not a broken
+        # interpreter or launcher. plutil alone also accepts XML plists.
+        if [[ "$output" == \{*\} && "$output" == *'"outcome"'* &&
+              "$output" == *'"message"'* ]]; then
+            message=$(/usr/bin/plutil -extract message raw -expect string -o - - \
+                <<< "$output" 2>/dev/null) || message=''
+        fi
+        if (( exit_code == 1 )) && [[ -n "$message" ]]; then
+            outcome=$(/usr/bin/plutil -extract outcome raw -expect string -o - - \
+                <<< "$output" 2>/dev/null) || outcome=''
+        fi
+        if (( exit_code == 1 )) && [[ "$outcome" == failed ]]; then
+            refresh_products+=("$product")
+            refresh_reasons+=("$message")
+            print -u2 -- "$product refresh failed; continuing setup with a warning."
+        else
+            if (( exit_code == 1 )); then
+                reason="command exited with status 1 without a valid failed TotalMarker result"
+            elif [[ -n "$message" ]]; then
+                reason="$message"
+            elif [[ -z "$output" ]]; then
+                reason="command exited with status $exit_code without a result"
+            else
+                reason="command exited with status $exit_code; see detailed result above"
+            fi
+            failures+=("$product refresh: $reason (exit $exit_code). Fix the cause, then retry: ${(q)launcher} $product")
+            print -u2 -- "$product refresh could not complete; setup will report a core failure."
+        fi
+    }
+
+    volcano_ready() {
+        [[ "$(volcano_status "$volcano_config")" == ready ]]
+    }
+    marker_products=(quake storm)
+    if volcano_ready; then
+        marker_products+=(volcano)
+    else
+        print -- "Volcanoes disabled or source not configured; skipping its refresh and new automation."
+        print -- "To enable it later, choose a source in config/totalmarker.toml and run setup again."
+    fi
+    for product in "${marker_products[@]}"; do
+        if ask "Refresh $product markers now?"; then
+            if [[ "$product" == volcano ]] && ! volcano_ready; then
+                print -- "Volcano source is no longer configured; not refreshing."
+                continue
+            fi
+            product_output=$("$script_dir/run-totalmarker" "$product")
+            product_status=$?
+            [[ -z "$product_output" ]] || print -r -- "$product_output"
+            if (( product_status != 0 )); then
+                record_refresh_result "$product" "$product_status" "$product_output"
+            fi
+        fi
+    done
+    if [[ "$interactive_setup" == false && ${marker_products[-1]} != volcano ]]; then
+        # Keep scripted yes/no answers for clouds and automation in their original
+        # positions, without giving a skipped volcano answer any side effect.
+        read -r 'answer?Volcano refresh skipped. Continue: ' ||
+            fail "input ended before cloud refresh"
+    fi
+
+    for product in aurora norad eclipse; do
+        if ! setup_has "$product"; then
+            print -- "$product is disabled in TotalMarker; skipping its first refresh."
+        elif [[ "$interactive_setup" == false ]]; then
+            print -- "$product is enabled; scripted setup leaves the optional refresh to scripts/xplanet.sh $product."
+        elif ask "Refresh $product now?"; then
+            product_output=$("$script_dir/run-totalmarker" "$product")
+            product_status=$?
+            [[ -z "$product_output" ]] || print -r -- "$product_output"
+            if (( product_status != 0 )); then
+                record_refresh_result "$product" "$product_status" "$product_output"
+            fi
+        else
+            print -- "Skipped first $product refresh; automation is chosen separately."
+        fi
+    done
+    if setup_has compact-labels; then
+        product_output=$("$script_dir/run-totalmarker" labels)
+        product_status=$?
+        [[ -z "$product_output" ]] || print -r -- "$product_output"
+        if (( product_status != 0 )); then
+            record_refresh_result labels "$product_status" "$product_output"
+        fi
+    fi
+
+    if ask "Step 2) Update the cloud image using the configured provider?"; then
+        cloud_selected=true
+        product_output=$("$script_dir/run-totalmarker" clouds)
+        product_status=$?
+        [[ -z "$product_output" ]] || print -r -- "$product_output"
+        if (( product_status != 0 )); then
+            record_refresh_result clouds "$product_status" "$product_output"
+        fi
+    fi
+}
+
+if [[ "$stock_desktop" == true ]]; then
+    print -- "The stock desktop shows no managed live feeds; no feed refresh or scheduling will be offered."
+    print -- "Existing registrations are left unchanged."
+else
+    offer_live_refreshes
 fi
 
 automation_requested=false
@@ -922,24 +961,34 @@ if ask "Step 3) Install and register Xplanet automation?"; then
         }
     fi
     arguments=(--home "${HOME:-}")
-    jobs=(start earth-map quake storm)
-    if volcano_ready; then
-        jobs+=(volcano)
+    jobs=(start)
+    if [[ "$stock_desktop" == true ]]; then
+        arguments+=(--stock-only)
     else
-        arguments+=(--exclude-volcano)
-    fi
-    for product in aurora norad eclipse; do
-        if [[ "$product" == aurora ]] && setup_has aurora && ! aurora_bound; then
-            print -- "Aurora refresh is enabled, but the scene is not using its night map; skipping the five-minute job."
-        elif setup_has "$product"; then
-            arguments+=("--include-$product")
-            jobs+=("$product")
+        if [[ "$setup_v2" == true && "$stock_maps" == true ]]; then
+            arguments+=(--skip-monthly)
+        else
+            jobs+=(earth-map)
         fi
-    done
-    if [[ "$cloud_selected" == true ]]; then
-        arguments+=(--include-clouds)
-        jobs+=(clouds)
-    fi
+        jobs+=(quake storm)
+        if volcano_ready; then
+            jobs+=(volcano)
+        else
+            arguments+=(--exclude-volcano)
+        fi
+        for product in aurora norad eclipse; do
+            if [[ "$product" == aurora ]] && setup_has aurora && ! aurora_bound; then
+                print -- "Aurora refresh is enabled, but the scene is not using its night map; skipping the five-minute job."
+            elif setup_has "$product"; then
+                arguments+=("--include-$product")
+                jobs+=("$product")
+            fi
+        done
+        if [[ "$cloud_selected" == true ]]; then
+            arguments+=(--include-clouds)
+            jobs+=(clouds)
+        fi
+    fi # custom automation
     if ! command -v launchctl >/dev/null 2>&1; then
         print -u2 -- "launchctl is unavailable; no jobs were registered."
         failures+=("launchd unavailable")

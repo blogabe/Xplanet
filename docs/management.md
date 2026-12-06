@@ -286,10 +286,10 @@ Existing scheduled interpreter overrides are preserved; see that page before swi
 Configuration-file presence distinguishes new, partial and existing installations;
 this is not a readiness or health check. Shell-style executable definitions are
 left for setup to validate rather than evaluated while opening management.
-Existing configurations are not automatically reinstalled. Setup retains its
-confirmations for preparation, live refresh and the selected automation bundle
-(login, monthly map, quake and storm; volcano only with a configured source and
-clouds only when selected). It leaves registered jobs alone.
+Existing configurations are not automatically reinstalled. Guided setup
+confirms preparation and automation and leaves existing jobs alone. On the v2
+stock scene it only offers desktop startup at login: no feed jobs, refreshes
+or monthly map job. Configured project scenes can opt into additional jobs.
 Only after setup completes does management offer an explicit desktop start.
 Cancelling/stopping setup returns directly to the menu. After completed setup
 and the optional start offer, new/partial flows acknowledge the summary and exit; existing installations
@@ -836,8 +836,11 @@ Or supply exact options from `brew options blogabe/xplanet/xplanet`, for example
 
 These are choices for that invocation, not public defaults. Bootstrap accepts
 the same install options and forwards them to the cloned checkout. Noninteractive
-install without an explicit choice stops before building. Subsequent setup retains
-its own confirmations; these switches do not authorize all setup actions.
+legacy install without an explicit choice stops before building. On Xplanet 2,
+`--defaults` selects the fixed recipe and prepares missing files without prompts
+or launching any jobs. Run `setup` separately to review automation. Legacy
+installation and explicit legacy build flags retain guided setup and its
+confirmation before changing an existing renderer definition.
 
 
 An installation with an older launcher still runs that launcher's updater the
@@ -975,8 +978,8 @@ For JPL CSPICE support, choose the alternate formula instead:
 ./scripts/xplanet.sh install --homebrew-v2-cspice --defaults
 ```
 
-Both install the `xplanet2` command and start with the bundled Earth
-scene. CSPICE adds support for SPICE kernels you supply, for example
+Both install the `xplanet2` command and prepare the bundled Earth scene.
+Run `./scripts/xplanet.sh start` explicitly when ready. CSPICE adds support for SPICE kernels you supply, for example
 to use spacecraft ephemerides. The formulas are alternatives; neither
 takes over the 1.6.2 `xplanet` command or its presenter. The launcher
 pairs `xplanet2` with the presenter and data from the same private keg.
