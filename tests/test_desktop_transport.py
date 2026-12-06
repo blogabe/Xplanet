@@ -288,6 +288,11 @@ class DesktopTransportTests(unittest.TestCase):
             1,
             self.v2_argv(),
         )
+        trial = [
+            "--frame-pipe", "64x64", "--scene", str(self.root / "config/xplanet.toml"),
+            "--project-root", str(self.root), "--live",
+        ]
+        self.assertEqual(self.v2_argv().count(trial), 1)
         # Even a caller with the default launchd PATH resolves the same
         # complete executable path. The desktop fixture isn't a real GUI.
         self.log.unlink()
@@ -301,6 +306,7 @@ class DesktopTransportTests(unittest.TestCase):
             [args[0] for args in self.v2_argv()].count("--validate"),
             1,
         )
+        self.assertEqual(self.v2_argv().count(trial), 1)
         binding = self.root / ".state/xplanet/renderer.path"
         self.assertEqual(binding.read_text(), str(self.package) + "\n")
         self.assertEqual(binding.stat().st_mode & 0o777, 0o600)
@@ -309,6 +315,54 @@ class DesktopTransportTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), str(self.package))
+
+    def test_restart_preserves_running_job_when_validated_scene_does_not_render(self):
+        self.prepare_v2()
+        (self.root / "config/xplanet.toml").write_text("fixture")
+        first = self.invoke_with_args("start")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        job = self.fixture.desktop_bin / "launchctl.json"
+        plist = self.fixture.base / "Library/LaunchAgents/local.xplanet.desktop.plist"
+        binding = self.root / ".state/xplanet/renderer.path"
+        prior = tuple((path.read_bytes(), path.stat().st_ino) for path in (job, plist, binding))
+        self.v2_calls.unlink()
+
+        refused = self.invoke_with_args("restart", MOCK_V2_RENDER_EXIT="17")
+        self.assertEqual(refused.returncode, 2, refused.stderr)
+        self.assertIn("scene did not render during preflight", refused.stderr)
+        self.assertIn("desktop job was left unchanged", refused.stderr)
+        self.assertEqual(
+            tuple((path.read_bytes(), path.stat().st_ino) for path in (job, plist, binding)), prior
+        )
+        self.assertEqual(
+            [args[0] for args in self.v2_argv() if args[0] in ("--validate", "--frame-pipe")],
+            ["--validate", "--frame-pipe"],
+        )
+
+    def test_desktop_trial_render_checks_child_deadline(self):
+        # Shorten the polling interval here, while using the real shell job
+        # bookkeeping and child process. This never reaches a desktop service.
+        sleeper = self.fixture.base / "renderer-sleeper"
+        sleeper.write_text("#!/bin/sh\nexec /bin/sleep 25\n")
+        sleeper.chmod(0o700)
+        script = """
+project_root=$PWD
+script_dir=$PWD/scripts
+source scripts/lib/xplanet/display.zsh || exit 1
+fail() { print -ru2 -- "$*"; exit 2; }
+XPLANET_BIN=$1
+zselect() { builtin zselect -t 1; }
+desktop_trial_frame
+"""
+        result = subprocess.run(
+            ["/bin/zsh", "-fc", script, "preflight", str(sleeper)],
+            cwd=self.root,
+            env=self.fixture.environment,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        self.assertEqual(result.returncode, 124, result.stderr)
 
     def test_v2_placement_uses_scene_size_and_verified_helper(self):
         self.prepare_v2("scene\tconfig/xplanet.toml\nlive\ttrue\nplacement\t+300+0\n")

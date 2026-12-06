@@ -301,21 +301,66 @@ desktop_bind_layer() {
     fi
 }
 
+# Decode the selected scene before handing off to launchd, at a small fixed
+# frame size. Decoding still touches real maps; cap the time spent in this
+# first-frame check, including when using an older renderer.
+desktop_trial_frame() (
+    unsetopt BG_NICE
+    zmodload zsh/zselect && zmodload zsh/parameter ||
+        fail "could not bound the desktop render preflight"
+    local pid job='' attempt
+    trap '[[ -z "$job" ]] || kill -KILL "%$job" 2>/dev/null || true' EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    trap 'exit 129' HUP
+    renderer_numeric_locale
+    "$XPLANET_BIN" --frame-pipe 64x64 "$@" > /dev/null &
+    pid=$!
+    # Address the particular shell job, not a possibly recycled PID.
+    # A very fast child can already be gone from jobstates; wait still
+    # collects its saved status in that case.
+    job=${(k)jobstates[(r)*:${pid}=*]}
+    if [[ -n "$job" ]]; then
+        for ((attempt = 0; attempt < 400; attempt++)); do
+            [[ ${jobstates[$job]:-} == (running|suspended):* ]] || break
+            zselect -t 5 || true
+        done
+        if [[ ${jobstates[$job]:-} == (running|suspended):* ]]; then
+            kill -KILL "%$job" 2>/dev/null || true
+            wait "$pid" 2>/dev/null || true
+            job=''
+            return 124
+        fi
+    fi
+    local result=0
+    wait "$pid" || result=$?
+    job=''
+    return "$result"
+)
+
 require_desktop_layer() {
     desktop_bind_layer "$@"
-    if [[ -n "${V2_REACTIVE:-}" ]]; then
-        "$XPLANET_BIN" --frame-pipe 64x64 "${desktop_args[@]}" >/dev/null ||
-            fail "the active reactive scene did not render; the desktop job was left unchanged"
-    elif [[ -n "${V2_SCENE:-}" ]]; then
+    local consequence=${1:-the desktop job was left unchanged}
+    if [[ -n "${V2_SCENE:-}" && -z "${V2_REACTIVE:-}" ]]; then
         local validation
         if ! validation=$("$XPLANET_BIN" --validate --scene "$V2_SCENE" --project-root "${V2_SCENE_ROOT:-$project_root}"); then
             # Native validation reports the failing field and path on stdout.
             [[ -z "$validation" ]] || print -ru2 -- "$validation"
-            fail "the TOML scene did not pass validation; the desktop job was left unchanged"
+            fail "the TOML scene did not pass validation; $consequence"
+        fi
+    fi
+    if [[ -n "${V2_SCENE:-}${V2_REACTIVE:-}" ]]; then
+        local scene_kind='TOML' result=0
+        [[ -z "${V2_REACTIVE:-}" ]] || scene_kind='reactive'
+        desktop_trial_frame "${desktop_args[@]}" || result=$?
+        if (( result == 124 )); then
+            fail "the $scene_kind scene trial render timed out after 20 seconds; $consequence"
+        elif (( result != 0 )); then
+            fail "the $scene_kind scene did not render during preflight; $consequence"
         fi
     elif desktop_needs_map_codec_check; then
         desktop_map_codec_check "$XPLANET_BIN" "${XPLANET_SCENE_DIRECTORY:-$project_root}" "${desktop_args[@]}" ||
-            fail "$REPLY; ${1:-the desktop job was left unchanged}"
+            fail "$REPLY; $consequence"
     fi
 }
 
