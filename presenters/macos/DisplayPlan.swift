@@ -11,12 +11,19 @@ struct Canvas: Hashable, Sendable {
     let height: Int
     var argument: String { "\(width)x\(height)" }
     var pixels: Int { width * height }
+    static let nativeRenderPixelLimit = 7680 * 4320
+    static let legacyPNGBudgetPixelLimit = 24_000_000
+    var oneShotPNGByteLimit: Int {
+        // Keep the old bound for existing canvas sizes. UHD RGB needs up to
+        // about 95 MiB uncompressed, plus PNG framing and compression overhead.
+        (pixels > Self.legacyPNGBudgetPixelLimit ? 128 : 64) * 1024 * 1024
+    }
 
     // Oversized backing is allowed only when composing a separately
     // bounded render onto it. A 36 MP composition cap admits 8K while
     // the display plan still caps retained distinct canvases at 48 MP.
     init(width: Int, height: Int, forComposition: Bool = false) throws {
-        let pixelLimit = forComposition ? 36_000_000 : 24_000_000
+        let pixelLimit = forComposition ? 36_000_000 : Self.nativeRenderPixelLimit
         guard width > 0, height > 0, width <= 32768, height <= 32768,
               width <= pixelLimit / height else { throw Failure("unsupported display pixel dimensions") }
         self.width = width
@@ -28,9 +35,10 @@ struct Canvas: Hashable, Sendable {
     // the display window full size. Explicit placement still uses backing pixels.
     static func desktop(backingWidth: Int, backingHeight: Int,
                         logicalWidth: Int, logicalHeight: Int,
-                        placed: Bool) throws -> Canvas {
+                        placed: Bool, nativeUHD: Bool = false) throws -> Canvas {
         if let native = try? Canvas(width: backingWidth, height: backingHeight,
-                                    forComposition: placed) {
+                                    forComposition: placed),
+           placed || nativeUHD || native.pixels <= legacyPNGBudgetPixelLimit {
             return native
         }
         guard !placed, backingWidth > 0, backingHeight > 0,
@@ -38,7 +46,11 @@ struct Canvas: Hashable, Sendable {
               logicalWidth > 0, logicalHeight > 0,
               logicalWidth <= backingWidth, logicalHeight <= backingHeight
         else { throw Failure("unsupported display pixel dimensions") }
-        return try Canvas(width: logicalWidth, height: logicalHeight)
+        let fallback = try Canvas(width: logicalWidth, height: logicalHeight)
+        guard nativeUHD || fallback.pixels <= legacyPNGBudgetPixelLimit else {
+            throw Failure("unsupported display pixel dimensions")
+        }
+        return fallback
     }
 
     init(argument: String, forComposition: Bool = false) throws {

@@ -228,7 +228,7 @@ struct Configuration: Sendable {
             if count == 0 { break }
             if count < 0 && (errno == EINTR || errno == EAGAIN) { continue }
             guard count > 0 else { throw Failure("cannot read frame pipe") }
-            guard result.count <= 64 * 1024 * 1024 - count else { throw Failure("frame pipe exceeded byte limit") }
+            guard result.count <= canvas.oneShotPNGByteLimit - count else { throw Failure("frame pipe exceeded byte limit") }
             result.append(contentsOf: buffer.prefix(count))
         }
         while true {

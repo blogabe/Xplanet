@@ -17,12 +17,20 @@ enum DisplayPlanChecks {
         let rotated = DisplayTarget(id: external.id, canvas: portrait)
         check(retina.argument == "5120x2880", "use drawable pixels (not 2560x1440 points)")
         check((try? Canvas(width: 0, height: 480)) == nil, "zero dimensions rejected")
-        check((try? Canvas(width: 7680, height: 4320)) == nil, "do not bypass renderer pixel cap")
-        check((try? Canvas(argument: "7680x3240")) == nil, "large backing is not a render request")
+        let uhd = try Canvas(width: 7680, height: 4320)
+        check(uhd.pixels == Canvas.nativeRenderPixelLimit, "native UHD is admitted")
+        check(uhd.oneShotPNGByteLimit == 128 * 1024 * 1024, "UHD gets the larger one-shot envelope")
+        check(retina.oneShotPNGByteLimit == 64 * 1024 * 1024, "existing canvases keep their envelope")
+        check((try? Canvas(width: 7680, height: 4321)) == nil, "one extra UHD row exceeds the cap")
+        check((try? Canvas(argument: "7680x3240")) != nil, "scaled ultrawide backing can render natively")
         let ultrawide = try Canvas(argument: "7680x3240", forComposition: true)
         check(ultrawide.pixels == 24_883_200, "large backing is valid for an explicit placement")
         check((try? Canvas(argument: "7680x4320", forComposition: true)) != nil, "8K placement backing fits")
         check((try? Canvas(argument: "8192x4500", forComposition: true)) == nil, "composition cap stays bounded")
+        let native = try Canvas.desktop(backingWidth: 7680, backingHeight: 4320,
+                                        logicalWidth: 3840, logicalHeight: 2160,
+                                        placed: false, nativeUHD: true)
+        check(native == uhd, "explicit UHD policy can use native backing")
         let filled = try Canvas.desktop(backingWidth: 7680, backingHeight: 3240,
                                         logicalWidth: 3840, logicalHeight: 1620, placed: false)
         check(filled.argument == "3840x1620", "oversized backing fills at the legacy logical raster size")
@@ -32,9 +40,14 @@ enum DisplayPlanChecks {
         let normal = try Canvas.desktop(backingWidth: 5120, backingHeight: 2880,
                                         logicalWidth: 2560, logicalHeight: 1440, placed: false)
         check(normal == retina, "backing size remains the default under budget")
-        check((try? Canvas.desktop(backingWidth: 7680, backingHeight: 4320,
-                                   logicalWidth: 7680, logicalHeight: 4320, placed: false)) == nil,
+        check((try? Canvas.desktop(backingWidth: 8192, backingHeight: 4320,
+                                   logicalWidth: 8192, logicalHeight: 4320, placed: false)) == nil,
               "logical fallback cannot bypass render budget")
+        var mixedUHD = DisplayPlan()
+        let uhda = DisplayTarget(id: "uhd", canvas: uhd)
+        let fourK = DisplayTarget(id: "4k", canvas: try Canvas(argument: "3840x2160"))
+        mixedUHD.reconcile([uhda, fourK])
+        check(mixedUHD.targets == [uhda, fourK], "mixed UHD and 4K fit the existing retention cap")
         var placementPlan = DisplayPlan()
         check(placementPlan.reconcile([DisplayTarget(id: "ultrawide", canvas: ultrawide), primary]),
               "placed display can share the existing composition budget")
