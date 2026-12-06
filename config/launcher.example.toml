@@ -5,22 +5,30 @@ schema_version = 1
 [desktop]
 # The normal scene is config/xplanet.toml and wallpaper follows the live clock.
 # scene = "config/xplanet.toml"
+# Use scene = "stock" for the packaged Earth scene: keep the live clock
+# and leave monthly_set, watch and reactive_policy unset.
+# Use false only with a scene that has a fixed [clock].utc.
 # live = false
 # macOS only: place the scene at its authored size, using display pixels.
-# Negative offsets anchor from the right or bottom. Leave commented to keep
-# the full-screen look of the legacy fileless presenter, even if xp.def had offsets.
+# Positive X/Y measure from the left/top; negative offsets anchor right/bottom.
+# Leave both placement and fit unset to fill the screen, as the legacy
+# fileless presenter did even when xp.def supplied offsets.
 # placement = "+300+0"
 # macOS only: center the authored aspect ratio on each display without
 # cropping or stretching. Scales desktop labels for the display; file
 # export dimensions and labels stay as authored. One-shot PNG only.
 # Do not combine with placement or reactive_policy.
 # fit = "contain"
-# Optional persistent CPU renderer; default is one-shot PNG.
+# Optional for desktop modes without fit or a reactive policy. The default
+# one-shot PNG starts a fresh renderer per frame. Warm PNG keeps maps in
+# memory; warm RGBX also avoids PNG encoding but has a frame-size limit.
 # transport = "warm-png" # or "warm-rgbx"
-# A reactive policy always uses one-shot PNG.
-# Optional: refresh early when a project asset changes.
+# Leave watch unset to see updated assets on the next scheduled redraw.
+# Set it to redraw sooner when listed assets change. This does not fetch
+# data or alter the normal refresh schedule.
 # watch = ["images/earth.png"]
-# Optional, opt-in event policy. The policy names its own initial and event scenes.
+# Optional event policy with its own initial and event scenes. It requires
+# the live clock and cannot be combined with fit or placement.
 # reactive_policy = "reactive.toml"
 
 [maps]
@@ -31,4 +39,5 @@ schema_version = 1
 [renderer]
 # The packaged xplanet2 is used by default. Override for a different build.
 # Setup/start record local renderer discovery, independently of launchd PATH.
+# Use its matching xplanet-desktop beside it; this does not select CPU or GPU.
 # path = "/path/to/alternate/xplanet2"

@@ -1,4 +1,6 @@
 # Standalone Earth scene for Xplanet 2. No maps or provider data needed.
+# This example renders as written. Uncomment options only as needed;
+# see docs/launcher-config-migration.md for wallpaper setup.
 schema_version = 1
 
 [target]
@@ -10,11 +12,42 @@ latitude_deg = 20
 longitude_deg = -105
 
 [clock]
+# Fixed time for a repeatable preview or file render. The launcher uses
+# the live clock unless [desktop].live is false in launcher.toml.
 utc = "2026-12-05T00:00:00Z"
 
 [maps]
+# For a textured scene, replace solid_rgb with a day map and add only
+# companion maps you actually have. Launcher paths are project-relative.
+# day = "images/earth.png"  # Can follow [maps].monthly_set in launcher.toml.
+# night = "images/lights.tiff"
+# cloud = "images/clouds-4096.jpg"
+# bump = "images/bump.png"
+# specular = "images/specular.png"
+# cloud_threshold = 45
+# cloud_gamma = 0.75
+# bump_scale = 2
+# bump_shade = 30
 solid_rgb = [83, 133, 167]
 
 [output]
+# Authored preview/export canvas. For native UHD output use 7680 x 4320.
+# For centered 2:1 wallpaper use e.g. 4320 x 2160 here and set
+# [desktop].fit = "contain" in launcher.toml. Do not set placement too.
+# Centered fit scales desktop text separately from previews and exports.
 width = 1280
 height = 720
+
+# Optional overlays: activate only when these local files exist. TotalMarker
+# must be configured separately to refresh the products you add.
+# [layers]
+# markers = ["markers/earth", "markers/quake", "markers/updatelabel-compact"]
+# arcs = ["arcs/storm"]
+# satellites = ["satellites/totalmarker"]
+
+# Optional renderer timestamp label, separate from the TotalMarker labels.
+# [label]
+# font = "fonts/FreeMonoBold.ttf"
+# offset = "+10-45"
+# color_rgb = [230, 238, 245]
+# date_format = "%D at %r"
