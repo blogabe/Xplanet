@@ -23,7 +23,7 @@ a theme/slideshow. Compare reported rectangles with the monitors' real
 backing pixels; a successful API read or a cross-build does not prove
 native display geometry or the currently visible wallpaper.
 
-For a write-capable prototype, opt in explicitly, select only verified
+For the [write-capable prototype](WALLPAPER-APPLY.md), opt in explicitly, select only verified
 attached monitor IDs, and stage complete validated PNGs atomically into a
 private cache before calling the [documented
 setter](https://learn.microsoft.com/windows/win32/api/shobjidl_core/nf-shobjidl_core-idesktopwallpaper-setwallpaper).

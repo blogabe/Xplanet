@@ -1,6 +1,6 @@
 # Maps and textures
 
-These Earth and planetary images are third-party assets. The project's MIT
+These Earth and planetary images are third-party assets. The project's GPL-2.0-or-later
 license does **not** relicense them. Source records, known terms and unresolved
 per-file provenance are documented in [asset credits](../docs/asset-credits.md).
 Attribution alone does not grant redistribution rights; review those records
@@ -20,13 +20,3 @@ Ariel, Umbriel, Titania and Oberon images exist in the Celestia collection even
 though the studio does not offer those bodies. See
 [resources and prerequisites](../docs/resources.md) for installed-package data,
 project assets and the difference between file presence and scene support.
-
-## Renaming a tracked map family
-
-New map paths remain ignored to prevent accidental publication of personal images.
-Use `git mv maps/old-family maps/new-family` for tracked maps, then review
-`git diff --cached --stat`. A filesystem rename followed only by `git add -A`
-stages removal of the old paths but leaves the new paths ignored. If the files
-were already renamed that way, explicitly review and stage only that known family
-with `git add -f -- maps/new-family`; verify the indexed filenames and unchanged
-image bytes before committing. Do not force-add the entire maps directory.

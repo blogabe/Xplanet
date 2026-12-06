@@ -15,7 +15,7 @@ Saving, selection and desktop restart are separate actions.
   [scene exchange](exchange.md), [reviewed Apply](apply-design.md).
 - [Authored v2 scene packs](scene-packs.md): offline transfer with explicit file and provenance review
 - [Local v2 scene registry](scene-registry.md): read-only index of an explicit scene library
-- **Earth data:** [cloud capture](cloud-capture.md),
+- **Earth data:** [frozen layer export](frozen-layer-export.md), [cloud capture](cloud-capture.md),
   [observational products](observations.md), [NORAD/eclipse capture](astronomy-capture.md).
 - **Planetary scenes:** [bodies and dates](planetary.md),
   [systems](systems.md), [orbital guides](orbits.md), [orbital camera](orbital-camera.md),

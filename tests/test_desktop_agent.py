@@ -1,12 +1,15 @@
 """Desktop LaunchAgents ownership and migration, without touching host launchd."""
 import json
+import os
 import plistlib
+import pty
 import shlex
 import shutil
 import stat
+import subprocess
 import unittest
 
-from .support import prepare_fixture
+from .support import PROJECT, prepare_fixture
 from . import test_launcher_render
 
 
@@ -394,3 +397,23 @@ if False:""")
         for command in ('start', 'start', 'restart', 'stop'):
             self.success(command)
         self.assertFalse(attempted.exists())
+
+
+class WallpaperCleanupLifecycleTests(unittest.TestCase):
+    def test_cancel_before_any_lifecycle_action(self):
+        script = """
+source scripts/lib/xplanet/wallpaper-cleanup.zsh
+wallpaper_cleanup_python() { print preview; return 4; }
+_restart_xplanet() { print unexpected-restart; }
+wallpaper_cleanup_transaction restart
+"""
+        master, slave = pty.openpty()
+        try:
+            result = subprocess.run(["/bin/zsh", "-fc", script], cwd=PROJECT,
+                                    stdin=slave, stderr=slave, stdout=subprocess.PIPE,
+                                    text=True, timeout=5)
+        finally:
+            os.close(master)
+            os.close(slave)
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stdout.splitlines(), ["preview"])

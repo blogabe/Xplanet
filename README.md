@@ -31,8 +31,11 @@ See the [documentation index](docs/README.md) and [TotalMarker configuration tem
 
 ## Install on macOS
 
-The managed desktop requires macOS 13 or newer and the matching Xplanet package.
-On macOS 11 or 12, keep your existing compatible launcher and renderer together.
+The default Xplanet 2 Homebrew installation is supported on Apple silicon
+with macOS Sequoia (15) or later. Homebrew builds the renderer and its
+matching desktop presenter from source. The standalone presenter has a
+lower build target; that is not the minimum for the managed package.
+See [older macOS or legacy installs](docs/management.md#fileless-desktop).
 
 Requires [Homebrew](https://brew.sh/) with `trust --formula` support, Git, curl and zsh.
 The bundled maps are large; allow several gigabytes for the checkout, history and

@@ -947,9 +947,10 @@ color = "0xE196CE"
               "\\nlive\\ttrue\\ntransport\\tone-shot\\n';;\n"
             + "--validate) if [ \"$MOCK_TOML_VALID\" = yes ]; then exit 0; fi; "
               "printf '%s\\n' " + shlex.quote(report) + "; exit 1;;\n"
+            + "--frame-pipe) [ \"$2\" = 64x64 ] && [ \"$MOCK_TOML_RENDER\" = yes ];;\n"
             + "*) exit 99;;\nesac\n"
         )
-        env.update(XPLANET_V2_MANAGED_BIN=str(renderer), MOCK_TOML_VALID="no")
+        env.update(XPLANET_V2_MANAGED_BIN=str(renderer), MOCK_TOML_VALID="no", MOCK_TOML_RENDER="no")
         answers = "y\n\nn\nn\nn\nn\ny\n"
         refused = self._inspect(scripts, env, input=answers)
         self.assertEqual(refused.returncode, 2, refused.stdout + refused.stderr)
@@ -962,6 +963,13 @@ color = "0xE196CE"
         self.assertTrue((self.root / "markers/earth").is_symlink())
 
         env["MOCK_TOML_VALID"] = "yes"
+        render_refused = self._inspect(scripts, env, input=answers)
+        self.assertEqual(render_refused.returncode, 2, render_refused.stdout + render_refused.stderr)
+        self.assertIn("scene did not render during preflight", render_refused.stderr)
+        self.assertIn("no automation was registered", render_refused.stderr)
+        self.assertFalse(calls.exists())
+
+        env["MOCK_TOML_RENDER"] = "yes"
         accepted = self._inspect(scripts, env, input=answers)
         self.assertEqual(accepted.returncode, 0, accepted.stdout + accepted.stderr)
         self.assertIn("registration does not confirm a visible update", accepted.stdout)
