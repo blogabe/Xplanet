@@ -378,7 +378,7 @@ verify_build_options() {
 }
 
 
-# The v2 Homebrew preview has one fixed feature profile.
+# Each XP2 Homebrew recipe has a fixed feature profile.
 choose_v2_build_options() {
     local mode=$1 receipt=$2; shift 2
     [[ $# == 0 || ( $# == 1 && "$1" == --keep-options ) ||
@@ -401,7 +401,7 @@ choose_v2_build_options() {
         fi
         if [[ -t 0 && -t 1 && $# == 0 ]]; then
             local answer
-            read -r "answer?Use the fixed xplanet2 CPU build profile? [y/N] " || return 3
+            read -r "answer?Use the fixed ${package_formula:t} build profile? [y/N] " || return 3
             [[ "$answer" == [Yy] ]] || return 3
         fi
     } always {
@@ -424,11 +424,17 @@ build_options_arguments() {
 build_options_help() {
     cat <<'HELP'
 Usage: scripts/xplanet.sh install [--defaults | --keep-options | FORMULA OPTIONS]
+       scripts/xplanet.sh install --legacy-1.6 [--defaults]
        scripts/xplanet.sh update [--keep-options]
        scripts/xplanet.sh install --homebrew-v2 [--defaults]
        scripts/xplanet.sh update --homebrew-v2 [--keep-options]
 
---homebrew-v2   Explicitly manage the separate xplanet2 keg from a v2 checkout.
+A fresh install selects xplanet2. An existing 1.6.2 setup is not migrated.
+--legacy-1.6    Explicitly choose the retained legacy install path.
+--homebrew-v2   Explicitly manage the separate xplanet2 keg.
+--homebrew-v2-cspice
+                Select the separate xplanet2-cspice recipe for install or update.
+                Use the same choice on update. Both provide xplanet2.
                 Requires v2 TOML configuration; the stable keg stays untouched.
 
 Interactive: review preselected features; Space toggles, Enter continues.

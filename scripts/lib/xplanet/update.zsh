@@ -8,10 +8,19 @@ update_xplanet() {
     local package_formula=blogabe/xplanet/xplanet package_binary=xplanet
     if [[ "${local_package:-v1}" == v2 ]]; then
         v2_desktop_requested || fail "xplanet2 update requires a v2 TOML checkout"
-        package_formula=blogabe/xplanet/xplanet2
+        package_formula="blogabe/xplanet/${local_v2_formula:-xplanet2}"
         package_binary=xplanet2
     elif v2_desktop_requested; then
-        fail "this checkout uses v2 TOML; use update --homebrew-v2 for a Homebrew-managed renderer"
+        # An implicit update uses only the formula attached to the saved
+        # v2 binding, never an ambient command or the other variant.
+        local brew_query
+        brew_query=$(command -v brew) ||
+            fail "use update --homebrew-v2 or --homebrew-v2-cspice with the matching Homebrew installation"
+        v2_homebrew_bound_formula "$brew_query" ||
+            fail "cannot identify the bound Homebrew variant; use update --homebrew-v2 or --homebrew-v2-cspice explicitly"
+        package_formula="$REPLY"
+        package_binary=xplanet2
+        local_package=v2
     fi
     local package_file="${package_formula:t}.rb"
     update_git_dir=$(git -C "$project_root" rev-parse --absolute-git-dir) ||

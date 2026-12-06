@@ -331,6 +331,27 @@ class DesktopTransportTests(unittest.TestCase):
             self.v2_argv(),
         )
 
+    def test_v2_stock_scene_is_read_only_at_the_selected_package_root(self):
+        self.prepare_v2("scene\tstock\nlive\ttrue\n")
+        (self.root / "config/launcher.toml").write_text("fixture")
+        self.definition.write_text("print -u2 'legacy load'; exit 99\n")
+        stock = self.package.parent.parent / "share/xplanet"
+        stock.mkdir(parents=True)
+        default_scene = stock / "default.scene.toml"
+        default_scene.write_text("fixture")
+        result = self.invoke_with_args("preview")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(
+            ["--frame-pipe", "scene", "--scene", str(default_scene),
+             "--project-root", str(stock), "--live"],
+            self.v2_argv(),
+        )
+        self.assertEqual(list(stock.iterdir()), [default_scene])
+        default_scene.unlink()
+        result = self.invoke_with_args("preview")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("has no regular stock scene", result.stderr)
+
     def test_v2_placement_refuses_missing_capability_before_restart(self):
         self.prepare_v2("scene\tconfig/xplanet.toml\nlive\ttrue\nplacement\t+300+0\n")
         (self.root / "config/xplanet.toml").write_text("fixture")

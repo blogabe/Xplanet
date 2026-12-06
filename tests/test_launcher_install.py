@@ -11,9 +11,9 @@ from .support import copy_launcher, PROJECT, Sandbox, wait_for_prompt
 
 
 class LauncherInstallTests(Sandbox):
-    def prepare_managed_v2_install(self):
+    def prepare_managed_v2_install(self, formula_name="xplanet2"):
         (self.config / "launcher.toml").write_text("# v2\n")
-        self.v2_prefix = self.base / "opt/xplanet2"
+        self.v2_prefix = self.base / "opt" / formula_name
         (self.v2_prefix / "libexec/bin").mkdir(parents=True)
         (self.v2_prefix / "bin").mkdir()
         self._script(self.v2_prefix / "libexec/bin/xplanet2", "#!/bin/sh\nexit 0\n")
@@ -23,7 +23,7 @@ class LauncherInstallTests(Sandbox):
         self._script(self.launcher.with_name("xp-setup.sh"), """#!/bin/sh
 printf 'bound %s\n' "$XPLANET_V2_MANAGED_BIN" >> "$TM_TRACE"
 """)
-        formula = self.v2_prefix / "xplanet2.rb"
+        formula = self.v2_prefix / f"{formula_name}.rb"
         formula.write_text("class Xplanet2 < Formula; end\n")
         self._script(self.bin / "brew", '''#!/bin/sh
 printf 'brew %s\n' "$*" >> "$TM_TRACE"
@@ -41,10 +41,12 @@ case "$*" in
     printf '{"source":{"tap":"blogabe/xplanet","path":"%s/xplanet2.rb"},"used_options":[]}\n' "$TM_PREFIX" > "$TM_PREFIX/INSTALL_RECEIPT.json" ;;
   *) exit 19 ;;
 esac
-''')
-    def run_install_v2(self):
+'''.replace("blogabe/xplanet/xplanet2", f"blogabe/xplanet/{formula_name}")
+     .replace("xplanet2.rb", f"{formula_name}.rb"))
+
+    def run_install_v2(self, flag="--homebrew-v2"):
         return subprocess.run(
-            [str(self.launcher), "install", "--homebrew-v2", "--defaults"],
+            [str(self.launcher), "install", flag, "--defaults"],
             env=self.environment, capture_output=True, text=True, timeout=5,
         )
 
@@ -56,6 +58,29 @@ esac
         calls = self.trace.read_text().splitlines()
         self.assertIn("brew trust --formula blogabe/xplanet/xplanet2", calls)
         self.assertNotIn("brew trust --formula blogabe/xplanet/xplanet", calls)
+        self.assertIn(f"bound {self.v2_prefix}/bin/xplanet2", calls)
+        self.assertEqual((self.prefix / "bin/xplanet").read_bytes(), stable)
+
+    def test_fresh_install_defaults_to_stock_xp2_without_writing_legacy_files(self):
+        self.prepare_managed_v2_install()
+        (self.config / "launcher.toml").unlink()
+        for name in ("xp.def", "xp.conf"):
+            (self.config / name).unlink(missing_ok=True)
+        result = self.run_install()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('scene = "stock"', (self.config / "launcher.toml").read_text())
+        self.assertFalse((self.config / "xp.def").exists())
+        self.assertFalse((self.config / "xp.conf").exists())
+        self.assertIn("brew trust --formula blogabe/xplanet/xplanet2", self.trace.read_text())
+
+    def test_managed_v2_cspice_uses_its_own_formula_without_touching_stable(self):
+        self.prepare_managed_v2_install("xplanet2-cspice")
+        stable = (self.prefix / "bin/xplanet").read_bytes()
+        result = self.run_install_v2("--homebrew-v2-cspice")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        calls = self.trace.read_text().splitlines()
+        self.assertIn("brew trust --formula blogabe/xplanet/xplanet2-cspice", calls)
+        self.assertNotIn("brew trust --formula blogabe/xplanet/xplanet2", calls)
         self.assertIn(f"bound {self.v2_prefix}/bin/xplanet2", calls)
         self.assertEqual((self.prefix / "bin/xplanet").read_bytes(), stable)
 
@@ -201,10 +226,10 @@ esac
         path.write_text(content)
         path.chmod(0o755)
 
-    def run_install(self, answers="", **environment):
+    def run_install(self, answers="", *, legacy=False, **environment):
         return subprocess.run(
-            [str(self.launcher), "install", "--defaults"], cwd=self.base,
-            env={**self.environment, **environment}, input=answers,
+            [str(self.launcher), "install", *(["--legacy-1.6"] if legacy else []), "--defaults"],
+            cwd=self.base, env={**self.environment, **environment}, input=answers,
             text=True, capture_output=True, timeout=5)
 
     def calls(self):
@@ -263,7 +288,7 @@ esac
         self.prepare_real_setup()
         self.definition.unlink()
         (self.config / "xp.def.example").unlink()
-        result = self.run_install("y\n")
+        result = self.run_install("y\n", legacy=True)
         self.assertEqual(result.returncode, 2)
         self.assertIn("config/xp.def.example", result.stderr)
         self.assertEqual(self.calls(), self.expected_brew_calls())
@@ -271,7 +296,7 @@ esac
     def test_missing_config_is_deferred_to_confirmed_setup(self):
         self.definition.unlink()
         shutil.copy2(PROJECT / "config/xp.def.example", self.config / "xp.def.example")
-        result = self.run_install("n\n")
+        result = self.run_install("n\n", legacy=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse(self.definition.exists())  # The setup fixture is a stub.
         self.assertEqual(self.calls(), self.expected_brew_calls() + ["setup "])
@@ -289,13 +314,13 @@ esac
                      'if [ "$1" = --python-path ]; then printf "%s\n" "$TM_PYTHON"; exit 0; fi\n'
                      'exit 42\n')
         self.environment["TM_PYTHON"] = sys.executable
-        declined = self.run_install("n\n")
+        declined = self.run_install("n\n", legacy=True)
         self.assertEqual(declined.returncode, 3, declined.stderr)
         for name in ("xp.def", "xp.conf", "totalmarker.toml", "earth"):
             self.assertFalse((self.config / name).exists(), name)
         self.trace.unlink()
         (self.prefix / "INSTALL_RECEIPT.json").unlink(missing_ok=True)
-        accepted = self.run_install("y\nq\n")
+        accepted = self.run_install("y\nq\n", legacy=True)
         self.assertEqual(accepted.returncode, 3, accepted.stderr)
         self.assert_definition_binary(self.prefix / "bin/xplanet")
         self.assertEqual((self.config / "xp.conf").read_bytes(),

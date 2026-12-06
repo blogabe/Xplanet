@@ -7,9 +7,13 @@ install_failed() {
 
 install_xplanet() {
     local brew_bin prefix installed package_formula=blogabe/xplanet/xplanet package_binary=xplanet
+    local fresh_v2=false
     if [[ "${local_package:-v1}" == v2 ]]; then
-        v2_desktop_requested || fail "create your v2 TOML configuration before installing xplanet2"
-        package_formula=blogabe/xplanet/xplanet2
+        if ! v2_desktop_requested; then
+            v2_fresh_checkout || fail "create a reviewed v2 TOML configuration before migrating this 1.6.2 setup"
+            fresh_v2=true
+        fi
+        package_formula="blogabe/xplanet/${local_v2_formula:-xplanet2}"
         package_binary=xplanet2
     elif v2_desktop_requested; then
         fail "this checkout uses v2 TOML; explicitly select --homebrew-v2 or use setup for a custom renderer"
@@ -34,8 +38,11 @@ install_xplanet() {
         v2_homebrew_package_layout "$prefix" ||
             install_failed 'The xplanet2 keg is missing its private renderer or presenter layout.'
         [[ "$(build_option_json "$prefix/INSTALL_RECEIPT.json" source.tap)" == blogabe/xplanet &&
-           "$(build_option_json "$prefix/INSTALL_RECEIPT.json" source.path)" == */xplanet2.rb ]] ||
+           "$(build_option_json "$prefix/INSTALL_RECEIPT.json" source.path)" == */"${package_formula:t}.rb" ]] ||
             install_failed 'The xplanet2 receipt does not match the selected formula.'
+        if [[ "$fresh_v2" == true ]]; then
+            v2_initialize_stock_policy || return $?
+        fi
         XPLANET_V2_MANAGED_BIN="$prefix/bin/$package_binary" "$script_dir/xp-setup.sh"
         return $?
     fi
