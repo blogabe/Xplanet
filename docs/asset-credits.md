@@ -1,6 +1,6 @@
 # Asset credits and third-party terms
 
-The [MIT license](../LICENSE) applies to this project's original code and
+The [project license](../LICENSE-NOTICE.md), GPL-2.0-or-later, applies to this project’s original code and
 documentation, including the current Python implementation. It does not relicense
 third-party code, imagery, datasets or provider fixtures. Those retain their own
 copyrights and applicable terms. Source attribution below is not itself a license
@@ -9,7 +9,7 @@ grant, and no single license is asserted for the complete asset collection.
 Hari Nair's [Xplanet renderer](https://xplanet.sourceforge.net/) is separately
 installed through Homebrew and distributed upstream under GPLv2. Michael Dear
 wrote the original Perl TotalMarker that inspired this implementation.
-Neither upstream work is relicensed by this project's MIT license.
+Neither upstream work is relicensed by this project’s license.
 
 ## Bundled runtime assets
 

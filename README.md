@@ -4,6 +4,10 @@
 This project brings its maps, scene configuration, current-data overlays and
 macOS desktop automation together. Xplanet is required for previews and the desktop.
 
+Use the [Rust renderer](https://github.com/blogabe/xplanet-renderer) for
+XP2. The [legacy 1.6.2 renderer](https://github.com/blogabe/xplanet-legacy/releases/tag/v1.6.2)
+remains available separately.
+
 The [configurator](docs/configurator/user-guide.md) lets you explore and preview
 scenes, save native configurations and explicitly select a scene for the next
 start/restart. See the [stock scenes](docs/configurator/stock-scenes.md).
@@ -206,7 +210,7 @@ provided through the [Homebrew tap](https://github.com/blogabe/homebrew-xplanet)
 
 ## License and credits
 
-Original project code and documentation are [MIT licensed](LICENSE). Bundled
-textures, third-party data and upstream software retain their own terms; see
+Original project code and documentation are [GPL-2.0-or-later](LICENSE-NOTICE.md).
+Bundled textures, third-party data and upstream software retain their own terms; see
 [asset credits and third-party terms](docs/asset-credits.md). Finished runtime
 textures remain included; source tiles/archives are local development material.

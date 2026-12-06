@@ -173,7 +173,7 @@ bundled. Source tiles, stitching work, a duplicate composite and source archives
 are preserved locally under ignored `dev/`; they are not runtime inputs or public
 inputs. See
 [asset credits](asset-credits.md) for third-party terms separate from the project's
-MIT license. Old Git history is preserved; this is a current-tree cleanup.
+[project license](../LICENSE-NOTICE.md). Old Git history and prior release terms are preserved.
 
 Renderer support evidence is an explicit stdlib diagnostic implemented in the
 configurator module and dispatched by zsh. It shares the strict capability parser

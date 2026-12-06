@@ -77,7 +77,7 @@ body annotations retain scene-owned relative references. No source sharing happe
 merely by saving or exporting an archive locally.
 
 Imported datasets retain their own upstream/contributor terms. They do not acquire
-the project's MIT license. Export includes their data and attribution; review those
+the [project license](../../LICENSE-NOTICE.md). Export includes their data and attribution; review those
 terms and the visible labels before sending an archive to someone else. Dataset
 comments can contain contributor names or addresses. The project does not vendor
 these installed datasets or download a replacement automatically.
