@@ -16,6 +16,8 @@ import tomllib
 from .support import PROJECT, Sandbox, wait_for_prompt, copy_launcher, stub_launchctl
 
 
+LEGACY_FIXTURES = PROJECT / "tests/fixtures/legacy-setup"
+
 CAP_CONFIG = b'[volcano]\nprovider = "cap"\nurl = "https://volcano.si.edu/news/WeeklyVolcanoCAP.xml"\n'
 
 
@@ -67,7 +69,7 @@ class SetupTests(Sandbox):
         scripts, env, _ = self._shell_fixture()
         shutil.rmtree(self.root / "maps")
         for name in ("xp.conf", "xp.def"):
-            example = (PROJECT / "config" / f"{name}.example").read_text()
+            example = (LEGACY_FIXTURES / name).read_text()
             if name == "xp.def":
                 example = example.replace("XPLANET_BIN=\n",
                                           "XPLANET_BIN=" + shlex.quote(str(self.root / "mock-xplanet")) + "\n")
@@ -239,7 +241,7 @@ class SetupTests(Sandbox):
         config = self.root / "config"
         for name in ("xp.conf", "xp.def"):
             (config / name).unlink()
-            shutil.copy2(PROJECT / "config" / f"{name}.example",
+            shutil.copy2(LEGACY_FIXTURES / name,
                          config / f"{name}.example")
         bin_dir = self.base / "bin with spaces"
         bin_dir.mkdir()
@@ -280,7 +282,7 @@ class SetupTests(Sandbox):
         }
         for name in ("xp.conf", "xp.def"):
             (config / name).unlink()
-            shutil.copy2(PROJECT / "config" / f"{name}.example", config / f"{name}.example")
+            shutil.copy2(LEGACY_FIXTURES / name, config / f"{name}.example")
         scripts, env, _ = self._shell_fixture()
         process = subprocess.Popen([str(scripts / "xp-setup.sh")], cwd=PROJECT,
                                    env=env, stdin=subprocess.PIPE,
@@ -309,7 +311,7 @@ class SetupTests(Sandbox):
         result = self._inspect(scripts, env, "--dry-run")
         self.assertEqual(result.returncode, 2)
         self.assertIn("config/xp.conf is missing", result.stderr)
-        self.assertIn("config/xp.conf.example", result.stderr)
+        self.assertIn("separate 1.6.2 checkout", result.stderr)
         self.assertEqual((config / "xp.def").read_bytes(), custom)
         self.assertFalse((config / "xp.conf").exists())
 
@@ -317,7 +319,7 @@ class SetupTests(Sandbox):
         config = self.root / "config"
         custom = (config / "xp.conf").read_bytes()
         (config / "xp.def").unlink()
-        shutil.copy2(PROJECT / "config/xp.def.example", config / "xp.def.example")
+        shutil.copy2(LEGACY_FIXTURES / "xp.def", config / "xp.def.example")
         scripts, env, _ = self._shell_fixture()
         env["XPLANET_INSTALLED_BIN"] = str(self.root / "mock-xplanet")
         done = self._inspect(scripts, env, input="y\nq\n")
@@ -701,7 +703,7 @@ class SetupTests(Sandbox):
         config = self.root / "config"
         (config / "xp.conf").unlink(missing_ok=True)
         (config / "totalmarker.toml").unlink(missing_ok=True)
-        shutil.copy2(PROJECT / "config/xp.conf.example", config / "xp.conf.example")
+        shutil.copy2(LEGACY_FIXTURES / "xp.conf", config / "xp.conf.example")
         base = self.root / "maps/lights/earth_lights_4800.tiff"
         base.parent.mkdir(parents=True, exist_ok=True)
         base.write_bytes(b"test fallback texture")
@@ -944,6 +946,8 @@ color = "0xE196CE"
     def test_toml_setup_reports_desktop_refusal_before_automation(self):
         scripts, env, _, home, calls = self._volcano_automation_fixture()
         config = self.root / "config"
+        for legacy in ("xp.conf", "xp.def"):
+            (config / legacy).unlink()
         scene = config / "xplanet.toml"
         scene.write_text('schema_version = 1\npalette = "rgb.txt"\n')
         renderer = self.root / "mock-xplanet"
@@ -986,6 +990,8 @@ color = "0xE196CE"
         self.assertEqual(accepted.returncode, 0, accepted.stdout + accepted.stderr)
         self.assertIn("registration does not confirm a visible update", accepted.stdout)
         self.assertIn("local.xplanet.start.plist", calls.read_text())
+        for legacy in ("xp.conf", "xp.def"):
+            self.assertFalse((config / legacy).exists())
 
     def test_interactive_automation_uses_stub_only(self):
         scripts, env, products = self._shell_fixture()

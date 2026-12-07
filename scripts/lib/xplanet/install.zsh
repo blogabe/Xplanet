@@ -49,6 +49,17 @@ install_xplanet() {
     elif v2_desktop_requested; then
         fail "this checkout uses v2 TOML; explicitly select --homebrew-v2 or use setup for a custom renderer"
     fi
+    if [[ "$package_binary" == xplanet ]]; then
+        # v2 no longer includes legacy templates. Stop before touching Homebrew
+        # unless this checkout already has a usable legacy config or template.
+        local legacy legacy_path
+        for legacy in xp.def xp.conf; do
+            legacy_path="$project_root/config/$legacy"
+            [[ -e "$legacy_path" || -L "$legacy_path" ]] || legacy_path="$legacy_path.example"
+            [[ -f "$legacy_path" && ! -L "$legacy_path" ]] ||
+                fail "config/$legacy is missing or not a regular file. To install 1.6.2, use a separate 1.6.2 checkout with its own configuration. For v2, use a clean checkout or follow docs/launcher-config-migration.md."
+        done
+    fi
     brew_bin=$(command -v brew) || fail "Homebrew is required for install"
     [[ "$brew_bin" == /* && -x "$brew_bin" ]] || fail "Homebrew must be an executable on PATH"
     # Refuse a cross-keg request before brew can build/link anything. Setup

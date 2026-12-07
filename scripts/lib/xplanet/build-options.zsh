@@ -430,7 +430,7 @@ Usage: scripts/xplanet.sh install [--defaults | --keep-options | FORMULA OPTIONS
        scripts/xplanet.sh update --homebrew-v2 [--keep-options]
 
 A fresh install selects xplanet2. An existing 1.6.2 setup is not migrated.
---legacy-1.6    Explicitly choose the retained legacy install path.
+--legacy-1.6    Use only in a separately configured legacy checkout.
 --homebrew-v2   Explicitly manage the separate xplanet2 keg.
 --homebrew-v2-cspice
                 Select the separate xplanet2-cspice recipe for install or update.

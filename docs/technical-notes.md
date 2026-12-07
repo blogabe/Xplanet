@@ -117,8 +117,9 @@ may be incomplete and does not establish provider conventions by itself.
 
 ## First-install bootstrap
 
-Bootstrap accepts `--homebrew-v2`, `--homebrew-v2-cspice` or `--legacy-1.6`
-before the install options. Without an explicit choice, it uses the installed
+Bootstrap accepts `--homebrew-v2` or `--homebrew-v2-cspice` before the install
+options. Use a separate legacy checkout for 1.6.2; v2 does not ship `xp.conf`
+or `xp.def` setup templates. Without an explicit choice, bootstrap uses the installed
 CSPICE keg if that is the only Xplanet 2 formula. If both are installed, it
 keeps the one linked by Homebrew, or asks for an explicit choice if neither
 owns `xplanet2`. A clean machine still defaults to standard Xplanet 2.

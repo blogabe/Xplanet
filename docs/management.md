@@ -839,8 +839,8 @@ the same install options and forwards them to the cloned checkout. Noninteractiv
 legacy install without an explicit choice stops before building. On Xplanet 2,
 `--defaults` selects the fixed recipe and prepares missing files without prompts
 or launching any jobs. Run `setup` separately to review automation. Legacy
-installation and explicit legacy build flags retain guided setup and its
-confirmation before changing an existing renderer definition.
+build flags are for a separate 1.6.2 checkout and retain guided confirmation
+before changing its renderer definition.
 
 
 An installation with an older launcher still runs that launcher's updater the
@@ -992,9 +992,9 @@ not fall back to PATH or change variants. The `--homebrew-v2` and
 
 Existing 1.6.2 configurations are not migrated by install or update.
 Use the [one-time migration](launcher-config-migration.md) to review a
-TOML replacement. Keep the 1.6.2 keg and a legacy checkout for rollback;
-`./scripts/xplanet.sh install --legacy-1.6 --defaults` explicitly
-selects the legacy install in an unconverted checkout.
+TOML replacement. The v2 checkout no longer ships setup templates for
+`xp.conf` or `xp.def`. Keep the 1.6.2 keg and a separate legacy checkout
+with its own configuration for rollback.
 
 ### Switch Homebrew variants
 

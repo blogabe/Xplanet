@@ -37,8 +37,9 @@ with no personal configuration. Do not run these checks on a working desktop.
    Include a marker font that only mattered at a real display canvas. Record
    the incumbent process, last visible frame and failure status when a
    replacement fails. Check centered fit and label readability at high
-   backing scale. Test the explicit `--legacy-1.6` fallback without changing
-   either keg.
+   backing scale. Verify that a clean v2 checkout ships no legacy setup
+   templates and refuses a fresh legacy install before invoking Homebrew.
+   Verify rollback from a separate, configured 1.6.2 checkout.
 5. **Run each advertised binary on its own target.** Check version and
    architecture, a bare invocation and an authored render. Record installed
    stock checks and whether the loader and OS accept the binary as downloaded.

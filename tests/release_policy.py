@@ -35,8 +35,7 @@ def excluded_name(name):
 
 def check_source_paths(entries):
     """Keep personal config, development history and runtime outputs out."""
-    allowed_config = {"config/earth.example", "config/xp.conf.example",
-                      "config/xp.def.example", "config/totalmarker.example.toml",
+    allowed_config = {"config/earth.example", "config/totalmarker.example.toml",
                       "config/xplanet.example.toml", "config/launcher.example.toml"}
     runtime = ("images/", "markers/", "arcs/", "satellites/", "logs/", ".state/", "output/")
     for name, metadata in entries.items():

@@ -38,8 +38,12 @@ class ReleaseContentTests(unittest.TestCase):
         self.assertIn("scripts/xplanet.sh", names)
         self.assertIn(release.MANAGED_DESKTOP_TEMPLATE, names)
         self.assertIn("config/totalmarker.example.toml", names)
-        self.assertIn("config/xp.conf.example", names)
-        self.assertIn("config/xp.def.example", names)
+        self.assertIn("config/launcher.example.toml", names)
+        self.assertIn("config/xplanet.example.toml", names)
+        self.assertFalse(any(
+            name.split("/")[-1].endswith((".conf.example", ".def.example", ".com.example"))
+            for name in names
+        ))
         entrypoints = {name for name in names if name.startswith("scripts/")
                        and "/" not in name[len("scripts/"):]}
         self.assertEqual(entrypoints, {"scripts/xplanet.sh", "scripts/xp-setup.sh",

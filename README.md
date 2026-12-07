@@ -14,8 +14,9 @@ is a separate project and installs as `xplanet2`.
 | Windows | Unsigned standalone x64 and ARM64 renderer ZIPs. No managed wallpaper. |
 
 Get downloads and checksums from the [renderer releases](https://github.com/blogabe/xplanet-renderer/releases).
-For an older installation, see the [v2 migration guide](docs/launcher-config-migration.md)
-or the separate [legacy 1.6.2 release](https://github.com/blogabe/xplanet-legacy/releases/tag/v1.6.2).
+Xplanet 2 ships TOML setup examples. For an older installation, see the
+[v2 migration guide](docs/launcher-config-migration.md) or the separate
+[legacy 1.6.2 release](https://github.com/blogabe/xplanet-legacy/releases/tag/v1.6.2).
 
 ## Install on macOS
 
