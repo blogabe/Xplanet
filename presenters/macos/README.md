@@ -62,7 +62,7 @@ macOS Sequoia (15) or later. Building does not start a window or register a job.
 the display planner, actual headless Swift helper, and malformed-stream
 checks. The renderer argument additionally exercises three synthetic
 scene sizes, including 5120×2160, against a direct Rust render. As tested
-on Apple silicon (Xcode Swift 6.4.2, macOS SDK 27.2), 47 planning
+on Apple silicon (Xcode Swift 6.4.2, macOS SDK 27.2), 88 planning
 assertions, three exact PNG digest checks, and five failure cases passed.
 An Intel target build is not an Intel runtime test.
 

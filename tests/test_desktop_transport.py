@@ -421,6 +421,19 @@ class DesktopTransportTests(unittest.TestCase):
         self.assertEqual(stopped.returncode, 0, stopped.stderr)
         self.assertFalse(base.exists())
 
+    def test_handoff_saves_binding_for_launchd_environment(self):
+        self.prepare_v2()
+        (self.root / "config/xplanet.toml").write_text("fixture")
+        first = self.invoke_with_args("start")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        binding = self.root / ".state/xplanet/renderer.path"
+        binding.unlink()
+        handed = self.invoke_with_args("restart")
+        self.assertEqual(handed.returncode, 0, handed.stderr)
+        self.assertTrue(binding.is_file(), "restart must bind the selected renderer for launchd")
+        self.assertEqual(binding.read_text(), str(self.package) + "\n")
+        self.assertEqual(binding.stat().st_mode & 0o777, 0o600)
+
     def test_explicit_stop_waits_for_the_handoff_lifecycle_lock(self):
         self.prepare_v2()
         (self.root / "config/xplanet.toml").write_text("fixture")

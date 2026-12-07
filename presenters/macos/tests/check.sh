@@ -106,11 +106,27 @@ def write(name, phase):
         + chunk(b"IDAT", zlib.compress(pixels)) + chunk(b"IEND", b""))
 write("fixture-day.png", 0)
 write("fixture-night.png", 31)
-(scene / "fixture.conf").write_text("[earth]\nmap=fixture-day.png\nnight_map=fixture-night.png\n")
+(scene / "fixture.toml").write_text("""schema_version = 1
+[target]
+body = "earth"
+[camera]
+projection = "orthographic"
+latitude_deg = 15.0
+longitude_deg = 30.0
+[clock]
+utc = "2026-11-25T12:00:00Z"
+[maps]
+day = "images/fixture-day.png"
+night = "images/fixture-night.png"
+[layers]
+star_frequency = 0
+[output]
+width = 160
+height = 80
+""")
 PY
     for canvas in 160x80 81x161 5120x2160; do
-        set -- -config "$PWD/fixture.conf" -searchdir "$PWD" -target earth \
-            -date 20261125.120000 -starfreq 0 -latitude 15 -longitude 30
+        set -- --scene "$PWD/fixture.toml" --project-root "$PWD"
         "$renderer" --frame-pipe "$canvas" "$@" > "$scratch/direct.png"
         sha=$(/usr/bin/shasum -a 256 "$scratch/direct.png" | cut -d " " -f 1)
         digest=$("$helper" --check-frame "$canvas" "$renderer" "$PWD" 1 30 1 -- "$@")

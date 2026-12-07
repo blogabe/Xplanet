@@ -853,6 +853,9 @@ _restart_xplanet() {
             capabilities=$(desktop_helper_capabilities "$XPLANET_DESKTOP_HELPER") &&
                 desktop_helper_supports "$capabilities" "Desktop ready generation: 1" ||
                 fail "the renderer package lacks an atomic desktop handoff helper; the current desktop was left running"
+            # The terminal can resolve a package that launchd's PATH cannot.
+            # Preserve the verified policy-reader path before starting the candidate.
+            v2_save_renderer_binding || return $?
             desktop_handoff_transaction "$desktop_label" "$job_info" "$incumbent_root" || return $?
             if [[ -n "${1:-}" ]]; then
                 wallpaper_cleanup_python apply "$1" || {
