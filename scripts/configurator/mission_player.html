@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Voyager 1 | Xplanet Mission Replay</title>
+<style>
+:root{color-scheme:dark;--ink:#eef3f3;--muted:#a1b7c3;--bg:#0b161d;--panel:#11232c;--edge:#29414b;--teal:#77d6cd;--amber:#ffd08a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px system-ui,sans-serif}
+main{max-width:1280px;margin:auto;padding:30px clamp(16px,4vw,54px)}
+header small,.eyebrow{color:var(--teal);font-weight:650;letter-spacing:.15em;text-transform:uppercase}
+h1{margin:.2rem 0;font-size:clamp(42px,6vw,78px);font-weight:700;letter-spacing:-.065em;line-height:1}
+h2{margin:.35em 0;font-size:24px;letter-spacing:-.025em}
+p{line-height:1.55;margin:.7em 0}header p,small,.muted{color:var(--muted)}header p{font-size:18px;margin:.65rem 0 1.4rem}
+.layout{display:grid;grid-template-columns:minmax(0,3fr) minmax(250px,1.15fr);gap:15px}
+.panel{background:var(--panel);border:1px solid var(--edge);border-radius:12px;padding:16px;min-width:0}
+.viewbar,.transport,.readouts{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.viewbar{justify-content:space-between}.plot{display:block;width:100%;height:clamp(310px,50vh,590px);margin:10px 0;border-radius:7px;background:#0a171f}
+button,select{color:var(--ink);background:#172e38;border:1px solid #3b5660;border-radius:6px;padding:8px 11px;font:inherit;cursor:pointer}
+button:hover,select:hover{border-color:var(--teal)}button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--teal);outline-offset:3px}
+#play{background:var(--teal);color:#0b1d22;font-weight:750;min-width:86px}
+#seek{display:block;width:100%;margin:12px 0 9px;accent-color:var(--teal)}
+#date{font-variant-numeric:tabular-nums;font-weight:650}
+#timecode{font-variant-numeric:tabular-nums;margin-left:auto;color:var(--muted)}
+#chapters{display:grid;gap:5px;margin:14px 0}
+#chapters button{text-align:left;background:transparent}
+#chapters button[aria-current=true]{border-color:var(--teal);background:#1d3b42;color:#e7fffa}
+.readouts{font-variant-numeric:tabular-nums;align-items:stretch}.readout{flex:1;min-width:135px;border-top:1px solid var(--edge);padding-top:7px;margin-top:5px}
+.readout strong{display:block;font-size:22px}.readout small{font-size:12px}
+footer{font-size:13px;color:var(--muted);margin-top:14px;line-height:1.6}a{color:var(--teal)}
+@media(max-width:780px){.layout{grid-template-columns:1fr}.plot{height:360px}}
+</style>
+<main>
+<header><small>Xplanet / Mission replay 01</small><h1 id="title">Voyager 1</h1><p id="subtitle"></p></header>
+<div class="layout">
+<section class="panel" aria-label="Mission viewer">
+<div class="viewbar"><span class="eyebrow">Trajectory</span><label>View
+<select id="view"><option value="plane">Ecliptic plane</option><option value="height">Height above the plane</option></select></label></div>
+<canvas class="plot" id="plot" aria-label="Voyager 1 geometric trajectory"></canvas>
+<div class="transport"><button id="play" type="button">Play</button><button id="back" type="button" aria-label="Previous chapter">‹ Chapter</button><button id="forward" type="button" aria-label="Next chapter">Chapter ›</button><span id="timecode"></span></div>
+<input id="seek" type="range" min="0" step="0.01" value="0" aria-label="Replay position">
+<div class="readouts"><div class="readout"><small>Mission UTC</small><strong id="date"></strong><small id="date-clock"></small></div><div class="readout"><small>Distance from Sun</small><strong id="distance"></strong></div><div class="readout"><small>Height above ecliptic</small><strong id="height"></strong></div></div>
+</section>
+<aside class="panel"><small id="result" class="eyebrow">Chapter 01</small><h2 id="chapter"></h2><p id="detail"></p><nav aria-label="Chapters" id="chapters"></nav><small id="track-state"></small></aside>
+</div>
+<footer><span id="reference"></span> · <a id="source">NASA/JPL Horizons</a> · <a id="mission">NASA mission chronology</a><br>
+The chart uses JPL’s reconstructed ephemeris samples with linear interpolation. Elapsed mission time is compressed unevenly. Guide circles are distances in the projected plane, not planet orbits. The mission continued beyond this replay.</footer>
+</main>
+<script type="application/json" id="data"><!--MISSION_DATA--></script>
+<script>
+"use strict";
+const M=JSON.parse(document.getElementById("data").textContent);
+const $=id=>document.getElementById(id), C=$("plot"), ctx=C.getContext("2d"), points=M.points;
+const chapterColors=["#87a4a9","#88d8cf","#f6c588","#dd9dc9","#a4abef","#9dc6d8","#e3f6ef"];
+let playhead=0, pending=0, last=null, playing=false, chapterIndex=-1;
+const chapters=M.chapters, keys=M.camera;
+function link(id,url){const parsed=new URL(url);if(parsed.protocol==="https:"){$(id).href=parsed.href;$(id).target="_blank";$(id).rel="noopener noreferrer";}}
+$("title").textContent=M.title;$("subtitle").textContent=M.subtitle;$("reference").textContent=M.frame;
+link("source",M.source_url);link("mission",M.mission_url);$("seek").max=M.duration;
+function upper(rows,t,index){let l=0,h=rows.length;while(l<h){const m=(l+h)>>1;if(index(rows[m])<=t)l=m+1;else h=m;}return l;}
+const lerp=(a,b,q)=>a+(b-a)*q;
+const atChapter=t=>Math.max(0,upper(chapters,t,r=>r.play_s)-1);
+function model(t){
+ const i=atChapter(t), a=chapters[i], b=chapters[Math.min(i+1,chapters.length-1)];
+ const utc=a===b?a.utc:lerp(a.utc,b.utc,(t-a.play_s)/(b.play_s-a.play_s));
+ const k=Math.max(0,upper(keys,t,r=>r.play_s)-1), c=keys[k], d=keys[Math.min(k+1,keys.length-1)];
+ const extent=c===d?c.extent_au:c.extent_au*Math.pow(d.extent_au/c.extent_au,(t-c.play_s)/(d.play_s-c.play_s));
+ const n=upper(points,utc,r=>r[0]);let position=null;
+ if(n){const p=points[n-1],q=points[Math.min(n,points.length-1)];position=p===q?p.slice(1):p.slice(1).map((v,j)=>lerp(v,q[j+1],(utc-p[0])/(q[0]-p[0])));}
+ return {i,utc,extent,n,position};
+}
+for(const [i,c] of chapters.entries()){
+ const b=document.createElement("button");b.type="button";b.textContent=(i+1).toString().padStart(2,"0")+"  "+c.label;
+ b.addEventListener("click",()=>seek(c.play_s));$("chapters").append(b);
+}
+function paint(s){
+ const w=C.clientWidth,h=C.clientHeight,dpr=Math.min(2,window.devicePixelRatio||1);
+ if(C.width!==Math.round(w*dpr)||C.height!==Math.round(h*dpr)){C.width=Math.round(w*dpr);C.height=Math.round(h*dpr);}
+ if(!w||!h)return;ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);
+ const profile=$("view").value==="height", extent=s.extent, edge=28;
+ const o=profile?[edge,h-edge]:[w/2,h/2];
+ const scale=profile?Math.min((w-2*edge)/extent,(h-2*edge)/extent):Math.min(w,h)*.46/extent;
+ const xy=p=>profile?[o[0]+Math.hypot(p[0],p[1])*scale,o[1]-p[2]*scale]:[o[0]+p[0]*scale,o[1]-p[1]*scale];
+ ctx.font="12px system-ui,sans-serif";ctx.strokeStyle="#263e48";ctx.fillStyle="#829eae";ctx.lineWidth=1;
+ ctx.beginPath();
+ if(profile){ctx.moveTo(edge,edge);ctx.lineTo(edge,h-edge);ctx.lineTo(w-edge,h-edge);}
+ else{ctx.moveTo(edge,o[1]);ctx.lineTo(w-edge,o[1]);ctx.moveTo(o[0],edge);ctx.lineTo(o[0],h-edge);}
+ ctx.stroke();
+ const sizeOfGuide=extent<4?0.5:extent<16?2:extent<60?10:25;
+ for(let k=sizeOfGuide;k<=extent;k+=sizeOfGuide){
+  const r=k*scale;ctx.beginPath();
+  if(profile){ctx.moveTo(o[0],o[1]-r);ctx.lineTo(w-edge,o[1]-r);ctx.moveTo(o[0]+r,edge);ctx.lineTo(o[0]+r,o[1]);}
+  else ctx.arc(o[0],o[1],r,0,Math.PI*2);
+  ctx.stroke();ctx.fillText(k+" AU",o[0]+(profile?r+2:4),profile?o[1]+16:o[1]-r+12);
+ }
+ function strokePart(lo,hi,color,width,lastPoint){
+  if(hi<=lo&&!lastPoint)return;ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();
+  for(let j=lo;j<hi;j++){const q=xy(points[j].slice(1));if(j===lo)ctx.moveTo(...q);else ctx.lineTo(...q);}
+  if(lastPoint)ctx.lineTo(...xy(lastPoint));ctx.stroke();
+ }
+ ctx.save();ctx.beginPath();ctx.rect(2,2,w-4,h-4);ctx.clip();
+ strokePart(Math.max(0,s.n-1),points.length,"#34505b",1);
+ if(s.position){
+  let lo=0;
+  for(let k=2;k<chapters.length;k++){
+   const hi=Math.min(s.n,upper(points,chapters[k].utc,r=>r[0]));
+   if(hi>lo)strokePart(lo,hi,chapterColors[(k-1)%chapterColors.length],2.4);
+   lo=Math.max(0,hi-1);if(hi>=s.n)break;
+  }
+  strokePart(lo,s.n,chapterColors[s.i%chapterColors.length],2.4,s.position);
+ }
+ ctx.fillStyle="#ffd08a";ctx.beginPath();ctx.arc(o[0],o[1],4,0,Math.PI*2);ctx.fill();ctx.fillText("Sun",o[0]+9,o[1]-8);
+ for(const i of chapters.keys()){
+  if(i<2)continue;
+  const q=points[upper(points,chapters[i].utc,r=>r[0])-1];if(!q||q[0]>s.utc)continue;
+  const [x,y]=xy(q.slice(1));ctx.fillStyle=chapterColors[i];ctx.beginPath();ctx.arc(x,y,3,0,Math.PI*2);ctx.fill();
+  if(kVisible(x,y,w,h))ctx.fillText(chapters[i].label,Math.min(w-140,x+7),Math.max(16,y-8));
+ }
+ if(s.position){
+  const [x,y]=xy(s.position);ctx.fillStyle="#f1fffd";ctx.beginPath();ctx.arc(x,y,5,0,Math.PI*2);ctx.fill();
+  ctx.strokeStyle="#77d6cd";ctx.lineWidth=1;ctx.beginPath();ctx.arc(x,y,10,0,Math.PI*2);ctx.stroke();
+  ctx.fillStyle="#ddf9f6";ctx.fillText("Voyager 1",Math.min(w-75,x+13),Math.max(30,y+18));
+ }else{ctx.fillStyle="#a1b7c3";ctx.fillText("No JPL position for this opening interval",edge,edge);}
+ ctx.restore();
+}
+function kVisible(x,y,w,h){return x>=18&&x<=w-18&&y>=18&&y<=h-18;}
+function asTime(t){return [Math.floor(t/60),Math.floor(t%60)].map(x=>String(x).padStart(2,"0")).join(":");}
+function draw(){
+ const s=model(playhead), chapter=chapters[s.i];
+ if(chapterIndex!==s.i){
+  chapterIndex=s.i;$("chapter").textContent=chapter.label;$("detail").textContent=chapter.detail;
+  $("result").textContent="Chapter "+String(s.i+1).padStart(2,"0")+" / "+String(chapters.length).padStart(2,"0");
+  [...$("chapters").children].forEach((b,i)=>b.setAttribute("aria-current",String(i===s.i)));
+ }
+ $("date").textContent=new Date(Math.floor(s.utc)*1000).toISOString().slice(0,10);
+ $("date").title=new Date(Math.floor(s.utc)*1000).toISOString().replace(".000Z","Z");
+ $("date-clock").textContent=$("date").title.slice(11,19)+" UTC";
+ $("distance").textContent=s.position?Math.hypot(...s.position).toFixed(2)+" AU":"Not sampled";
+ $("height").textContent=s.position?s.position[2].toFixed(2)+" AU":"Not sampled";
+ $("track-state").textContent=s.position?"JPL geometric trajectory · plot extent "+s.extent.toFixed(1)+" AU":"Launch chronology only · no vector available";
+ $("seek").value=playhead;$("seek").setAttribute("aria-valuetext",$("date").title);
+ $("timecode").textContent=asTime(playhead)+" / "+asTime(M.duration);
+ $("play").textContent=playing?"Pause":playhead===M.duration?"Replay":"Play";
+ paint(s);
+}
+function tick(now){
+ if(!playing)return;
+ if(last!==null)playhead=Math.min(M.duration,playhead+(now-last)/1000);
+ last=now;if(playhead===M.duration){playing=false;last=null;}
+ draw();if(playing)pending=requestAnimationFrame(tick);
+}
+function seek(t){playhead=Math.max(0,Math.min(M.duration,t));if(playhead===M.duration)stop();draw();}
+function stop(){playing=false;last=null;cancelAnimationFrame(pending);}
+$("play").addEventListener("click",()=>{if(playing){stop();draw();return;}if(playhead===M.duration)playhead=0;playing=true;last=null;draw();pending=requestAnimationFrame(tick);});
+$("seek").addEventListener("input",e=>seek(Number(e.target.value)));
+$("forward").addEventListener("click",()=>seek(chapters[Math.min(chapters.length-1,atChapter(playhead)+1)].play_s));
+$("back").addEventListener("click",()=>seek(chapters[Math.max(0,atChapter(playhead)-1)].play_s));
+$("view").addEventListener("change",draw);
+document.addEventListener("visibilitychange",()=>{if(document.hidden){stop();draw();}});
+new ResizeObserver(draw).observe(C);draw();
+</script>
+</html>

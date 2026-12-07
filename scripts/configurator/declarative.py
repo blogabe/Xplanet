@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import shutil
 import stat
+import subprocess
 import tempfile
 
 from .fileio import OwnedFiles, fingerprint, same_directory
@@ -226,6 +227,20 @@ def write_preview(source, destination):
         )
 
 
+def open_preview(path):
+    if Path("/usr/bin/open").is_file():
+        try:
+            subprocess.Popen(
+                ["/usr/bin/open", str(path)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            return True
+        except OSError:
+            pass
+    return False
+
+
 @dataclass(frozen=True)
 class ScenePreview:
     path: Path
@@ -233,6 +248,7 @@ class ScenePreview:
     height: int
     digest: str
     warnings: str
+    replay: tuple[str, str] | None = None
 
 
 class SceneSession:
@@ -251,7 +267,7 @@ class SceneSession:
         self.workspace = Workspace()
         self.preview_snapshot = None
 
-    async def _invoke(self, text, *, validate, timeout, output=None):
+    async def _invoke(self, text, *, validate, timeout, output=None, replay=None):
         if self.workspace.busy:
             raise ValueError("A scene operation is already running.")
         if not self.renderer:
@@ -282,6 +298,7 @@ class SceneSession:
                     else []
                 ),
                 "--stdin",
+                *(["--replay-frame", *replay] if replay is not None else []),
                 *([] if validate else ["--output", "-"]),
             ]
             try:
@@ -326,7 +343,7 @@ class SceneSession:
             ) from exc
         return valid, entries
 
-    async def preview(self, text, timeout=30):
+    async def preview(self, text, timeout=30, *, replay=None):
         work = None
         try:
             # An unnamed file owns renderer output until the child exits.
@@ -338,9 +355,18 @@ class SceneSession:
                     validate=False,
                     timeout=timeout,
                     output=BoundedFile(stream, PNG_LIMIT),
+                    replay=replay,
                 )
                 if code != 0:
                     detail = safe(details) or "Choose a renderer that supports --scene."
+                    if (
+                        replay is not None
+                        and "--replay-frame" not in detail
+                        and ("usage:" in detail.lower() or "expected --output" in detail.lower())
+                    ):
+                        raise ValueError(
+                            "Replay preview needs a renderer that supports --replay-frame."
+                        )
                     raise ValueError(f"Renderer did not produce a preview (exit {code}). {detail}")
                 work = Path(
                     tempfile.mkdtemp(prefix="declarative-preview-", dir=self.workspace.root)
@@ -352,12 +378,83 @@ class SceneSession:
                 shutil.rmtree(work, ignore_errors=True)
             raise
         snapshot = ScenePreview(
-            image, width, height, hashlib.sha256(source_bytes(text)).hexdigest(), safe(details)
+            image,
+            width,
+            height,
+            hashlib.sha256(source_bytes(text)).hexdigest(),
+            safe(details),
+            replay,
         )
         previous, self.preview_snapshot = self.preview_snapshot, snapshot
         if previous is not None:
             shutil.rmtree(previous.path.parent, ignore_errors=True)
         return snapshot
+
+    async def export_sequence(self, text, output, *, start, end, step, timeout=1200):
+        """Export the exact draft to a new directory using the native timeline."""
+        if self.workspace.busy:
+            raise ValueError("A scene operation is already running.")
+        if not self.renderer:
+            raise ValueError("Choose an installed renderer for sequence export.")
+        dest = Path(output).expanduser()
+        if not dest.is_absolute() or any(not c.isprintable() for c in str(dest)):
+            raise ValueError("Enter an absolute output directory.")
+        if dest.exists() or dest.is_symlink() or not dest.parent.is_dir():
+            raise ValueError("Choose a new directory inside an existing folder.")
+        data = source_bytes(text)
+        binary = renderer_path(self.renderer)
+        work = self.workspace.root
+        env = renderer_environment(
+            {**os.environ, "HOME": str(work), "TMPDIR": str(work), "XDG_CACHE_HOME": str(work)}
+        )
+        args = [
+            str(binary),
+            "--timeline",
+            start,
+            end,
+            str(step),
+            "--output-dir",
+            str(dest),
+            "--warm",
+            "--",
+            "--scene",
+            str(self.anchor),
+            *(["--project-root", str(self.project_root)] if self.project_root is not None else []),
+            "--stdin",
+        ]
+        self.workspace.busy = True
+        self.workspace.operation = "sequence export"
+        try:
+            stamp, digest = await self.workspace.owned_io.run(binary_signature, binary)
+            log = BoundedLog()
+            try:
+                code = await self.workspace._run_child(
+                    args,
+                    work,
+                    env,
+                    log,
+                    timeout,
+                    source=data,
+                    stdout=BoundedBytes(DIAGNOSTIC_LIMIT, "export report"),
+                )
+            except asyncio.TimeoutError as exc:
+                raise ValueError(
+                    "Sequence exceeded its wait budget. Check the output for partial frames."
+                ) from exc
+            await self.workspace.owned_io.run(verified_identity, binary, stamp, digest)
+            if code != 0:
+                detail = safe(log.ending())
+                if "expected --scene file" in detail.lower():
+                    detail = (
+                        "Sequence export needs a renderer that accepts timeline drafts on stdin."
+                    )
+                raise ValueError(detail or f"Renderer exited with status {code}.")
+            if not (dest / "index.tsv").is_file():
+                raise ValueError("The renderer did not produce a complete sequence index.")
+            return dest
+        finally:
+            self.workspace.busy = False
+            self.workspace.operation = None
 
     async def save(self, name, text):
         return await self.workspace.file_operation(save_copy, self.anchor, name, text)

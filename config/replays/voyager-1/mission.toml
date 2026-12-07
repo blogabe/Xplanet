@@ -1,0 +1,72 @@
+schema_version = 1
+title = "Voyager 1"
+subtitle = "From Earth to interstellar space"
+trajectory = "trajectory.tsv"
+trajectory_sha256 = "5c5a5ae58e6deafab4f79b0934899c8ebd8df12412618d06a3c6a952fb6be156"
+frame = "Heliocentric J2000 ecliptic · geometric positions"
+source = "NASA/JPL Horizons"
+source_url = "https://ssd.jpl.nasa.gov/horizons/"
+mission_url = "https://science.nasa.gov/mission/voyager/voyager-1/"
+duration_seconds = 120
+
+[[chapters]]
+label = "Launch"
+utc = "1977-09-05T12:56:01Z"
+play_s = 0
+detail = "Voyager 1 lifts off from Cape Canaveral. The position record begins at 14:00 UTC; the launch interval is left blank."
+
+[[chapters]]
+label = "First position"
+utc = "1977-09-05T14:00:00Z"
+play_s = 5
+detail = "The first plotted sample begins just over an hour after liftoff. The path is drawn from JPL’s reconstructed ephemeris, not a modeled ascent."
+
+[[chapters]]
+label = "Jupiter flyby"
+utc = "1979-03-05T12:05:00Z"
+play_s = 26
+detail = "Voyager 1 passes Jupiter and photographs its moons. The gravity assist redirects it toward Saturn."
+
+[[chapters]]
+label = "Saturn flyby"
+utc = "1980-11-12T23:46:00Z"
+play_s = 46
+detail = "The Saturn and Titan encounter turns Voyager 1 out of the plane of the planets. Watch its height rise in the profile."
+
+[[chapters]]
+label = "Pale Blue Dot"
+utc = "1990-02-14T04:48:00Z"
+play_s = 70
+detail = "Voyager 1 looks back and photographs Earth. This replay plots the spacecraft position; it does not reconstruct the photograph or camera pointing."
+
+[[chapters]]
+label = "Termination shock"
+utc = "2004-12-16T12:00:00Z"
+play_s = 98
+detail = "Voyager 1 enters the heliosheath. Noon UTC is a chapter cue for the published date, not a claimed crossing time."
+
+[[chapters]]
+label = "Beyond the heliopause"
+utc = "2012-08-25T23:59:59Z"
+play_s = 120
+detail = "NASA dates the crossing to August 25, 2012. The replay ends at the close of that day; the mission continued."
+
+[[camera]]
+play_s = 0
+extent_au = 1.6
+
+[[camera]]
+play_s = 26
+extent_au = 6.4
+
+[[camera]]
+play_s = 46
+extent_au = 12
+
+[[camera]]
+play_s = 70
+extent_au = 47
+
+[[camera]]
+play_s = 120
+extent_au = 122

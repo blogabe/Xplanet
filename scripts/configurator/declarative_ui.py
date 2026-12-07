@@ -3,7 +3,6 @@
 import asyncio
 import hashlib
 import subprocess
-from pathlib import Path
 
 from rich.text import Text
 from textual.app import App, ComposeResult
@@ -15,7 +14,9 @@ from textual.widgets.option_list import Option
 
 from .camera_clock import read_controls
 from .camera_clock_ui import CameraClock
-from .declarative import SceneSession, copy_name, read_scene, source_bytes
+from .declarative import SceneSession, copy_name, open_preview, read_scene, source_bytes
+from .replay_ui import ExportDestination, ReplayTimeline
+from .cue_ui import CueEditor
 from .resources import safe
 from .saved_scenes import list_saved_scenes, open_saved_scene
 from .scene_gallery import GALLERY, gallery_draft
@@ -177,6 +178,7 @@ class SceneEditor(App):
             yield Button(
                 "Camera & time", id="camera-clock", disabled=self.anchor.suffix.lower() != ".toml"
             )
+            yield Button("Replay", id="replay", disabled=self.anchor.suffix.lower() != ".toml")
         yield TextArea(self.text, id="scene-source", show_line_numbers=True)
         with Horizontal(id="scene-actions"):
             yield Button("Validate", id="validate", variant="primary")
@@ -214,6 +216,8 @@ class SceneEditor(App):
         self.query_one("#scene-report", Static).update(safe(details))
 
     def start_operation(self, mode):
+        if isinstance(self.screen, (ReplayTimeline, CueEditor, ExportDestination)):
+            return
         if self.active_worker is not None and not self.active_worker.is_finished:
             self.status("Wait for the current operation or cancel it with Ctrl-C.")
             return
@@ -308,10 +312,45 @@ class SceneEditor(App):
             self.action_browse_scenes()
         elif mode == "saved-scenes":
             self.action_saved_scenes()
+        elif mode == "replay":
+            self.action_replay()
         elif mode == "camera-clock":
             self.action_camera_clock()
         elif mode == "open-png":
             self.open_png()
+
+    def action_replay(self):
+        if self.active_worker is not None and not self.active_worker.is_finished:
+            self.status("Wait for the current operation or cancel it with Ctrl-C.")
+            return
+        original = self.current_text()
+        try:
+            initial = read_controls(original).utc
+        except ValueError:
+            initial = ""
+        self.push_screen(
+            ReplayTimeline(self.session, original, initial, mission_root=self.launcher_root),
+            lambda outcome: self.finish_replay(original, outcome),
+        )
+
+    def finish_replay(self, original, outcome):
+        if outcome is None:
+            return
+        changed = outcome.source != original
+        if changed:
+            if self.current_text() != original:
+                self.status("Draft changed. Reopen Replay to edit cues.")
+                return
+            self.query_one("#scene-source", TextArea).load_text(outcome.source)
+        if outcome.rendered:
+            preview = self.session.preview_snapshot
+            self.query_one("#open-png", Button).disabled = False
+            instant, _ = preview.replay
+            matches = hashlib.sha256(source_bytes(outcome.source)).hexdigest() == preview.digest
+            warning = "" if matches else " Image is for the earlier draft."
+            self.status(f"Replay preview retained at {instant}.{warning}", str(preview.path))
+        elif changed:
+            self.status("Replay cues added to the draft. Nothing saved or applied.")
 
     def action_camera_clock(self):
         if self.active_worker is not None and not self.active_worker.is_finished:
@@ -399,6 +438,7 @@ class SceneEditor(App):
         source.focus()
         self.query_one("#scene-path", Static).update(safe(anchor))
         self.query_one("#camera-clock", Button).disabled = anchor.suffix.lower() != ".toml"
+        self.query_one("#replay", Button).disabled = anchor.suffix.lower() != ".toml"
         self.query_one("#save-name", Input).value = copy_name(anchor)
         self.query_one("#open-png", Button).disabled = True
         if not self.query("#review-apply"):
@@ -423,24 +463,18 @@ class SceneEditor(App):
             )
         except ValueError:
             current = False
-        if not current:
+        if preview.replay is not None:
+            instant, _ = preview.replay
+            self.status(f"Opening Replay at {instant}, not a Live preview.", str(preview.path))
+        elif not current:
             self.status(
                 "Opening the last successful preview, not the current draft.", str(preview.path)
             )
-        if Path("/usr/bin/open").is_file():
-            try:
-                subprocess.Popen(
-                    ["/usr/bin/open", str(preview.path)],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                )
-                return
-            except OSError:
-                pass
-        self.status(
-            "Open the retained PNG with your image viewer while the editor is open.",
-            str(preview.path),
-        )
+        if not open_preview(preview.path):
+            self.status(
+                "Open the retained PNG with your image viewer while the editor is open.",
+                str(preview.path),
+            )
 
     def action_validate(self):
         self.start_operation("validate")
@@ -449,12 +483,24 @@ class SceneEditor(App):
         self.start_operation("preview")
 
     def action_cancel_scene(self):
+        if isinstance(self.screen, (CueEditor, ExportDestination)):
+            self.screen.dismiss(None)
+            return
+        if isinstance(self.screen, ReplayTimeline):
+            self.screen.cancel_replay()
+            return
         if self.active_worker is not None and not self.active_worker.is_finished:
             self.active_worker.cancel()
         else:
             self.status("Use Ctrl-Q or Exit to leave the editor.")
 
     def action_close_scene(self):
+        if isinstance(self.screen, (CueEditor, ExportDestination)):
+            self.screen.dismiss(None)
+            return
+        if isinstance(self.screen, ReplayTimeline):
+            self.screen.action_close_replay()
+            return
         if self.active_worker is not None and not self.active_worker.is_finished:
             self.status("Wait or cancel the active operation before exiting.")
         elif self.current_text() != self.saved_text:

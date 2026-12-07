@@ -99,3 +99,10 @@
 !/config/planetary-markers/moon/landmarks.markers
 !/config/planetary-markers/mars/landmarks.markers
 !/config/planetary-markers/*/preview.scene.toml
+
+# Pinned offline mission inputs only; authored replays stay local.
+!/config/replays/
+!/config/replays/voyager-1/
+!/config/replays/voyager-1/mission.toml
+!/config/replays/voyager-1/trajectory.tsv
+!/config/replays/voyager-1/sources.md
