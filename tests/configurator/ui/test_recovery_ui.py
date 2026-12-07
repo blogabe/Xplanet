@@ -274,6 +274,8 @@ sys.exit(entry.main())
                             sys.executable,
                             "-B",
                             str(driver),
+                            # Recovery hooks below exercise the explicit 1.x studio.
+                            "--legacy-1.6",
                             "--root",
                             str(root),
                             "--renderer",
