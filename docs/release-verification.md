@@ -7,7 +7,10 @@ with no personal configuration. Do not run these checks on a working desktop.
 
 1. **Freeze the pair.** Name the full public renderer and launcher commits and
    the tap commit. Record the candidate source archive digest, features and
-   stock-data manifest. When published, verify that the renderer tag resolves
+   stock-data manifest, and require `assembly_status=release` for the final
+   archive. Verify the latest paired CI run reports the exact two revisions;
+   use the workflows' manual pin inputs when their default counterpart differs.
+   When published, verify that the renderer tag resolves
    to the recorded commit. Download every named release asset anonymously and
    check it against `SHA256SUMS`. GitHub's generated source snapshot is not the
    assembled source archive.
