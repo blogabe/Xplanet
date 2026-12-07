@@ -16,7 +16,7 @@ from textual.css.query import NoMatches
 from textual.widgets import Button, Input, Static, TextArea
 
 from configurator.declarative import DEFAULT_SOURCE, DEFAULT_TOML_SOURCE
-from configurator.declarative_ui import report_editor_outcome, SceneEditor
+from configurator.declarative_ui import DiscardDraft, report_editor_outcome, SceneEditor
 from configurator.selection import UncertainSelection
 from tests.configurator.test_declarative_editor import fake_renderer
 from tests.configurator.test_toml_handoff import BASE, SOURCES, fixture_renderer
@@ -94,6 +94,29 @@ class DeclarativeEditorUITest(unittest.IsolatedAsyncioTestCase):
                     await app.active_worker.wait()
                     self.assertEqual(anchor.read_text(), DEFAULT_TOML_SOURCE)
                     self.assertEqual((root / filename).read_text(), updated)
+            finally:
+                await app.session.close()
+
+    async def test_repeated_ctrl_q_keeps_one_discard_confirmation(self):
+        with tempfile.TemporaryDirectory() as path:
+            root = Path(path).resolve()
+            anchor = root / "scene.toml"
+            anchor.write_text(BASE)
+            app = SceneEditor(anchor, BASE, fake_renderer(root))
+            try:
+                async with app.run_test(size=(106, 34)) as pilot:
+                    draft = BASE + "# unsaved\n"
+                    app.query_one("#scene-source", TextArea).load_text(draft)
+                    await pilot.press("ctrl+q")
+                    await pilot.pause()
+                    confirmation = app.screen
+                    self.assertIsInstance(confirmation, DiscardDraft)
+                    await pilot.press("ctrl+q")
+                    await pilot.pause()
+                    self.assertIs(app.screen, confirmation)
+                    await pilot.press("escape")
+                    self.assertEqual(app.query_one("#scene-source", TextArea).text, draft)
+                    self.assertEqual(anchor.read_text(), BASE)
             finally:
                 await app.session.close()
 

@@ -514,6 +514,8 @@ class SceneEditor(App):
             self.status("Use Ctrl-Q or Exit to leave the editor.")
 
     def action_close_scene(self):
+        if isinstance(self.screen, DiscardDraft):
+            return
         if isinstance(self.screen, (CueEditor, ExportDestination)):
             self.screen.dismiss(None)
             return
