@@ -41,8 +41,8 @@ def _source_key(fs, options):
         for name in ("clusters_enabled", "clusters_size_px", "clusters_color"):
             style.pop(name)  # Keep existing conditional cache keys.
     style["marker"] = str(fs.resolve(options.marker, write=True).relative_to(fs.root))
-    # Revalidate engine-safe literal labels, line bounds and RGB color keys.
-    style["parser_version"] = 2
+    # Revalidate literal labels, line and symbol bounds, and RGB color keys.
+    style["parser_version"] = 3
     return hashlib.sha256(json.dumps(style, sort_keys=True).encode()).hexdigest()
 
 

@@ -44,10 +44,32 @@ outage, then clears their rows after their own generation age exceeds both
 the feed tolerance and twice the quake label warning interval. A new valid
 feed restores them normally.
 
-NORAD and eclipse are disabled by default. NORAD supports at most 16 selected IDs. It requests CelesTrak TLE for IDs up to 99999. If the project renderer reports Alpha-5 support, it requests CelesTrak OMM JSON for IDs 100000–339999 and converts the orbital elements to Alpha-5 TLE for Xplanet. Selectors and diagnostics retain the real numeric IDs. Unsupported IDs are skipped with a warning when supported selections remain; an all-unsupported selection fails without replacing last-good files. Display requires a separate Xplanet `satellite_file` setting. Eclipse handles NASA central total, annular, and hybrid paths, not partial-only events; its marker and arc settings must also be enabled in Xplanet. The volcano weekly-HTML option uses a static coordinate catalogue only to locate volcanoes named in the weekly report; that catalogue does not determine activity. CAP and weekly HTML must identify one seven-day reporting period. Coverage ends at midnight UTC after its final day; reports more than 14 days past that cutoff, or more than one hour in the future, do not advance the successful-refresh time. The last verified layer is held
-briefly, flagged red when its saved report becomes stale, and cleared on a
-failed refresh once that cutoff is more than twice the volcano label warning
-interval past. CAP uses headline coverage dates, not the alert sent time. Missing, malformed or conflicting CAP periods fail the refresh. This also applies to cached output and HTTP 304 responses.
+NORAD and eclipses are disabled by default. NORAD supports up to 16 selected
+IDs. It requests CelesTrak TLE through ID 99999 and OMM JSON for IDs
+100000–339999 if the bound renderer reports Alpha-5 support. It converts the
+OMM data to Alpha-5 TLE for the renderer, but keeps numeric IDs in selector
+files and messages. Group-discovery failures name the group; the last verified
+selection can remain in place while refresh waits. Unrepresentable IDs are
+skipped with a warning when supported members remain; an all-unsupported
+selection fails rather than replacing the last verified pair. Failed checks
+withdraw digest-verified rows once their elements exceed `max_age_days`, even
+after a renderer or configuration change. For the default NORAD output, add
+`"satellites/totalmarker"` to `[layers].satellites` in your scene TOML.
+
+Eclipse handles NASA central total, annular, and hybrid paths, not partial-only
+events. Add its marker and arc outputs to `[layers].markers` and `[layers].arcs`
+to display them.
+
+The volcano weekly-HTML option uses a static coordinate catalogue to locate
+named volcanoes, not to determine activity. CAP and weekly HTML must identify
+one seven-day reporting period. Coverage ends at midnight UTC after its final
+day. Reports more than 14 days past that cutoff, more than one hour in the
+future, or with missing, malformed or conflicting dates cannot advance the
+successful-refresh time. The last verified layer is flagged red when stale and
+cleared on a failed refresh when both the 14-day freshness window and a grace
+period of twice the volcano label warning interval have elapsed. CAP uses
+headline coverage dates, not the alert sent time. The same freshness rules
+apply to cached output and HTTP 304 responses.
 
 Each normal refresh creates one fetch client. Its total network budget starts with
 the first request: four times the configured socket timeout, with a 60-second
@@ -65,7 +87,12 @@ reused by a custom caller retains its original deadline rather than resetting it
 
 ## Failure and recovery
 
-A provider download or validation failure reports `failed` and retains prior published output and its last successful label time. Labels continue aging; a fresh install without prior valid output has no affected layer until a successful refresh. Product commands return nonzero on failure. Offline label aging does not clear a
+A provider download or validation failure reports `failed` and does not advance
+its last successful label time. Verified prior rows can stay through the
+product-specific expiry; some layers can still publish valid rows from other
+sources. Labels continue aging. A fresh install without verified output has no
+affected layer until a successful refresh. Product commands return nonzero on
+failure. Offline label aging does not clear a
 saved provider failure. A later validated cloud response, not an attempted request,
 advances its fetch time; failed checks are retried rather than treated as cached success.
 
