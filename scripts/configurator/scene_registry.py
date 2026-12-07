@@ -9,6 +9,7 @@ import stat
 import sys
 
 from . import scene_pack
+from .declarative import PREVIEW_PIXELS, PREVIEW_SIDE
 from .exchange import digest, encode
 from .fileio import native_error
 
@@ -71,16 +72,16 @@ def _summary(raw, scene_name):
     if (
         type(width) is not int
         or type(height) is not int
-        or not 1 <= width <= 32768
-        or not 1 <= height <= 32768
-        or width * height > 24_000_000
+        or not 1 <= width <= PREVIEW_SIDE
+        or not 1 <= height <= PREVIEW_SIDE
+        or width * height > PREVIEW_PIXELS
     ):
         raise ValueError("Invalid output dimensions")
 
     return {
         "body": _keyword(target.get("body", camera.get("body", "earth"))),
         "projection": _keyword(camera.get("projection", "globe")),
-        "scene_utc": _instant(scene["clock"]["utc"]),
+        "scene_utc": _instant(scene.get("clock", {}).get("utc")),
         "dimensions": [width, height],
         "native_reference_counts": native_count,
         "packable_reference_subset": not any(native_count.values()),

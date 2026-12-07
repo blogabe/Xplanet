@@ -140,6 +140,17 @@ class QuakeTests(Sandbox):
         self.assertIn('symbolsize=13.6',
                       render_body([event], replace(options, image="")).decode())
 
+    def test_ordinary_quake_radius_stays_within_renderer_symbol_bounds(self):
+        event = parse_geojson(feed(feature()), 6)[0][0]
+        for settings, size in (({"pixel_factor": 2}, 248),
+                               ({"pixel_factor": 100}, 1024),
+                               ({"pixel_max": 2000}, 1024),
+                               ({"pixel_factor": 1e-9}, 0)):
+            with self.subTest(settings=settings):
+                options = replace(QuakeOptions(), **settings)
+                text = render_body([event], options).decode().splitlines()[0]
+                self.assertTrue(text.endswith(f" symbolsize={size}"), text)
+
     def test_bad_feed_does_not_become_empty_success(self):
         for raw in [b"", b"{}", b'{"type":"FeatureCollection","features":[]}',
                     feed(feature()).replace(b'"count": 1', b'"count": 2'),

@@ -47,6 +47,17 @@ class SavedSceneFilesTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "no longer"):
                 open_saved_scene(root, "A.toml")
 
+    def test_clockless_scene_with_default_camera_can_be_reopened(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            (root / "config").mkdir()
+            name = "default-camera.toml"
+            source = "schema_version = 1\n[maps]\nsolid_rgb = [1, 2, 3]\n[output]\nwidth = 32\nheight = 24\n"
+            path = root / "config" / name
+            path.write_text(source)
+            self.assertEqual(list_saved_scenes(root), [name])
+            self.assertEqual(open_saved_scene(root, name), (path, source))
+
     def test_refuses_a_symlink_config_root(self):
         with TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()

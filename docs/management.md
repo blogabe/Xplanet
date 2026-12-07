@@ -57,10 +57,14 @@ of the USGS feed, all within 15 km of an M4.0+ member. The strongest eligible
 events get first pick of nearby members, and each event is counted at most once.
 To avoid overlapping labels, only the strongest eligible cluster is shown
 within 50 km of a cluster already on the map. Its count is not enlarged.
-Add `marker_file=quake-clusters` alongside `marker_file=quake` in the
-Earth section of your scene to show the separate cluster layer. In `[quake]`,
-`clusters_size_px = 24` sets the circle diameter (8–64), and
-`clusters_color = "0x865E50"` sets its RGB color. The fill is 36% transparent.
+In your Earth scene TOML, add `"markers/quake-clusters"` to
+`[layers].optional_markers` so the scene can still run before the first
+cluster refresh. Keep the existing `"markers/quake"` entry for ordinary
+events. In `[quake]`, `clusters_size_px = 24` sets the cluster circle
+diameter (8–64), and `clusters_color = "0x865E50"` sets its RGB color.
+The fill is 36% transparent. Ordinary quake rings use `pixel_factor`
+(unless a `pixel_max` rule or custom image replaces that size), with a
+maximum radius of 1024. Neither setting changes the other layer.
 There is one short count per group, not a combined magnitude or hazard alert.
 Overlapping circles are a display symbol anchored at the group location, not
 individual epicenter positions. Events at or above the individual cutoff keep their
@@ -335,7 +339,8 @@ Text labels remain authoritative; JSON and nonterminal output have no colors.
 Management delegates start, stop, restart, update and saved health to the existing
 commands. It confirms lifecycle/update actions; stop removes the managed desktop
 job and stops this user's normal/configured renderer processes, including finite
-renders, and restart performs that same stop first.
+renders. `restart` preserves an owned, running v2 desktop until its replacement
+is ready; the older restart path stops first.
 The foreground launchd renderer has no automatic respawn after intentional stop.
 
 The screen separates desktop process/job status, next-start selection and saved
@@ -427,12 +432,17 @@ or overlay. Use Preview in the configurator for a studio scene. `stop` signals
 all current-user processes named `xplanet` or by the trusted configured renderer,
 including matching finite renders and other checkouts, and succeeds when none is running.
 It does not discover arbitrary executable names from historical scenes. It first removes the managed desktop job.
-`restart` performs that same broad stop, then starts one display. Custom-configuration `start`
-catches up a configured monthly map; selected scenes retain their reviewed map.
+On macOS, `restart` of an owned, running v2 desktop starts a replacement in the
+other launchd slot and waits for a visible frame on each selected display before
+retiring the old job. It does not broadly signal unrelated finite renders during
+that handoff. When there is no running v2 desktop to hand off, restart uses the
+ordinary stop-then-start path. A custom desktop catches up a configured monthly
+map; selected scenes retain their reviewed map.
 Start asks launchd to run one foreground desktop, without
 `RunAtLoad`, `KeepAlive` or automatic respawn after stop. It registers the regular
-`~/Library/LaunchAgents/local.xplanet.desktop.plist` file if needed, then explicitly
-kickstarts it. The launcher generates that file from the
+`~/Library/LaunchAgents/local.xplanet.desktop.plist` file on a fresh start, then
+explicitly kickstarts it. A reviewed restart can also use the alternate
+`local.xplanet.desktop.alt.plist` slot. The launcher generates these from the
 [tracked template](../scripts/launchd/README.md); do not copy, link or edit it.
 No logout or login is required. Repeated start leaves the running
 renderer in place; stop unloads it and a later start registers it again. Python runs TotalMarker and the
@@ -564,8 +574,8 @@ line (10 for Help), or h followed by Enter. Merely opening/highlighting entries 
 
 Start, Stop and Restart serialize through a native zsh advisory file lock in the
 current user's macOS local runtime directory. The lock is shared across checkouts;
-Restart holds it across both broad Stop and Start, so another cooperating command
-cannot remove the job between registration and kickstart. Lock acquisition waits
+Restart holds it across the entire handoff or stop-then-start sequence, so
+another cooperating command cannot remove a job during registration or replacement. Lock acquisition waits
 up to ten seconds, then reports busy without changing the job. The kernel releases
 the lock when its owning shell exits; the private empty lock file stays in place.
 Do not remove held lock files. No PID database, stale-lock deletion, new daemon,
@@ -586,9 +596,10 @@ to the editor menu entry, not a scene count. The custom configuration is the def
 next-start choice when `config/desktop.scene` is absent.
 
 Restart checks registration in the same GUI domain used for start and stop.
-After job removal it waits up to five seconds for that service to disappear;
-a removal timeout stops the restart rather than starting against a retiring job.
-This is a condition-based wait, not a fixed startup delay.
+When using the stop-then-start path, restart waits up to five seconds for the
+old service to disappear before starting another. For a v2 handoff, it waits
+for the replacement's own generation to report displayed frames before
+retiring the old job. These are condition-based waits, not fixed startup delays.
 
 ## Map layout upgrades
 
@@ -757,8 +768,8 @@ history is less useful for development and historical comparisons.
 - Accepted start without a visible desktop: check `logs/xplanet-error.log`.
   Start is asynchronous; it does not verify that a frame was displayed.
 - Restart reports that `local.xplanet.desktop` was not found: let any in-flight
-  lifecycle request finish, then retry `restart` once. Restart uses the stop scope
-  above. If it recurs, retain the exact error and desktop log instead of
+  lifecycle request finish, then retry `restart` once. If it recurs, retain
+  the exact error and desktop log instead of
   repeatedly stopping and starting.
 - Source problems: run saved `health` first, then explicitly choose `health --live`
   if provider access should be checked. Retained output is not proof of freshness.

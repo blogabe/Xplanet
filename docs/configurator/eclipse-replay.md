@@ -4,7 +4,7 @@ Open a TOML scene and choose **Replay**. Seek to a frame, then choose
 **Add chapter or camera keyframe**. Enter a label, a latitude and longitude,
 or both. The cue is added to the document draft. It is not written to the
 original file or applied to the desktop. Use **Jump to chapter** to preview
-its exact UTC time, even between two samples. Close Replay and use
+its exact UTC time within the chosen range, even between two samples. Close Replay and use
 **Save copy** to write a new scene.
 
 Cues are ordinary TOML:

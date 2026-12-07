@@ -126,7 +126,42 @@ async def edit_preview(launcher, scene, renderer, *, project_root=None, default=
         sys.path.pop(0)
 
 
-def check(launcher, renderer, zsh, reference=None, require_toml_runtime=False):
+async def check_replay(launcher, renderer, scene, project, destination):
+    """Exercise the Configurator against a real paired renderer, without its UI."""
+    sys.path.insert(0, str(launcher / "scripts"))
+    try:
+        from configurator.declarative import SceneSession, read_scene
+        from configurator.scene_cues import insert_cue
+
+        anchor, source = read_scene(scene, allow_new=False)
+        original = scene.read_bytes()
+        start, mid, end = (
+            "2026-12-04T03:42:00Z", "2026-12-04T04:12:00Z", "2026-12-04T04:42:00Z"
+        )
+        draft = insert_cue(source, start, label="Start", latitude="5", longitude="0")
+        draft = insert_cue(draft, end, label="End", latitude="35", longitude="70")
+        session = SceneSession(anchor, renderer, project_root=project)
+        try:
+            preview = await session.preview(draft, replay=(mid, start))
+            pixels = rgb_from_png(preview.path.read_bytes())
+            result = await session.export_sequence(draft, destination, start=start, end=end, step=1800)
+            require(result == destination, "wrong Configurator export destination")
+            require(sorted(p.name for p in result.iterdir()) == [
+                "frame-00001.png", "frame-00002.png", "frame-00003.png", "index.tsv"
+            ], "export did not publish exactly three frames and a complete index")
+            first, middle, last = [
+                rgb_from_png((result / f"frame-{i:05}.png").read_bytes()) for i in range(1, 4)
+            ]
+            require(middle == pixels, "replay preview differed from the exported frame")
+            require(first != last, "negative control: replay endpoints did not move")
+            require(scene.read_bytes() == original, "preview/export overwrote the saved scene")
+        finally:
+            await session.close()
+    finally:
+        sys.path.pop(0)
+
+
+def check(launcher, renderer, zsh, reference=None, require_toml_runtime=False, require_replay=False):
     with tempfile.TemporaryDirectory(prefix="xplanet-v2-cross-check-") as scratch:
         scratch = Path(scratch).resolve()
         project = scratch / "project"
@@ -315,6 +350,10 @@ def check(launcher, renderer, zsh, reference=None, require_toml_runtime=False):
             "Configurator did not use checkout-root assets for the installed TOML",
         )
 
+        if require_replay:
+            asyncio.run(check_replay(launcher, renderer, managed, project, scratch / "replay"))
+            print("PASS: Configurator preview and warm export of an unsaved keyed replay")
+
         provenance = scratch / "provenance.json"
         provenance.write_text(
             json.dumps(
@@ -426,11 +465,15 @@ def main(argv=None):
     parser.add_argument("--zsh", default=shutil.which("zsh"))
     parser.add_argument("--reference-1-6-2", type=Path, help="C++ 1.6.2 pixel oracle")
     parser.add_argument("--require-toml-runtime", action="store_true")
+    parser.add_argument("--require-replay", action="store_true")
     args = parser.parse_args(argv)
     if not args.zsh:
         parser.error("zsh is required")
     reference = args.reference_1_6_2.resolve(strict=True) if args.reference_1_6_2 else None
-    check(ROOT, args.renderer.resolve(strict=True), args.zsh, reference, args.require_toml_runtime)
+    check(
+        ROOT, args.renderer.resolve(strict=True), args.zsh, reference,
+        args.require_toml_runtime, args.require_replay,
+    )
     if reference is not None:
         print("PASS: imported TOML matches the C++ 1.6.2 frame")
     print(

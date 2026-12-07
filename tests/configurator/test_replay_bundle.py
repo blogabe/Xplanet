@@ -26,7 +26,7 @@ height = 64
 
 [[replay.chapters]]
 utc = "2024-04-08T18:00:00Z"
-title = "First contact"
+label = "First contact"
 """
 
 

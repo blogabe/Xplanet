@@ -33,11 +33,21 @@ def discover_authored(root, explicit=None):
             pass
         return "", "Cannot resolve this checkout's v2 renderer. Choose it with --renderer."
 
-    candidate = shutil.which("xplanet2")
-    if candidate is not None and executable(candidate):
-        return candidate, "xplanet2 from PATH for this draft only; launcher settings unchanged."
-    # Support older Rust worktrees whose executable is still named xplanet.
-    return discover(root)
+    candidate = find_xplanet2()
+    if candidate:
+        return candidate, "Local xplanet2 for this draft only; launcher settings unchanged."
+    return "", "No local xplanet2 found. Install it or choose the v2 renderer with --renderer."
+
+
+def find_xplanet2():
+    candidates = [
+        shutil.which("xplanet2"),
+        "/opt/homebrew/bin/xplanet2",
+        "/usr/local/bin/xplanet2",
+    ]
+    if home := os.environ.get("HOME"):
+        candidates.append(str(Path(home) / ".homebrew/bin/xplanet2"))
+    return next((path for path in candidates if path and executable(path)), "")
 
 
 def authored_checkout(root):
@@ -53,14 +63,7 @@ def default_authored_context(root, explicit=None):
         if explicit is not None:
             renderer, note = discover(root, explicit)
             return starter, renderer, note
-        candidates = [
-            shutil.which("xplanet2"),
-            "/opt/homebrew/bin/xplanet2",
-            "/usr/local/bin/xplanet2",
-        ]
-        if home := os.environ.get("HOME"):
-            candidates.append(str(Path(home) / ".homebrew/bin/xplanet2"))
-        renderer = next((path for path in candidates if path and executable(path)), "")
+        renderer = find_xplanet2()
         return (
             starter,
             renderer,

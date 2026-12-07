@@ -83,6 +83,37 @@ class StormSourcesTests(Sandbox):
         self.assertEqual(record["provider_failures"], ["jtwc"])
         self.assertIn(b"color=Red", self.fs.read(settings.labels))
 
+    def test_failed_refresh_with_new_style_retires_expired_verified_agency_parts(self):
+        settings = self.config("StormCheckIntervalSeconds=0\n")
+        initial = run(self.fs, settings, fetcher=MappedFetcher(), now=NOW)
+        self.assertEqual((initial.outcome, initial.count), ("changed", 5))
+        original = self.read_state(settings)["products"]["storm"]
+        cutoff = original["providers"]["jtwc"]["valid_until_at"]
+        self.assertLess(cutoff, original["providers"]["nhc"]["valid_until_at"])
+        new_settings = replace(settings, storm=replace(settings.storm, name_color="Red"))
+        failing = MappedFetcher()
+        failing.payloads[JTWC_RSS] = b"invalid RSS"
+        until = cutoff + 2 * settings.storm.warning
+        before = self.fs.read(settings.storm.marker), self.fs.read(settings.storm.arc)
+        unchanged = run(self.fs, new_settings, fetcher=failing, now=until)
+        self.assertEqual(unchanged.outcome, "failed")
+        self.assertEqual((self.fs.read(settings.storm.marker), self.fs.read(settings.storm.arc)), before)
+
+        expired = run(self.fs, new_settings, fetcher=failing, now=until + 1)
+        self.assertEqual((expired.outcome, expired.count, expired.successful_at),
+                         ("failed", 1, NOW))
+        self.assertIn("expired storm tracks withdrawn", expired.message)
+        marker = self.fs.read(settings.storm.marker)
+        self.assertIn(b'Trudy', marker)
+        self.assertNotIn(b'Invest 93S', marker)
+        self.assertNotIn(b'Champi', marker)
+        self.assertIn(b'color=SkyBlue', marker)  # Failed fetch did not apply the new style.
+        record = self.read_state(settings)["products"]["storm"]
+        self.assertEqual(record["source_key"], original["source_key"])
+        self.assertEqual(list(record["providers"]), ["nhc"])
+        self.assertEqual(record["provider_failures"], ["jtwc"])
+        self.assertIn(b"color=Red", self.fs.read(settings.labels))
+
     def test_official_global_fixture_observations_history_and_forecasts(self):
         fetcher = MappedFetcher()
         snapshot = collect_snapshot(fetcher, now=NOW)

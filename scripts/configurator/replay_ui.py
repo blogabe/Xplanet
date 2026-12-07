@@ -138,6 +138,9 @@ class ReplayTimeline(ModalScreen[ReplayOutcome]):
     def on_select_changed(self, event):
         if event.select.id != "replay-chapter" or not isinstance(event.value, str):
             return
+        # This is a seek command, not a persistent choice. Picking the same
+        # chapter after stepping to another frame must seek again.
+        event.select.clear()
         if self.worker and not self.worker.is_finished:
             self.status("Wait for this frame, or cancel it with Ctrl-C.")
             return
@@ -146,6 +149,8 @@ class ReplayTimeline(ModalScreen[ReplayOutcome]):
             instant = timeline_time(event.value)
             if instant < spec.start:
                 raise ValueError("This chapter precedes the replay start. Move the start earlier.")
+            if instant > spec.end:
+                raise ValueError("This chapter follows the replay end. Move the end later.")
         except ValueError as exc:
             self.status(str(exc))
             return

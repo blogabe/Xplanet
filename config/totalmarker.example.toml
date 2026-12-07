@@ -75,6 +75,8 @@ timeout_seconds = 30
 circle_color = "Multi"
 pixel_max = ""
 pixel_min = ""
+# Scale ordinary quake rings (not cluster circles); max radius 1024 px.
+# A configured pixel_max or an image takes precedence.
 pixel_factor = 1.0
 image = ""
 # image_transparent options use an RGB color key, e.g. "{0,0,0}"; not opacity.

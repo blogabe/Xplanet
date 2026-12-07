@@ -123,6 +123,45 @@ class DesktopAgentTests(unittest.TestCase):
         self.success("stop")
         self.assertFalse(self.state.exists())
 
+    def test_start_recovers_missing_generated_handoff_plist(self):
+        token = "12345678-90ab-cdef-1234-567890abcdef"
+        for slot in ("local.xplanet.desktop.alt", "local.xplanet.desktop"):
+            with self.subTest(slot=slot):
+                path = self.plist.with_name(slot + ".plist")
+                state = self.bin / ("launchctl.alt.json" if slot.endswith(".alt") else "launchctl.json")
+                doc = self.document()
+                doc["Label"] = slot
+                doc["ProgramArguments"] += [slot, token]
+                state.write_text(json.dumps({**doc, "_path": str(path), "_running": True}))
+                before = state.read_bytes()
+                self.success("start")
+                self.assertEqual(plistlib.loads(path.read_bytes()), doc)
+                self.assertEqual(state.read_bytes(), before)
+                self.assertFalse(self.renders.exists())
+                self.assertFalse(any(line.startswith(("bootstrap ", "bootout ")) for line in self.calls()))
+                self.success("stop")
+                self.assertFalse(state.exists())
+                path.unlink()
+                self.trace.unlink()
+
+    def test_missing_handoff_plist_rejects_wrong_slot_or_invalid_generation(self):
+        slot = "local.xplanet.desktop.alt"
+        path = self.plist.with_name(slot + ".plist")
+        state = self.bin / "launchctl.alt.json"
+        for extra in ([], ["local.xplanet.desktop", "12345678-90ab-cdef-1234-567890abcdef"],
+                      [slot, "bad-token"], [slot, "12345678-90ab-cdef-1234-567890abcdef", "extra"]):
+            with self.subTest(extra=extra):
+                doc = self.document()
+                doc["Label"] = slot
+                doc["ProgramArguments"] += extra
+                state.write_text(json.dumps({**doc, "_path": str(path), "_running": True}))
+                before = state.read_bytes()
+                result = self.invoke("start")
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertFalse(path.exists())
+                self.assertEqual(state.read_bytes(), before)
+                self.assert_not_started_or_stopped()
+
     def test_restart_repairs_missing_plist_then_restarts_once(self):
         self.register(self.plist, _running=False)
         self.success("restart")

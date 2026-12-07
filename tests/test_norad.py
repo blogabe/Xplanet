@@ -7,7 +7,7 @@ import hashlib
 from pathlib import Path
 from unittest.mock import patch
 
-from totalmarker.errors import ConfigError, FeedError, StorageError
+from totalmarker.errors import ConfigError, DownloadError, FeedError, StorageError
 from totalmarker.features.norad import _renderer_supports_alpha5, parse_group, parse_tle, run
 from totalmarker.features.norad_omm import catalog_field, omm_to_tle
 from totalmarker.http import Fetcher, Response
@@ -183,6 +183,42 @@ class NoradTests(Sandbox):
         self.assertEqual(tuple(self.fs.read(path) for path in paths), original)
         self.assertEqual(self.read_state(settings)["products"]["norad"]["selected_ids"],
                          [25544, 20580])
+
+    def test_group_failure_after_alpha5_upgrade_does_not_mislabel_retained_ids(self):
+        settings = self.options(
+            '[[norad.groups]]\nsource = "stations"\nname_contains = "SOYUZ"\n')
+        discovery = Response(200, {}, STATIONS_WITH_UNSUPPORTED_SOYUZ)
+        initial_transport = ScriptedTransport(discovery, Response(200, {}, SAMPLE))
+        with patch("totalmarker.features.norad._renderer_supports_alpha5", return_value=False):
+            initial = run(self.fs, settings, fetcher=Fetcher(initial_transport), now=EPOCH + 10)
+        self.assertIn("skipped unsupported catalog IDs 100057", initial.message)
+        paths = settings.norad.satellite, settings.norad.satellite + ".tle"
+        before = tuple(self.fs.read(path) for path in paths)
+
+        class Failure:
+            def fetch(self, url, **kwargs):
+                if url != "https://celestrak.org/NORAD/elements/gp.php?GROUP=STATIONS&FORMAT=JSON":
+                    raise AssertionError(url)
+                raise DownloadError("HTTPS request failed")
+
+        with patch("totalmarker.features.norad._renderer_supports_alpha5", return_value=True):
+            failed = run(self.fs, settings, fetcher=Failure(), now=EPOCH + 8000)
+            deferred = run(self.fs, settings, fetcher=Failure(), now=EPOCH + 8100)
+            recovery = ScriptedTransport(discovery, Response(200, {}, SAMPLE),
+                                         Response(200, {}, json.dumps([OMM]).encode()))
+            self.assertEqual(tuple(self.fs.read(path) for path in paths), before)
+            recovered = run(self.fs, settings, fetcher=Fetcher(recovery), now=EPOCH + 16000)
+
+        self.assertEqual(failed.outcome, "failed")
+        self.assertEqual(failed.successful_at, initial.successful_at)
+        self.assertIn("CelesTrak STATIONS group discovery: HTTPS request failed", failed.message)
+        for result in (failed, deferred):
+            self.assertIn("group coverage not refreshed", result.message)
+            self.assertNotIn("skipped unsupported catalog IDs", result.message)
+            self.assertNotIn("339999", result.message)
+        self.assertEqual((recovered.outcome, recovered.count), ("changed", 2))
+        self.assertEqual(self.read_state(settings)["products"]["norad"]["skipped_unsupported_ids"], [])
+        self.assertIn(b'100057 "SOYUZ MS-TEST"', self.fs.read(settings.norad.satellite))
 
     def test_hex_color_validation(self):
         settings = self.options('color = "0x12AbCf"\n')
@@ -724,6 +760,23 @@ name_contains = "SOYUZ"
         self.assertEqual(self.fs.read(settings.norad.satellite + ".tle"), nearer_tle)
         self.assertEqual(self.read_state(settings)["products"]["norad"]["partial_ids"], [25544])
         self.assertIn(b"color=Red", self.fs.read(settings.labels))
+
+    def test_failed_refresh_with_new_renderer_still_withdraws_expired_saved_rows(self):
+        settings = self.options(
+            '[[norad.groups]]\nsource = "stations"\nname_contains = "SOYUZ"\n')
+        discovery = Response(200, {}, STATIONS_WITH_UNSUPPORTED_SOYUZ)
+        with patch("totalmarker.features.norad._renderer_supports_alpha5", return_value=False):
+            initial = run(self.fs, settings, fetcher=Fetcher(ScriptedTransport(
+                discovery, Response(200, {}, SAMPLE))), now=EPOCH + 10)
+        self.assertEqual(initial.count, 1)
+        with patch("totalmarker.features.norad._renderer_supports_alpha5", return_value=True):
+            failed = run(self.fs, settings, fetcher=Fetcher(ScriptedTransport(
+                DownloadError("HTTPS request failed"))), now=EPOCH + settings.norad.max_age + 1)
+        self.assertEqual((failed.outcome, failed.count, failed.successful_at),
+                         ("failed", 0, initial.successful_at))
+        self.assertIn("expired NORAD elements withdrawn", failed.message)
+        self.assertEqual(self.fs.read(settings.norad.satellite), b"")
+        self.assertEqual(self.fs.read(settings.norad.satellite + ".tle"), b"")
 
     def test_disabled_and_unsupported_catalog(self):
         settings = self.toml_config()

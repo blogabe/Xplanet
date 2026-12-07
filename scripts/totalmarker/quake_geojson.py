@@ -128,6 +128,11 @@ def _color(mag, selected, thresholds):
 
 _quoted = quoted_label
 
+# Match the renderer's accepted symbolsize range; a generated marker
+# larger than this would make the layer unreadable instead of visible.
+MAX_SYMBOL_SIZE = 1024
+
+
 def _size(mag, options):
     standard = (mag * 20 + 4) * options.pixel_factor
     if options.pixel_max is not None and options.pixel_min is not None:
@@ -138,7 +143,9 @@ def _size(mag, options):
         value = options.pixel_min + standard
     else:
         value = standard
-    return max(0, value)
+    # Subpixel values are zero to an integer renderer. Never emit scientific
+    # notation here: its mantissa could be read as a positive integer radius.
+    return 0 if value < 1 else min(MAX_SYMBOL_SIZE, value)
 
 
 def render_body(events, options):
