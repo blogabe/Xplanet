@@ -108,3 +108,15 @@ refuses before stopping the current desktop in these cases. Bare `config`
 opens a recovery draft without replacing the receipt. See [desktop
 selection recovery](configurator/declarative-scenes.md#select-a-toml-scene-for-the-desktop)
 to reopen and apply the intended scene.
+
+An older checkout can still have a separate 1.x selection, named
+`config/desktop.scene` (without `-v2`). It blocks v2 Review and desktop
+start until you clear it deliberately. Keep a backup. Use
+`./scripts/xplanet.sh config --show-selection` to get the current legacy
+selection ID, then run
+`./scripts/xplanet.sh config --use-legacy --expect-selected CURRENT_ID`,
+substituting that exact ID. These commands do not open the retired Studio
+or change the running desktop. If the old file is invalid and cannot be
+inspected, archive only that file under a new name outside `config/`,
+then reopen Configurator and review the TOML. Do not clear a valid
+`config/desktop-v2.scene` when recovering an old 1.x selection.
