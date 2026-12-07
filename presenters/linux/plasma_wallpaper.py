@@ -117,6 +117,11 @@ class Plasma:
             expected.activity, expected.desktop, PICTURE
         ) or expected.plugin != PICTURE:
             raise Refusal("wallpaper restore target changed")
+        self.check_original(original)
+        return self._write(expected, original.image)
+
+    @staticmethod
+    def check_original(original: Picture) -> None:
         if original.image:
             try:
                 url = urlsplit(original.image)
@@ -126,7 +131,6 @@ class Plasma:
                     raise ValueError
             except (OSError, ValueError) as exc:
                 raise Refusal("original wallpaper is not an available local file") from exc
-        return self._write(expected, original.image)
 
     def _write(self, expected: Picture, uri: str) -> Picture:
         if self.live_image() != expected.image:

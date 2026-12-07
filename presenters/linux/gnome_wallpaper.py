@@ -124,7 +124,7 @@ def new_file(dir_fd, name, data):
 
 
 @contextmanager
-def cache_locked(path):
+def cache_locked(path, *, owner=OWNER):
     if not path.is_absolute() or path.resolve() != path:
         raise Refusal("cache must be an absolute canonical path")
     parent = path.parent.stat()
@@ -140,13 +140,13 @@ def cache_locked(path):
         if not private(os.fstat(dir_fd), stat.S_ISDIR):
             raise Refusal("cache directory must be private and user-owned")
         if created:
-            new_file(dir_fd, ".xplanet-cache", OWNER)
+            new_file(dir_fd, ".xplanet-cache", owner)
             os.fsync(dir_fd)
         try:
-            owned = read_regular(".xplanet-cache", len(OWNER), dir_fd=dir_fd, verify_private=True)
+            owned = read_regular(".xplanet-cache", len(owner), dir_fd=dir_fd, verify_private=True)
         except FileNotFoundError as error:
             raise Refusal("not an Xplanet cache; choose a new path") from error
-        if owned != OWNER:
+        if owned != owner:
             raise Refusal("unrecognized Xplanet cache format")
         lock = os.open(".lock", os.O_RDWR | os.O_CREAT | NOFOLLOW, 0o600, dir_fd=dir_fd)
         try:
