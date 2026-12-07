@@ -72,6 +72,12 @@ AREAS = {
 
 
 @dataclass(frozen=True)
+class DissipatedInvest:
+    identity: str
+    code: str
+
+
+@dataclass(frozen=True)
 class AdvisoryArea:
     name: str
     group: str
@@ -80,6 +86,7 @@ class AdvisoryArea:
     invests: tuple[Storm, ...]
     promotions: tuple[tuple[str, str], ...] = ()  # Invest code -> numbered warning code.
     final_codes: tuple[str, ...] = ()
+    dissipated: tuple[DissipatedInvest, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -339,6 +346,9 @@ def parse_advisory(raw, kind, *, rss_issue=None):
         final_codes = _final_warning_codes(cyclone, text)
         disturbance = disturbance.strip()
         invests = []
+        dissipated = []
+        position_time = datetime.fromtimestamp(position_at, timezone.utc)
+        year = storm_season(position_time, basin)
         promoted_warnings = set()
         promotions = []
         if not re.fullmatch(r"NONE\.?,?", disturbance):
@@ -358,7 +368,9 @@ def parse_advisory(raw, kind, *, rss_issue=None):
                 if code in seen_invest_codes:
                     raise FeedError("Storm JTWC advisory repeats an invest code")
                 seen_invest_codes.add(code)
+                identity = basin + code[:2] + str(year)
                 if _dissipated(paragraph, code):
+                    dissipated.append(DissipatedInvest(identity, code))
                     continue
                 promoted = _promoted_warning(paragraph, code, index + 1,
                                              cyclone, warned_codes)
@@ -369,13 +381,12 @@ def parse_advisory(raw, kind, *, rss_issue=None):
                     promotions.append((code, promoted))
                     continue
                 lat, lon = _current_position(paragraph)
-                position_time = datetime.fromtimestamp(position_at, timezone.utc)
-                year = storm_season(position_time, basin)
-                invests.append(Storm(basin + code[:2] + str(year), "Invest " + code, "DEP",
+                invests.append(Storm(identity, "Invest " + code, "DEP",
                                      TrackPoint(position_at, lat, lon), None, (), None, (),
                                      "not_issued"))
         if len({storm.id for storm in invests}) != len(invests):
             raise FeedError("Storm JTWC advisory repeats an invest")
         result.append(AdvisoryArea(area_name, group, cyclone_none, warned_codes,
-                                   tuple(invests), tuple(promotions), final_codes))
+                                   tuple(invests), tuple(promotions), final_codes,
+                                   tuple(dissipated)))
     return Advisory(valid_from_at, valid_until_at, tuple(result), issued_at, reissued)

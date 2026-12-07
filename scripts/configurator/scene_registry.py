@@ -46,7 +46,7 @@ def _summary(raw, scene_name):
         raise ValueError("Invalid authored layer list")
     native_count = {}
     common_layers = dict(layers)
-    for key in ("markers", "arcs", "satellites"):
+    for key in scene_pack.NATIVE_LAYER_FIELDS:
         native = layers.get(key, [])
         if (
             not isinstance(native, list)

@@ -21,7 +21,7 @@ import xml.etree.ElementTree as ET
 
 from .errors import FeedError
 from .xmlsafe import parse as parse_xml
-from .storm_advisory import parse_advisory, reissue_matches_rss
+from .storm_advisory import DissipatedInvest, parse_advisory, reissue_matches_rss
 from .storm_time import nearest_report_time, storm_season
 from .storm_model import (ForecastPoint, Storm, StormSnapshot, TrackPoint,
                           validate_snapshot)
@@ -538,6 +538,13 @@ class FormationAlert:
 
 
 @dataclass(frozen=True)
+class AdvisoryDissipation:
+    invest: DissipatedInvest
+    at: float
+    bulletin: str
+
+
+@dataclass(frozen=True)
 class AdvisoryInvest:
     storm: Storm
     bulletin: str
@@ -550,6 +557,7 @@ def _reconcile_jtwc(
     formation_alerts: Mapping[str, FormationAlert],
     advisory_invests: Sequence[AdvisoryInvest],
     advisory_promotions: Mapping[str, str],
+    advisory_dissipations: Sequence[AdvisoryDissipation],
 ) -> tuple[Storm, ...]:
     """Cross-check parsed products without fetching, timing, or publication."""
     # Active advisories still require warning products. Explicit final warnings
@@ -559,21 +567,36 @@ def _reconcile_jtwc(
     invests_by_id: dict[str, list[AdvisoryInvest]] = defaultdict(list)
     for invest in advisory_invests:
         invests_by_id[invest.storm.id].append(invest)
+    dissipations_by_id: dict[str, list[AdvisoryDissipation]] = defaultdict(list)
+    for dissipation in advisory_dissipations:
+        dissipations_by_id[dissipation.invest.identity].append(dissipation)
     for identity, formation in formation_alerts.items():
         alert, code, cancelled = formation.fix, formation.code, formation.cancelled
         matching = invests_by_id.get(identity, ())
-        # Cancellation retires the formation alert, not necessarily the invest.
-        # Both states need independent fresh advisory evidence. A cancelled
-        # product cannot erase an invest, create a track, or override its fix.
+        dissipations = dissipations_by_id.get(identity, ())
+        # Cancellation alone cannot erase an invest, create a track, or override
+        # its fix. Only a fresh bulletin can corroborate a stand-down.
         product_name = "formation alert cancellation" if cancelled else "formation alert"
         disagreement = f"Storm JTWC {product_name} disagrees with significant advisories: {identity} ({code}) "
+        if matching and dissipations:
+            raise FeedError(disagreement + "matches both active and dissipated advisory invests")
         if not matching:
             promoted = advisory_promotions.get(code)
             if promoted is not None:
                 # Retain fail-closed behavior until a captured source sequence
                 # establishes when a residual alert can safely be superseded.
                 raise FeedError(disagreement + f"still listed after promotion to {promoted}")
-            raise FeedError(disagreement + "has no active advisory invest")
+            if not dissipations:
+                raise FeedError(disagreement + "has no active advisory invest")
+            if len(dissipations) != 1 or dissipations[0].invest.code != code:
+                raise FeedError(disagreement + "has ambiguous advisory dissipation")
+            if not cancelled:
+                raise FeedError(disagreement + "dissipated but its formation alert is active")
+            stand_down = dissipations[0]
+            if stand_down.at < alert.at:
+                raise FeedError(disagreement + f"is newer than {stand_down.bulletin} advisory dissipation")
+            # The advisory gives a *previous* location, not a current fix.
+            continue
         if len(matching) != 1:
             raise FeedError(disagreement + "matches multiple advisory invests")
         if matching[0].storm.name != "Invest " + code:
@@ -693,6 +716,7 @@ def _collect_jtwc(get, now, jtwc_response):
     final_codes = set()
     advisory_invests: list[AdvisoryInvest] = []
     advisory_promotions = {}
+    advisory_dissipations = []
     for kind, (url, rss_issue) in advisory_urls.items():
         advisory = parse_advisory(get(url, 256 * 1024).body, kind, rss_issue=rss_issue)
         if (advisory.issued_at != advisory.issue_at
@@ -702,6 +726,8 @@ def _collect_jtwc(get, now, jtwc_response):
         deadlines.append(advisory.valid_until_at)
         for area in advisory.areas:
             advisory_promotions.update(area.promotions)
+            advisory_dissipations.extend(AdvisoryDissipation(invest, advisory.position_at, kind.upper())
+                                         for invest in area.dissipated)
             source_times[area.group] = min(source_times[area.group], advisory.position_at)
             for code in area.warned_codes:
                 if code in advisory_codes:
@@ -710,7 +736,8 @@ def _collect_jtwc(get, now, jtwc_response):
             final_codes.update(area.final_codes)
         advisory_invests.extend(AdvisoryInvest(invest, kind.upper()) for invest in advisory.invests)
     storms.extend(_reconcile_jtwc(warning_codes, advisory_codes, final_codes,
-                                  formation_alerts, advisory_invests, advisory_promotions))
+                                  formation_alerts, advisory_invests, advisory_promotions,
+                                  advisory_dissipations))
     snapshot = StormSnapshot(tuple(storms), tuple(sorted(source_times.items())), True,
                              min(deadlines))
     return validate_snapshot(snapshot, required_groups=PROVIDER_GROUPS["jtwc"])

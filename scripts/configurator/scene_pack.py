@@ -136,6 +136,9 @@ def _scene_asset_limits(raw, scene_name=SCENE):
     return _document_asset_limits(read_scene_object(raw, scene_name), scene_name)
 
 
+NATIVE_LAYER_FIELDS = ("markers", "optional_markers", "arcs", "satellites")
+
+
 def _document_asset_limits(scene, scene_name):
     toml = scene_format(scene_name) == ".toml"
     allowed = {
@@ -208,7 +211,9 @@ def _document_asset_limits(scene, scene_name):
     maps = _fields(scene, "maps", ("day", "solid_rgb", "night", "cloud", "bump", "specular"))
     _fields(scene, "lighting", ("twilight_deg", "night_shade_percent"))
     layers = _fields(
-        scene, "layers", ("markers", "arcs", "satellites", "stars", "star_frequency", "grid")
+        scene,
+        "layers",
+        (*NATIVE_LAYER_FIELDS, "stars", "star_frequency", "grid"),
     )
     density = layers.get("star_frequency")
     if density is not None and (type(density) not in (int, float) or not 0 <= density <= 1):
@@ -232,7 +237,7 @@ def _document_asset_limits(scene, scene_name):
         ("width", "height", "transparent", "background_rgb", "background_image"),
         ("width", "height"),
     )
-    if any(layers.get(field, []) != [] for field in ("markers", "arcs", "satellites")):
+    if any(layers.get(field, []) != [] for field in NATIVE_LAYER_FIELDS):
         raise ValueError(
             "This pack version cannot contain native marker, arc or satellite records."
         )
