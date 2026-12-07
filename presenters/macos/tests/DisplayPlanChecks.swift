@@ -125,10 +125,10 @@ enum DisplayPlanChecks {
         check(plan.next() != nil, "topology notification can refresh even if backing stays identical")
 
         let aspect = try Canvas(argument: "2x1")
-        let homerFit = try CenteredFit(aspect: aspect, canvas: ultrawide,
-                                       logicalWidth: 3840, logicalHeight: 1620)
-        check(homerFit.placementArgument == "6480x3240+600+0" && homerFit.labelScaleMilli == 2000,
-              "Homer uses full height, equal side margins, and 2x glyph pixels")
+        let ultrawideFit = try CenteredFit(aspect: aspect, canvas: ultrawide,
+                                           logicalWidth: 3840, logicalHeight: 1620)
+        check(ultrawideFit.placementArgument == "6480x3240+600+0" && ultrawideFit.labelScaleMilli == 2000,
+              "Ultrawide uses full height, equal side margins, and 2x glyph pixels")
         let fourKCanvas = fourK.canvas
         let at1x = try CenteredFit(aspect: aspect, canvas: fourKCanvas,
                                   logicalWidth: 3840, logicalHeight: 2160)

@@ -33,7 +33,9 @@ existing checkout instead. For CSPICE, append `--homebrew-v2-cspice` after
 `bootstrap`. Both Homebrew formulas install `xplanet2`; choose CSPICE if you
 need JPL SPICE kernels. The kernels are not included. Without an explicit
 choice, a clean install uses the standard formula and bootstrap keeps an
-existing CSPICE-only install.
+existing CSPICE-only install. To change variants, follow the
+[explicit switch procedure](docs/management.md#switch-homebrew-variants);
+bootstrap and update do not remove the other formula.
 
 For a fresh install without setup prompts or desktop changes, clone into a
 new directory and use `./scripts/xplanet.sh install --defaults` from that
@@ -88,8 +90,9 @@ monthly_set = "world.topo"
 
 Run `./scripts/xplanet.sh earth` to update the map link. See the
 [v2 configuration guide](docs/launcher-config-migration.md) for scene selection
-and centered fit on macOS. For native 8K previews and file exports,
-set the scene's output to 7680 × 4320. In authored scenes, marker text
+and centered fit on macOS. For native 8K in the authored TOML editor or
+in renderer file exports, set the scene's output to 7680 × 4320. The legacy
+Scene Studio has a separate, lower preview limit. In authored scenes, marker text
 inherits the label font and size unless the marker row overrides them;
 icons and symbols are unaffected.
 

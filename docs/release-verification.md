@@ -83,6 +83,59 @@ These pins identify the shipped bytes. Do not carry the rehearsal results
 above forward as qualification of the final pair.
 
 
+#### Published 2.1.x and 2.2.0
+
+The full pins below come from `PACKAGE-PINS` in the named source archives.
+Published copies matched their release checksum manifests. All three used
+the same stock-source SHA-256,
+`3d7ec24110d5a12570fb43f8a93c46e85d256be815fc0ebeab3592f63caab7ff`.
+The [release pages](https://github.com/blogabe/xplanet-renderer/releases)
+carry the SHA-256 manifests for the portable assets.
+
+| Release | Renderer | Launcher | Homebrew tap merge | Assembled source SHA-256 |
+| --- | --- | --- | --- | --- |
+| [2.1.0](https://github.com/blogabe/xplanet-renderer/releases/tag/v2.1.0) | `806de78dff5b09a76ccda2f0eb2b7463f34e6ce3` | `a88f2999052850702f5174219e4a0770132d79d2` | [#46](https://github.com/blogabe/homebrew-xplanet/pull/46) (`3dcb79b`) | `cee854df6c2dbdf51e9a682b22fd8fea9e403670746e5f34f37a5858aedf56ae` |
+| [2.1.5](https://github.com/blogabe/xplanet-renderer/releases/tag/v2.1.5) | `c5ad564e69fff4f32403c0e25e96133e43dc1968` | `659f85924550c6d219813ff030d0717520e889e2` | [#47](https://github.com/blogabe/homebrew-xplanet/pull/47) (`9fddc41`) | `370319d95502ea4302d7a04deac866859546d61dd43d843e6ed11bd8fb5ea353` |
+| [2.2.0](https://github.com/blogabe/xplanet-renderer/releases/tag/v2.2.0) | `277904e29a6c03264a8e5a38038362a963fa54ab` | `34d0d993c0eb21c286e47f674188034cee0943da` | [#49](https://github.com/blogabe/homebrew-xplanet/pull/49) (`a593eab`) | `1b5dfb1b27d1e26db6db02656ee3ae0b5e2b56591b901d199cea95a38b80e5e8` |
+
+- **2.1.0:** Both Apple-silicon macOS profiles built and rendered Earth
+  from the final source. Full Homebrew install/upgrade rehearsal was on RC1,
+  not the shipped archive. Both final Linux packages passed native smoke
+  and 7680×4320 rendering on Debian 13 with glibc 2.41. Windows x64 and
+  ARM64 verified their exact ZIP and executable and produced matching Earth
+  and named-time-zone renders. Linux and Windows checks were standalone
+  renders, not managed wallpaper tests.
+- **2.1.5:** A Debian 13.8 KDE Plasma Wayland trial on x64 and ARM64
+  showed two distinct frames, handled missing optional markers, kept the
+  last good frame on a failed refresh and restored the native wallpaper on
+  SIGTERM. The final Linux archives retained byte-identical tested runtime
+  payloads; only provenance and checksum files changed. Both Apple-silicon
+  macOS profiles built and rendered from the qualified source; the final
+  source archive changed provenance only. Do not infer a Homebrew upgrade
+  pass from these builds. The later standalone Windows ZIPs and build-source
+  supplement matched `SHA256SUMS-WINDOWS` and embed the same release
+  commits in the ZIPs. No managed Windows result is claimed.
+- **2.2.0:** The exact shipped pair passed native Apple-silicon rendering and
+  file/pipe comparison, plus launcher replay preview and warm sequence export
+  in both the standard and CSPICE profiles. Both fresh Homebrew builds,
+  formula tests and 2.1.5 upgrades passed in a macOS guest with local URLs
+  for the checksum-matched source and otherwise matching production recipes.
+  This was not a guest install from the public URL; download checks were
+  separate. Homebrew pruned libraries needed by a saved 2.0.2 keg during
+  teardown; the original binary reported its version after those libraries
+  were restored. This does not establish an unattended rollback.
+  Debian 13 x64/ARM64 and Windows 11 x64/ARM64 passed native stock and
+  keyed replay checks; both Windows packages also passed file/pipe and
+  time-zone checks. Exact-pair results were local, not the older
+  counterpart-pinned CI results. These renderer and replay checks do not
+  establish a complete live desktop lifecycle qualification.
+
+The 2.2.0 Linux x64 and ARM64 binaries import glibc symbols up to
+2.34 and 2.35 respectively. These are inspected symbol floors, not
+runtime passes on distributions at those versions. No Intel macOS
+Homebrew qualification is claimed for these releases.
+
+
 ## Legacy 1.6 verification reference
 
 The following procedures apply to the C/C++ 1.6 release path, not the Xplanet 2 formulas. The renderer

@@ -19,10 +19,15 @@ PYTHONPATH=scripts python3 -m configurator.replay_bundle verify /path/to/new/ecl
 
 List every direct asset, including optional marker files if the scene names
 them. Check nested references yourself: for example, if an archived marker
-uses a custom icon or font, list that file as another `--asset`. The packer
-does not chase links in marker files, find missing inputs in an installed
-share directory, or fetch from the network. Only package scenes and assets
-you trust, and review any nested references for absolute or machine-local paths.
+uses a custom icon or font, list that file as another `--asset`. If the
+scene loads a satellite selector, also list the adjacent orbit companion,
+for example `--asset satellites/stations.tle` for the selector
+`satellites/stations` (or its `.omm.csv` companion). The packer does not
+infer these files. A bundle can verify with a missing companion, but the
+renderer will warn and skip those satellites. The packer does not chase
+links in marker files, find missing inputs in an installed share directory,
+or fetch from the network. Only package scenes and assets you trust, and
+review any nested references for absolute or machine-local paths.
 
 Replay is not a historical feed downloader. Snapshot active clouds and
 TotalMarker outputs into dated archive paths and refer to those copies in the

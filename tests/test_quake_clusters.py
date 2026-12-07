@@ -1,5 +1,4 @@
-"""Optional quake clusters: public South Bay replay and publication boundaries."""
-from pathlib import Path
+"""Optional quake clusters: synthetic catalog coverage and publication boundaries."""
 import re
 import struct
 from unittest.mock import patch
@@ -15,17 +14,27 @@ from totalmarker.state import json_bytes
 from .support import Sandbox, ScriptedTransport
 from .test_quake import NOW, feature, feed, response
 
-FIXTURE = Path(__file__).parent / "fixtures/usgs_south_bay_quakes_20261203.geojson"
 ON = "[quake]\nclusters_enabled = true\ncheck_interval_minutes = 0\n"
 
 
 class QuakeClusterTests(Sandbox):
-    def test_real_south_bay_without_mainshock(self):
-        events, generated = parse_geojson(FIXTURE.read_bytes(), 3)
-        events = [event for event in events if event.id != "ci41581136"]
+    def test_synthetic_catalog_clusters_without_mainshock(self):
+        # Independent synthetic feed. The mainshock is filtered for this
+        # case; the nearby M2.95 record must not round up into membership.
+        nearby = [feature(f"member-{i}", 3 + i / 10, lon=.01 * i, lat=0,
+                          place="Synthetic catalog") for i in range(11)]
+        background = [feature(f"background-{i}", 4.1, lon=.6 + i * .25, lat=0,
+                              place="Synthetic catalog") for i in range(16)]
+        catalog = feed(feature("mainshock", 5.01, lon=0, lat=0, place="Synthetic catalog"),
+                       feature("anchor", 4.8, lon=0, lat=0, place="Synthetic catalog"),
+                       feature("below-cutoff", 2.95, lon=.02, lat=0, place="Synthetic catalog"),
+                       *nearby, *background)
+        events, generated = parse_geojson(catalog, 3)
+        self.assertEqual(len(events), 29)
+        events = [event for event in events if event.id != "mainshock"]
         self.assertLess(max(event.magnitude for event in events), 5)
         groups = find_clusters(events, generated)
-        self.assertEqual([(g.anchor.id, g.count) for g in groups], [("ci41581512", 12)])
+        self.assertEqual([(g.anchor.id, g.count) for g in groups], [("anchor", 12)])
         self.assertEqual(find_clusters(reversed(events), generated), groups)
 
     def test_radius_is_from_anchor_and_crosses_dateline(self):
