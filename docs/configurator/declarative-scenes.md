@@ -19,6 +19,15 @@ a reopened scene. **Save copy** preserves the original, and opening a scene
 never changes the desktop selection. To find an unfinished draft with invalid
 TOML, save it with a `.scene.toml` filename or open it directly.
 
+**Camera & time** sets the projection, view latitude and longitude, and
+scene clock. **Preview changes** updates the TOML draft and renders it
+without saving or changing the desktop. Choose **Live (current UTC)** to
+leave out the fixed clock, or enter a **Fixed UTC** timestamp
+(`YYYY-MM-DDTHH:MM:SSZ`). The launcher's separate `[desktop].live` setting
+still controls the wallpaper clock. Use the TOML editor for unusual table
+layouts, advanced camera settings, or a clock with an explicit seed that
+would need to be removed for live time.
+
 You can also open a specific TOML scene, including one created by the importer.
 JSON remains supported for machine-authored scenes. The editor does not
 change older `xp.conf`/`xp.def` views or start the desktop display.

@@ -13,6 +13,8 @@ from textual.screen import ModalScreen
 from textual.widgets import Button, Footer, Input, OptionList, Static, TextArea
 from textual.widgets.option_list import Option
 
+from .camera_clock import read_controls
+from .camera_clock_ui import CameraClock
 from .declarative import SceneSession, copy_name, read_scene, source_bytes
 from .resources import safe
 from .saved_scenes import list_saved_scenes, open_saved_scene
@@ -172,6 +174,9 @@ class SceneEditor(App):
             if self.launcher_root is not None:
                 yield Button("Browse scenes", id="browse-scenes")
                 yield Button("Saved scenes", id="saved-scenes")
+            yield Button(
+                "Camera & time", id="camera-clock", disabled=self.anchor.suffix.lower() != ".toml"
+            )
         yield TextArea(self.text, id="scene-source", show_line_numbers=True)
         with Horizontal(id="scene-actions"):
             yield Button("Validate", id="validate", variant="primary")
@@ -303,8 +308,35 @@ class SceneEditor(App):
             self.action_browse_scenes()
         elif mode == "saved-scenes":
             self.action_saved_scenes()
+        elif mode == "camera-clock":
+            self.action_camera_clock()
         elif mode == "open-png":
             self.open_png()
+
+    def action_camera_clock(self):
+        if self.active_worker is not None and not self.active_worker.is_finished:
+            self.status("Wait for the current operation or cancel it with Ctrl-C.")
+            return
+        original = self.current_text()
+        try:
+            controls = read_controls(original)
+        except ValueError as exc:
+            self.status("Camera & time unavailable.", str(exc))
+            return
+        self.push_screen(
+            CameraClock(original, controls),
+            lambda updated: self.preview_camera_clock(original, updated),
+        )
+
+    def preview_camera_clock(self, original, updated):
+        if updated is None:
+            return
+        if self.current_text() != original:
+            self.status("Draft changed. Reopen Camera & time.")
+            return
+        if updated != original:
+            self.query_one("#scene-source", TextArea).load_text(updated)
+        self.start_operation("preview")
 
     def can_switch_scene(self):
         if self.active_worker is not None and not self.active_worker.is_finished:
@@ -366,6 +398,7 @@ class SceneEditor(App):
         source.load_text(text)
         source.focus()
         self.query_one("#scene-path", Static).update(safe(anchor))
+        self.query_one("#camera-clock", Button).disabled = anchor.suffix.lower() != ".toml"
         self.query_one("#save-name", Input).value = copy_name(anchor)
         self.query_one("#open-png", Button).disabled = True
         if not self.query("#review-apply"):
