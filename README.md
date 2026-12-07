@@ -23,7 +23,7 @@ You need [Homebrew](https://brew.sh/) with `trust --formula` support, plus Git,
 curl and zsh. Allow several gigabytes for maps, Git history and private runtimes.
 See [checkout size](docs/management.md#checkout-size) for the shallow-clone option.
 
-```zsh
+```sh
 /bin/zsh -c 's=$(curl -fsSL https://raw.githubusercontent.com/blogabe/Xplanet/main/scripts/xplanet.sh) && eval "$s"' -- bootstrap
 ```
 
@@ -77,9 +77,18 @@ follow Voyager 1 from launch to the heliopause in the
 your own scenes and assets offline. Replay does not download historical data.
 
 The stock scene uses the renderer package's Earth texture. To use this
-checkout's monthly Earth maps, switch to an authored scene and configure
-the map link. The [v2 configuration guide](docs/launcher-config-migration.md)
-also explains centered fit on macOS. For native 8K previews and file exports,
+checkout's monthly Earth maps, set `day = "images/earth.png"` in your authored
+scene's `[maps]` table (replace `solid_rgb` if present). Set the following in
+`config/launcher.toml`:
+
+```toml
+[maps]
+monthly_set = "world.topo"
+```
+
+Run `./scripts/xplanet.sh earth` to update the map link. See the
+[v2 configuration guide](docs/launcher-config-migration.md) for scene selection
+and centered fit on macOS. For native 8K previews and file exports,
 set the scene's output to 7680 × 4320. In authored scenes, marker text
 inherits the label font and size unless the marker row overrides them;
 icons and symbols are unaffected.
