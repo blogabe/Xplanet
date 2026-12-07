@@ -8,9 +8,9 @@ Use the [Rust renderer](https://github.com/blogabe/xplanet-renderer) for
 XP2. The [legacy 1.6.2 renderer](https://github.com/blogabe/xplanet-legacy/releases/tag/v1.6.2)
 remains available separately.
 
-The [configurator](docs/configurator/user-guide.md) lets you explore and preview
-scenes, save native configurations and explicitly select a scene for the next
-start/restart. See the [stock scenes](docs/configurator/stock-scenes.md).
+Use the [Configurator](docs/configurator/declarative-scenes.md) to browse,
+edit and preview scenes, or play the offline Voyager 1 journey from launch
+to the heliopause. Previewing a scene never changes the desktop.
 
 TotalMarker downloads cloud imagery and generates earthquake, volcano and storm
 markers, storm tracks and update labels. Optional NORAD satellite and central
