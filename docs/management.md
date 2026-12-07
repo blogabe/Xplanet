@@ -1037,13 +1037,15 @@ in this example:
 Replace `custom` with the current selection ID when changing an existing
 selection. Review and selection never start or stop the desktop. The selected
 scene supersedes the custom or reactive desktop scene and uses its own declared
-clock. Other launcher policy is unchanged. The receipt binds the renderer and
+fixed clock. For a live desktop, use the custom scene instead and enable
+`[desktop].live`. Other launcher policy is unchanged. The receipt binds the renderer and
 TOML file in this checkout; map and data files the scene references remain live.
 
 Replacing the renderer—even with identical bytes—or editing the selected file
 requires a fresh review. The launcher refuses to start or restart with a stale
-receipt instead of displaying another scene. Export a new receipt, then select
-it against the current ID. To return to the custom settings, use
+receipt instead of displaying another scene. Bare `config` still opens a
+recovery draft, not the stale selection. Reopen and review the intended scene,
+or export a new receipt and select it against the current ID. To return to the custom settings, use
 `config --use-custom-toml --expect-selected CURRENT_ID`. Managed Homebrew
 rebuilds require clearing the selection before updating; re-review afterwards.
 For interactive selection, use the [declarative scene editor](configurator/declarative-scenes.md#select-a-toml-scene-for-the-desktop).

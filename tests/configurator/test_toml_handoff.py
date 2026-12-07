@@ -10,6 +10,9 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
+
+from configurator import toml_handoff
 
 SOURCES = Path(__file__).resolve().parents[2]
 BASE = """schema_version = 1
@@ -54,7 +57,11 @@ elif a[0] == "--toml-handoff-v1":
         return {"schema": 2, "root": str(root), "scene": relative, "renderer": str(binary),
                 "source": stamp(root / relative), "binary": stamp(binary)}
     if operation == "review":
-        if tomllib.loads((root / rest[0]).read_text()).get("schema_version") != 1:
+        document = tomllib.loads((root / rest[0]).read_text())
+        if document.get("schema_version") != 1:
+            sys.exit(2)
+        if "clock" not in document:
+            print("a reviewed desktop snapshot requires clock.utc", file=sys.stderr)
             sys.exit(2)
         print(json.dumps(record(rest[0]), separators=(",", ":")))
     else:
@@ -90,6 +97,30 @@ def fixture_renderer(path):
     else:
         path.write_text(FAKE.replace("#!/usr/bin/env python3", "#!" + sys.executable, 1))
         path.chmod(0o755)
+
+
+class PublicationUncertaintyTests(unittest.TestCase):
+    def test_interruption_after_unlink_is_not_reported_as_unchanged(self):
+        with TemporaryDirectory() as path:
+            root = Path(path).resolve()
+            selector = root / "config" / toml_handoff.SELECTOR
+            selector.parent.mkdir()
+            raw = b"previous selection"
+            selector.write_bytes(raw)
+            unlink = os.unlink
+
+            def interrupted(name, **kwargs):
+                unlink(name, **kwargs)
+                if name == toml_handoff.SELECTOR:
+                    raise KeyboardInterrupt
+
+            with (
+                patch("configurator.toml_handoff.os.unlink", side_effect=interrupted),
+                self.assertRaisesRegex(toml_handoff.UncertainSelection, "--show-toml-selection"),
+            ):
+                toml_handoff.switch(root, None, toml_handoff.selection_id(raw))
+            self.assertFalse(selector.exists())
+            self.assertFalse((root / ".state/xplanet/toml-selection.lock.d").exists())
 
 
 @unittest.skipUnless(sys.platform == "darwin", "native launcher regression uses macOS tools")
@@ -160,6 +191,10 @@ class NativeTomlHandoffTests(unittest.TestCase):
         self.choose(self.receipt, "custom")
         self.assertEqual(self.selector.read_bytes(), self.receipt.read_bytes())
         self.assertIn("review current", self.call("config", "--show-toml-selection"))
+        self.assertEqual(
+            self.call("--v2-configurator-context").splitlines(),
+            [str(self.binary), "project", str(self.scene)],
+        )
         self.call("render")
         self.assertEqual(self.width(), 96)
         former = self.png.read_bytes()
@@ -173,7 +208,14 @@ class NativeTomlHandoffTests(unittest.TestCase):
         # Stale start must refuse before touching launchd.
         self.assertIn("Stale TOML Configurator review", self.call("start", status=2))
         self.assertEqual(self.png.read_bytes(), former)
-        self.assertIn(first, self.call("config", "--show-toml-selection"))
+        inspection = self.call("config", "--show-toml-selection")
+        self.assertIn(first, inspection)
+        self.assertIn("Recorded scene (not verified): config/candidate.toml", inspection)
+        self.assertEqual(
+            self.call("--v2-configurator-context").splitlines(),
+            [str(self.binary), "recovery", str(self.custom)],
+        )
+        self.assertEqual(self.selector.read_bytes(), self.receipt.read_bytes())
         self.assertIn("Stale TOML Configurator review", self.choose(self.receipt, first, status=2))
         second_receipt = self.root / "fresh.json"
         second = self.review(second_receipt)
@@ -185,6 +227,27 @@ class NativeTomlHandoffTests(unittest.TestCase):
         self.call("config", "--use-custom-toml", "--expect-selected", second)
         self.call("render")
         self.assertEqual(self.width(), 64)
+
+    def test_review_requires_fixed_clock_while_editor_can_preview_live(self):
+        self.scene.write_text(BASE.replace('[clock]\nutc = "2026-12-05T00:00:00Z"\n', ""))
+        self.assertIn(
+            "requires clock.utc",
+            self.call(
+                "config", "--review-toml-handoff", self.scene, "--receipt", self.receipt, status=2
+            ),
+        )
+        self.assertFalse(self.receipt.exists())
+        self.assertFalse(self.selector.exists())
+
+    def test_selection_lock_is_preserved_and_inspectable(self):
+        self.review(self.receipt)
+        lock = self.root / ".state/xplanet/toml-selection.lock.d"
+        lock.mkdir(mode=0o700)
+        identity = lock.stat().st_ino
+        self.assertIn("--show-toml-selection", self.choose(self.receipt, "custom", status=2))
+        self.assertEqual(lock.stat().st_ino, identity)
+        self.assertFalse(self.selector.exists())
+        self.assertIn("Desktop selection: custom", self.call("config", "--show-toml-selection"))
 
     def test_scene_changes_and_legacy_conflicts_are_refused(self):
         first = self.review(self.receipt)

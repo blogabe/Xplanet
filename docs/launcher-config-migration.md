@@ -104,4 +104,7 @@ the saved scene and the effective renderer. The launcher verifies that
 receipt without the Configurator or its Python environment. A changed
 scene, a replaced renderer (even with identical bytes), or an old
 pre-native receipt requires a fresh review and explicit Apply. Restart
-refuses before stopping the current desktop in these cases.
+refuses before stopping the current desktop in these cases. Bare `config`
+opens a recovery draft without replacing the receipt. See [desktop
+selection recovery](configurator/declarative-scenes.md#select-a-toml-scene-for-the-desktop)
+to reopen and apply the intended scene.

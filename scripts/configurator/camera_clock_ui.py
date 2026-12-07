@@ -51,7 +51,7 @@ class CameraClock(ModalScreen[str | None]):
                 yield Input(settings.latitude, id="camera-latitude")
                 yield Label("View longitude (°); east is positive")
                 yield Input(settings.longitude, id="camera-longitude")
-                yield Label("Scene clock (desktop timing is set separately)")
+                yield Label("Scene clock (Desktop Apply requires Fixed UTC)")
                 yield Select(
                     (("Live (current UTC)", "live"), ("Fixed UTC", "fixed")),
                     value="live" if settings.live else "fixed",

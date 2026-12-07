@@ -226,19 +226,42 @@ v2_homebrew_bound_formula() {
     REPLY="$found"
 }
 
+# Native verification is authoritative for the desktop, not just a UI hint.
+v2_verified_selection() {
+    local reviewed
+    reviewed=$("$XPLANET_BIN" --toml-handoff-v1 verify "$project_root") || return 1
+    [[ "$reviewed" == "$project_root/"*.toml && "$reviewed" != *[[:cntrl:]]* &&
+       -f "$reviewed" && ! -L "$reviewed" && "${reviewed:A}" == "$reviewed" ]] ||
+        return 1
+    REPLY="$reviewed"
+}
+
 v2_desktop_command() {
-    local at="${1:-}"
+    local at="${1:-}" caller="${2:-desktop}"
+    V2_CONFIGURATOR_RECOVERY=false
     local legacy="$project_root/config/desktop.scene" selector="$project_root/config/desktop-v2.scene"
     [[ ! -e "$legacy" && ! -L "$legacy" ]] ||
         fail "legacy Configurator scene selection is not supported by the TOML desktop; return to custom configuration explicitly before starting"
     v2_load_policy
     if [[ -e "$selector" || -L "$selector" ]]; then
         XPLANET_BIN=${XPLANET_BIN:A}
-        V2_SCENE=$("$XPLANET_BIN" --toml-handoff-v1 verify "$project_root") ||
-            fail "TOML selection could not be verified; no custom scene was substituted"
-        [[ "$V2_SCENE" == "$project_root/"*.toml && "$V2_SCENE" != *[[:cntrl:]]* &&
-           -f "$V2_SCENE" && ! -L "$V2_SCENE" && "${V2_SCENE:A}" == "$V2_SCENE" ]] ||
-            fail "native TOML receipt did not return a real checkout scene"
+        if [[ "$caller" == configurator ]]; then
+            if ! v2_verified_selection 2>/dev/null; then
+                # Open a draft from the policy base or starter, never from
+                # metadata in an unverified receipt. No desktop args emitted.
+                V2_CONFIGURATOR_RECOVERY=true
+                if [[ "$V2_SCENE_ROOT" != "$project_root" ||
+                      ! -f "$V2_SCENE" || -L "$V2_SCENE" ||
+                      "${V2_SCENE:A}" != "$V2_SCENE" ]]; then
+                    V2_SCENE="$project_root/config/configurator-start.scene.toml"
+                fi
+                return 0
+            fi
+        else
+            v2_verified_selection ||
+                fail "TOML selection could not be verified; no custom scene was substituted"
+        fi
+        V2_SCENE="$REPLY"
         V2_REACTIVE=''
         V2_SCENE_ROOT="$project_root"
         V2_REVIEW_ROOT="$project_root"

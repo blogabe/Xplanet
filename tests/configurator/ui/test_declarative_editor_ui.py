@@ -1,6 +1,8 @@
 """Opt-in declarative editor interactions with the pinned Textual runtime."""
 
 import asyncio
+from contextlib import redirect_stdout
+import io
 import json
 import shutil
 import struct
@@ -8,12 +10,14 @@ import sys
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from textual.css.query import NoMatches
 from textual.widgets import Button, Input, Static, TextArea
 
 from configurator.declarative import DEFAULT_SOURCE, DEFAULT_TOML_SOURCE
-from configurator.declarative_ui import SceneEditor
+from configurator.declarative_ui import report_editor_outcome, SceneEditor
+from configurator.selection import UncertainSelection
 from tests.configurator.test_declarative_editor import fake_renderer
 from tests.configurator.test_toml_handoff import BASE, SOURCES, fixture_renderer
 
@@ -93,6 +97,34 @@ class DeclarativeEditorUITest(unittest.IsolatedAsyncioTestCase):
             finally:
                 await app.session.close()
 
+    async def test_uncertain_apply_is_preserved_through_save_and_exit(self):
+        with tempfile.TemporaryDirectory() as path:
+            root = Path(path).resolve()
+            anchor = root / "scene.toml"
+            anchor.write_text(BASE)
+            app = SceneEditor(anchor, BASE, fake_renderer(root), launcher_root=root)
+            try:
+                async with app.run_test(size=(106, 34)) as pilot:
+                    with patch(
+                        "configurator.toml_handoff.switch",
+                        side_effect=UncertainSelection("Injected interruption"),
+                    ):
+                        app.finish_apply(True, b"receipt", "custom", BASE)
+                    report = str(app.query_one("#scene-report", Static).content)
+                    self.assertIn("--show-toml-selection", report)
+                    await pilot.click("#save")
+                    await app.active_worker.wait()
+                    status = str(app.query_one("#scene-status", Static).content)
+                    self.assertIn("Previous Apply still needs inspection", status)
+                    self.assertTrue(app.last_saved_result.is_file())
+                    output = io.StringIO()
+                    with redirect_stdout(output):
+                        self.assertEqual(report_editor_outcome(app), 5)
+                    self.assertIn("Apply result uncertain", output.getvalue())
+                    self.assertNotIn("Desktop unchanged", output.getvalue())
+            finally:
+                await app.session.close()
+
     @unittest.skipUnless(sys.platform == "darwin", "requires the native launcher")
     async def test_review_cancel_refuse_stale_then_apply_saved_toml(self):
         with tempfile.TemporaryDirectory(dir="/private/tmp") as path:
@@ -116,6 +148,16 @@ class DeclarativeEditorUITest(unittest.IsolatedAsyncioTestCase):
                 async with app.run_test(size=(106, 34)) as pilot:
                     await pilot.click("#review-apply")
                     await app.active_worker.wait()
+                    async with asyncio.timeout(10):
+                        while True:
+                            await pilot.pause()
+                            try:
+                                summary = app.screen.query_one("#apply-review-summary", Static)
+                            except NoMatches:
+                                await asyncio.sleep(0.01)
+                                continue
+                            break
+                    self.assertIn("Fixed UTC: 2026-12-05T00:00:00Z", str(summary.content))
                     await self.click_review_dialog(pilot, "#cancel-apply")
                     self.assertFalse(selector.exists())
 

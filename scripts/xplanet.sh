@@ -269,10 +269,11 @@ case "$switch" in
     --v2-configurator-context)
         [[ $# == 1 ]] || fail "--v2-configurator-context takes no arguments"
         v2_desktop_requested || fail "this checkout has not opted into v2 TOML scenes"
-        v2_desktop_command
-        # Read-only: use the same policy and verified selection as the desktop.
+        v2_desktop_command "" configurator
         # A stock scene is in the installed keg, not an editable project file.
-        if [[ "$V2_SCENE_ROOT" != "$project_root" ]]; then
+        if [[ "$V2_CONFIGURATOR_RECOVERY" == true ]]; then
+            print -rl -- "${XPLANET_BIN:A}" recovery "$V2_SCENE"
+        elif [[ "$V2_SCENE_ROOT" != "$project_root" ]]; then
             print -rl -- "${XPLANET_BIN:A}" stock
         elif [[ -n "$V2_REACTIVE" ]]; then
             print -rl -- "${XPLANET_BIN:A}" reactive "$V2_SCENE"
