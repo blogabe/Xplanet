@@ -244,7 +244,9 @@ class NativeTomlHandoffTests(unittest.TestCase):
         lock = self.root / ".state/xplanet/toml-selection.lock.d"
         lock.mkdir(mode=0o700)
         identity = lock.stat().st_ino
-        self.assertIn("--show-toml-selection", self.choose(self.receipt, "custom", status=2))
+        refusal = self.choose(self.receipt, "custom", status=2)
+        self.assertIn("--show-toml-selection", refusal)
+        self.assertIn("docs/configurator/declarative-scenes.md", refusal)
         self.assertEqual(lock.stat().st_ino, identity)
         self.assertFalse(self.selector.exists())
         self.assertIn("Desktop selection: custom", self.call("config", "--show-toml-selection"))

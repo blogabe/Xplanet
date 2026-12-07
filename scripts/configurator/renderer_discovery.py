@@ -114,6 +114,7 @@ def default_authored_context(root, explicit=None):
                 "Desktop selection could not be verified and was left in place. "
                 "Desktop startup is blocked until you review and Apply again, or explicitly "
                 "return to custom settings. This is a recovery draft, not the selected scene. "
+                "Inspect the saved receipt with config --show-toml-selection. "
                 "Open your scene with Saved scenes, or reopen with "
                 'config --scene FILE --project-root "$PWD".'
             )

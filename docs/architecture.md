@@ -63,10 +63,11 @@ sampled clock identifies an attempt; it is not a per-request network audit trail
 | Code, docs, tests, `config/*.example`, launchd examples | Shipped versioned inputs |
 | Personal config and `.plist` files | User-owned, preserved by setup, excluded from source |
 | `config/scenes/` | User-owned named native scene library and associated frozen data; explicit new-copy saves |
-| `config/desktop.scene` | Explicit selected-for-next-start reference; absence preserves custom configuration behavior |
+| `config/desktop-v2.scene` | Reviewed TOML selection for the next explicit start/restart; absence leaves the custom policy in effect |
+| `config/desktop.scene` | Historical 1.x selector; clear explicitly before using v2 |
 | `.state/xplanet/scenes/` | Retained tool-managed scene revisions; validate native/resource hashes, not disposable cache |
 | `.state/configurator/venv/` | Explicitly prepared isolated UI runtime; separately replaceable |
-| `.state/configurator/drafts/` | Private recoverable user drafts; preserve separately from runtime rebuilds |
+| `.state/configurator/drafts/` | Historical 1.x private drafts, if present; preserve during runtime rebuilds |
 | `.state/configurator/binary-evidence.json` | Bounded historical binary-support cache; not proof of running scene |
 | `maps/` | Committed static imagery; optional map selection, shipped with the checkout |
 | `images/`, `markers/`, `arcs/`, `satellites/` | Generated display inputs; preserve last-good output on failure |
@@ -179,7 +180,7 @@ Renderer support evidence is an explicit stdlib diagnostic implemented in the
 configurator module and dispatched by zsh. It shares the strict capability parser
 and owned-process cleanup with scene diagnostics; the private cache is historical
 evidence only. Management reads a bounded summary without Python or executable
-probes; lifecycle never imports this code. See [diagnostic boundaries](configurator/diagnostics.md#renderer-support-outside-the-studio).
+probes; lifecycle never imports this code. See [diagnostic boundaries](configurator/diagnostics.md#renderer-support-outside-the-editor).
 
 `lib/xplanet/lifecycle.zsh` supplies a per-user native advisory lock for the public
 Start/Stop/Restart operations. The foreground renderer does not hold it; Restart

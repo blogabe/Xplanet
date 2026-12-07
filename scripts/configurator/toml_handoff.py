@@ -186,7 +186,7 @@ def switch(root, raw, expected):
         raise ValueError(
             "Another TOML selection may be in progress. Run "
             f"{INSPECT_SELECTION}. If no Apply or selection command is running, "
-            "see the Configurator guide for recovering an empty stale lock."
+            "see docs/configurator/declarative-scenes.md (selection lock recovery)."
         ) from exc
     identity = lock.lstat()
     publication_started = False

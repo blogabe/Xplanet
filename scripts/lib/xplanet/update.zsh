@@ -287,10 +287,10 @@ guard_update_scene_selection() {
     local selector="$project_root/config/desktop.scene"
     local toml_selector="$project_root/config/desktop-v2.scene"
     if [[ -e "$toml_selector" || -L "$toml_selector" ]]; then
-        fail "a TOML Configurator scene is selected. Use 'config --show-toml-selection' and explicitly clear it with --use-custom-toml before a managed rebuild; then re-review. The selection and renderer were not changed."
+        fail "a TOML Configurator scene is selected. Use 'config --show-toml-selection' and then 'config --use-custom-toml --expect-selected CURRENT_ID' with the displayed ID before a managed rebuild; then re-review. The selection and renderer were not changed."
     fi
     if [[ -e "$selector" || -L "$selector" ]]; then
-        fail "a Configurator scene is selected and may be bound to the renderer Homebrew is about to replace. Use 'config --show-selection' and explicitly return to the custom configuration before updating; re-review and select the scene again after rebuilding. The selection and renderer were not changed."
+        fail "a Configurator scene is selected and may be bound to the renderer Homebrew is about to replace. Use 'config --show-selection' then 'config --use-legacy --expect-selected CURRENT_ID' with the displayed ID before updating. For v2, review and Apply your TOML scene after rebuilding. The selection and renderer were not changed."
     fi
 }
 

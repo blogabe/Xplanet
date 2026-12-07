@@ -517,7 +517,7 @@ wallpaper cache entries. The managed desktop no longer uses those setters.
 For suspected build/support problems, use `scripts/xplanet.sh diagnostics` explicitly;
 `diagnostics --show` reads the last evidence without running Xplanet. Before setup,
 `diagnostics --renderer /absolute/path/to/xplanet` inspects a deliberate local choice.
-See [renderer support evidence and limits](configurator/diagnostics.md#renderer-support-outside-the-studio).
+See [renderer support evidence and limits](configurator/diagnostics.md#renderer-support-outside-the-editor).
 Management's binary line is historical evidence, not a current/running build check.
 Setup and normal start do not automatically run this diagnostic. Saved TotalMarker
 health describes data sources, not compiled renderer capabilities.
@@ -748,7 +748,7 @@ history is less useful for development and historical comparisons.
 - Configurator unavailable: run `scripts/xplanet.sh config --prepare` to prepare
   a missing environment directly. For an existing environment that is no longer
   ready, follow the [Configurator guide](configurator/user-guide.md)
-  to rebuild it without losing drafts. Updates never install UI dependencies.
+  to replace only the UI environment. Keep saved scenes and any historical drafts. Updates never install UI dependencies.
 - Missing or changed selected revision: use `config --show-toml-selection`, reopen the saved scene explicitly
   and review/select it again. There is no silent fallback.
 - Accepted start without a visible desktop: check `logs/xplanet-error.log`.
@@ -868,13 +868,12 @@ rebuilt renderer before the desktop restarts or starts. Other unknown flags requ
 
 If a Configurator scene is selected, an update that needs a rebuild stops
 before moving the launcher or replacing the renderer. A reviewed scene binds
-the old executable path and hash; it is not silently rebound. Use
-`./scripts/xplanet.sh config --show-selection` to get the current revision ID,
-then explicitly return to custom configuration with
-`./scripts/xplanet.sh config --use-legacy --expect-selected CURRENT_ID`.
-Run `update`, re-review and select the saved scene with the new renderer,
-then explicitly restart. The saved scene is not deleted.
-See [Apply and guarded recovery](configurator/apply-design.md#restore-and-failures).
+the old executable path and hash; it is not silently rebound. For v2, use
+`./scripts/xplanet.sh config --show-toml-selection` to get the current ID,
+then run `./scripts/xplanet.sh config --use-custom-toml --expect-selected CURRENT_ID`.
+Run `update`, re-review and Apply the saved scene with the new renderer,
+then explicitly restart. The saved scene is not deleted. For a leftover
+1.x selector, see [migration and rollback](launcher-config-migration.md).
 
 A direct Homebrew upgrade or reinstall can remove the executable that the
 running fileless helper uses. For a custom configuration, run

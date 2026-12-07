@@ -5,7 +5,9 @@ asset references. It is not a rendered preview. **Preview** shows the
 last successful PNG until a new render succeeds. See the
 [editor guide](declarative-scenes.md) for bounds and asset roots.
 
-## Renderer support outside the studio
+<a id="renderer-support-outside-the-studio"></a>
+
+## Renderer support outside the editor
 
 From the checkout, explicitly capture the renderer selected for the next desktop
 start (immutable scene selection wins, otherwise the trusted legacy xp.def):

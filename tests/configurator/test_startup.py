@@ -54,6 +54,7 @@ class StartupTests(unittest.TestCase):
         self.assertIn("left in place", note)
         self.assertIn("not the selected scene", note)
         self.assertIn("--project-root", note)
+        self.assertIn("config --show-toml-selection", note)
 
     def test_context_timeout_handles_partial_stderr(self):
         (self.root / "config/launcher.toml").touch()
