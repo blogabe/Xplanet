@@ -51,6 +51,21 @@ install_xplanet() {
     fi
     brew_bin=$(command -v brew) || fail "Homebrew is required for install"
     [[ "$brew_bin" == /* && -x "$brew_bin" ]] || fail "Homebrew must be an executable on PATH"
+    # Refuse a cross-keg request before brew can build/link anything. Setup
+    # honors an existing private renderer binding and will not replace it.
+    local binding="$project_root/.state/xplanet/renderer.path"
+    if [[ "$package_binary" == xplanet2 && ( -e "$binding" || -L "$binding" ) ]]; then
+        local selected_prefix selected_renderer
+        if ! v2_policy_binary; then
+            install_failed 'Cannot verify the saved renderer binding. Nothing was installed; see Switch Homebrew variants in docs/management.md.'
+        fi
+        selected_renderer="${REPLY:A}"
+        if ! selected_prefix=$(HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" --prefix --installed "$package_formula" 2>/dev/null) ||
+           ! v2_homebrew_package_layout "$selected_prefix" ||
+           [[ "${selected_prefix:A}/libexec/bin/xplanet2" != "$selected_renderer" ]]; then
+            install_failed 'The selected formula differs from the saved renderer. Nothing was installed. Use update to keep your current renderer, or follow Switch Homebrew variants in docs/management.md.'
+        fi
+    fi
     install_renderer "$@" || return $?
     if [[ "${local_package:-v1}" == v2 ]]; then
         prefix=$(HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" --prefix --installed "$package_formula") ||

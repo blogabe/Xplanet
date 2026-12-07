@@ -998,27 +998,48 @@ selects the legacy install in an unconverted checkout.
 
 ### Switch Homebrew variants
 
-The standard and CSPICE formulas install the same command; Homebrew
-does not let them coexist. An ordinary update keeps your current variant.
-The launcher never uninstalls the other variant for you.
+The published 2.2.0 standard and CSPICE formulas both install
+`xplanet2`. They cannot both be linked. An ordinary update keeps the
+formula in the saved binding. The launcher does not unlink, uninstall,
+or replace that binding for you.
 
-To switch an existing checkout from standard to CSPICE, back up your
-configuration, stop the desktop if running, then run these steps in order
-from that checkout. Stop if any step fails.
+To switch variants, first back up the checkout's personal configuration
+and stop its desktop. If you have a reviewed scene selected, note it
+and return to custom using its exact current selection ID before the
+switch. The new renderer needs a fresh review.
+
+From that checkout, confirm the rollback path does not already exist
+before moving the binding. For example, to switch from standard to
+CSPICE on the 2.2.0 tap:
 
 ```zsh
-./scripts/xplanet.sh stop
-brew uninstall blogabe/xplanet/xplanet2
-./scripts/xplanet.sh install --homebrew-v2-cspice --defaults
+./scripts/xplanet.sh stop &&
+  brew unlink blogabe/xplanet/xplanet2 &&
+  test ! -e .state/xplanet/renderer.path.before-switch &&
+  test ! -L .state/xplanet/renderer.path.before-switch &&
+  mv -n .state/xplanet/renderer.path .state/xplanet/renderer.path.before-switch &&
+  test ! -e .state/xplanet/renderer.path &&
+  ./scripts/xplanet.sh install --homebrew-v2-cspice --defaults
 ```
 
-Verify `xplanet2 -version` lists CSPICE, then start the desktop if desired.
-The install records the newly selected Homebrew binding and leaves existing
-personal configuration files in place. If a reviewed scene is refused
-after the switch, review and select it again against the new renderer
-before starting. To switch back, uninstall
-`blogabe/xplanet/xplanet2-cspice` and use `--homebrew-v2 --defaults`
-in the install step instead.
+If there is no saved binding, omit the binding-move commands. If the
+old formula was never linked, you do not need to unlink it. Swap the
+formula names and use `--homebrew-v2 --defaults` when switching the
+other way. With a custom `[renderer].path` in `launcher.toml`, confirm
+it names the intended new renderer before setup: the launcher refuses
+to silently change this policy.
+
+Verify the intended features with `xplanet2 -version`, verify the
+scene, and re-review a fixed scene before starting it. If installation
+fails, keep the desktop stopped, unlink the newly selected formula if
+linked, relink the previous one and restore the saved binding. Do not
+uninstall the old keg until the new setup is confirmed. Do not change
+the separate 1.6.2 `xplanet` formula.
+
+The full-build release plan makes the canonical `xplanet2` formula
+include CSPICE. Until the tap actually publishes that update, use the
+2.2.0 variant above for SPICE. A move from the old CSPICE keg to the
+canonical one follows the same explicit switch and re-review procedure.
 
 ### Select a reviewed TOML desktop scene (Xplanet 2)
 
