@@ -111,9 +111,13 @@ def default_authored_context(root, explicit=None):
             raise ValueError("The configured TOML scene is not inside this checkout.")
         if mode == "recovery":
             reason = next(
-                (line.removeprefix("xplanet recovery: ")
-                 for line in (result.stderr or "").splitlines()
-                 if line.startswith("xplanet recovery: ") and line.isprintable() and len(line) <= 160),
+                (
+                    line.removeprefix("xplanet recovery: ")
+                    for line in (result.stderr or "").splitlines()
+                    if line.startswith("xplanet recovery: ")
+                    and line.isprintable()
+                    and len(line) <= 160
+                ),
                 "",
             )
             note = (

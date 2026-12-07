@@ -213,8 +213,12 @@ class NativeTomlHandoffTests(unittest.TestCase):
         self.assertIn("Recorded scene (not verified): config/candidate.toml", inspection)
         self.assertEqual(
             self.call("--v2-configurator-context").splitlines(),
-            [str(self.binary), "recovery", str(self.custom),
-             "xplanet recovery: The renderer or the reviewed scene changed."],
+            [
+                str(self.binary),
+                "recovery",
+                str(self.custom),
+                "xplanet recovery: The renderer or the reviewed scene changed.",
+            ],
         )
         self.assertEqual(self.selector.read_bytes(), self.receipt.read_bytes())
         self.assertIn("Stale TOML Configurator review", self.choose(self.receipt, first, status=2))
