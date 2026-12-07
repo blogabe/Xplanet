@@ -12,6 +12,13 @@ Mars, Titan or Venus scene. Preview uses the checkout's existing assets.
 never overwrites the template or activates the desktop. Save any current
 edits before browsing another scene.
 
+Choose **Saved scenes** to reopen a scene from the checkout's `config/`
+directory. The picker omits settings files and shipped examples; it does not
+look for scenes outside `config/`. Use **Validate** or **Preview** to check
+a reopened scene. **Save copy** preserves the original, and opening a scene
+never changes the desktop selection. To find an unfinished draft with invalid
+TOML, save it with a `.scene.toml` filename or open it directly.
+
 You can also open a specific TOML scene, including one created by the importer.
 JSON remains supported for machine-authored scenes. The editor does not
 change older `xp.conf`/`xp.def` views or start the desktop display.

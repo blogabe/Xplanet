@@ -5,14 +5,17 @@ import hashlib
 import subprocess
 from pathlib import Path
 
+from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
-from textual.widgets import Button, Footer, Input, Static, TextArea
+from textual.widgets import Button, Footer, Input, OptionList, Static, TextArea
+from textual.widgets.option_list import Option
 
 from .declarative import SceneSession, copy_name, read_scene, source_bytes
 from .resources import safe
+from .saved_scenes import list_saved_scenes, open_saved_scene
 from .scene_gallery import GALLERY, gallery_draft
 from .selection import UncertainSelection
 from . import toml_handoff
@@ -57,6 +60,40 @@ class BrowseScenes(ModalScreen[str | None]):
     def on_button_pressed(self, event):
         key = event.button.id.removeprefix("gallery-")
         self.dismiss(key if key in GALLERY else None)
+
+    def key_escape(self):
+        self.dismiss(None)
+
+
+class SavedScenes(ModalScreen[str | None]):
+    CSS = """
+    SavedScenes { align: center middle; }
+    SavedScenes Vertical { width: 70; max-width: 95%; height: 65%; max-height: 24;
+        border: round $accent; padding: 1 2; background: $surface; }
+    SavedScenes OptionList { height: 1fr; }
+    SavedScenes Button { width: 100%; }
+    """
+
+    def __init__(self, names):
+        super().__init__()
+        self.names = names
+
+    def compose(self) -> ComposeResult:
+        with Vertical():
+            if self.names:
+                yield Static("Open a saved TOML from this checkout's config/ directory.")
+                yield OptionList(
+                    *(Option(Text(name), id=name) for name in self.names), id="saved-options"
+                )
+            else:
+                yield Static("No saved scenes. Browse a shipped scene and save a copy first.")
+            yield Button("Cancel", id="saved-cancel")
+
+    def on_option_list_option_selected(self, event):
+        self.dismiss(event.option_id)
+
+    def on_button_pressed(self, event):
+        self.dismiss(None)
 
     def key_escape(self):
         self.dismiss(None)
@@ -134,6 +171,7 @@ class SceneEditor(App):
             yield Static(safe(self.anchor), id="scene-path", markup=False)
             if self.launcher_root is not None:
                 yield Button("Browse scenes", id="browse-scenes")
+                yield Button("Saved scenes", id="saved-scenes")
         yield TextArea(self.text, id="scene-source", show_line_numbers=True)
         with Horizontal(id="scene-actions"):
             yield Button("Validate", id="validate", variant="primary")
@@ -263,34 +301,67 @@ class SceneEditor(App):
             self.action_close_scene()
         elif mode == "browse-scenes":
             self.action_browse_scenes()
+        elif mode == "saved-scenes":
+            self.action_saved_scenes()
         elif mode == "open-png":
             self.open_png()
 
-    def action_browse_scenes(self):
+    def can_switch_scene(self):
         if self.active_worker is not None and not self.active_worker.is_finished:
             self.status("Wait for the current operation or cancel it with Ctrl-C.")
         elif self.current_text() != self.saved_text:
             self.status("Save a copy of your current edits before browsing scenes.")
         else:
+            return True
+        return False
+
+    def action_browse_scenes(self):
+        if self.can_switch_scene():
             self.push_screen(BrowseScenes(), self.choose_gallery_scene)
 
     def choose_gallery_scene(self, key):
         if key is not None:
-            self.active_worker = self.run_worker(self.open_gallery_draft(key), exclusive=True)
+            self.active_worker = self.run_worker(
+                self.open_browsed_scene(key, shipped=True), exclusive=True
+            )
 
-    async def open_gallery_draft(self, key):
+    def action_saved_scenes(self):
+        if self.can_switch_scene():
+            self.active_worker = self.run_worker(self.show_saved_scenes(), exclusive=True)
+
+    async def show_saved_scenes(self):
         try:
-            anchor, text = gallery_draft(self.launcher_root, key)
+            names = await asyncio.to_thread(list_saved_scenes, self.launcher_root)
+        except (OSError, ValueError) as exc:
+            self.status("Could not list saved scenes.", str(exc))
+            return
+        if self.current_text() != self.saved_text:
+            self.status("Save a copy of your current edits before browsing scenes.")
+            return
+        self.push_screen(SavedScenes(names), self.choose_saved_scene)
+
+    def choose_saved_scene(self, name):
+        if name is not None:
+            self.active_worker = self.run_worker(
+                self.open_browsed_scene(name, shipped=False), exclusive=True
+            )
+
+    async def open_browsed_scene(self, choice, *, shipped):
+        try:
+            if shipped:
+                anchor, text = gallery_draft(self.launcher_root, choice)
+            else:
+                anchor, text = open_saved_scene(self.launcher_root, choice)
             session = SceneSession(anchor, self.session.renderer, self.launcher_root)
         except (OSError, ValueError) as exc:
-            self.status("Could not open the shipped scene.", str(exc))
+            self.status(f"Could not open the {'shipped' if shipped else 'saved'} scene.", str(exc))
             return
         old_session = self.session
         self.session = session
         self.anchor = anchor
         self.saved_text = text
         self.last_save = None
-        self.gallery_unsaved = True
+        self.gallery_unsaved = shipped
         source = self.query_one("#scene-source", TextArea)
         source.load_text(text)
         source.focus()
@@ -301,7 +372,12 @@ class SceneEditor(App):
             await self.query_one("#scene-actions", Horizontal).mount(
                 Button("Review desktop Apply", id="review-apply"), before="#exit"
             )
-        self.status("Shipped scene opened as a draft. Preview or save a copy; desktop unchanged.")
+        if shipped:
+            self.status(
+                "Shipped scene opened as a draft. Preview or save a copy; desktop unchanged."
+            )
+        else:
+            self.status("Saved scene opened. Edits need a new copy; desktop unchanged.")
         await old_session.close()
 
     def open_png(self):
