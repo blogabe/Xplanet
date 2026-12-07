@@ -110,6 +110,15 @@ esac
         self.assertFalse((self.config / "xp.conf").exists())
         self.assertIn("brew trust --formula blogabe/xplanet/xplanet2", self.trace.read_text())
 
+    def test_retired_cspice_option_points_to_explicit_switch(self):
+        self.prepare_managed_v2_install("xplanet2-cspice")
+        (self.v2_prefix / "xplanet2-cspice.rb").unlink()
+        result = self.run_install_v2("--homebrew-v2-cspice")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("Switch Homebrew variants", result.stderr)
+        self.assertNotIn("trust --formula", self.trace.read_text())
+        self.assertNotIn("build-from-source", self.trace.read_text())
+
     def test_managed_v2_cspice_uses_its_own_formula_without_touching_stable(self):
         self.prepare_managed_v2_install("xplanet2-cspice")
         stable = (self.prefix / "bin/xplanet").read_bytes()

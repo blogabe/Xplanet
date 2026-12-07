@@ -42,7 +42,7 @@ management_prerequisites() {
         fi
         print -- "Fresh checkout: use the standard blogabe/xplanet/xplanet2 package."
         print -- "This leaves any installed 1.6.2 package alone."
-        print -- "For CSPICE instead, cancel and run './scripts/xplanet.sh install --homebrew-v2-cspice --defaults'."
+        print -- "Starting with 2.2.1, xplanet2 includes CSPICE; no separate formula is needed."
         if ! management_confirm "Continue with Xplanet 2 installation and setup?"; then
             management_set_result cancelled "Dependency installation was not started."
             return 3

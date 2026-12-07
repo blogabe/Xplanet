@@ -56,6 +56,8 @@ if os.environ.get("HOMEBREW_NO_AUTO_UPDATE") != "1":
 prefix = Path(os.environ["BOOT_BREW_PREFIX"])
 if args == ["--prefix"]:
     print(prefix)
+elif args == ["--repository", "blogabe/xplanet"]:
+    print(prefix / "tap")
 elif len(args) == 3 and args[:2] == ["--prefix", "--installed"]:
     if args[2] not in ("blogabe/xplanet/xplanet2", "blogabe/xplanet/xplanet2-cspice"):
         raise SystemExit("unexpected formula name")
@@ -300,6 +302,27 @@ raise SystemExit(subprocess.call(
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.home / "install-options").read_text().splitlines(),
                          ["--homebrew-v2-cspice", "--defaults"])
+
+    def test_bare_bootstrap_does_not_choose_a_retired_formula(self):
+        self.installed_formula("xplanet2-cspice", linked=True)
+        tap = self.brew_prefix / "tap"
+        tap.mkdir()
+        (tap / "xplanet2.rb").touch()
+        result = self.run_bootstrap()
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("xplanet2-cspice is retired", result.stderr)
+        self.assertFalse((self.home / ".xplanet").exists())
+        self.assertTrue((self.brew_prefix / "bin/xplanet2").is_symlink())
+
+    def test_bootstrap_can_keep_canonical_with_retired_rollback_keg(self):
+        self.installed_formula("xplanet2-cspice")
+        self.installed_formula("xplanet2", linked=True)
+        tap = self.brew_prefix / "tap"
+        tap.mkdir()
+        (tap / "xplanet2.rb").touch()
+        result = self.run_bootstrap()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.home / "install-options").read_text(), "--homebrew-v2\n")
 
     def test_bootstrap_keeps_linked_cspice_over_unlinked_standard(self):
         self.installed_formula("xplanet2")

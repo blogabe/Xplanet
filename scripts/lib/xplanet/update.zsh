@@ -337,6 +337,11 @@ update_tap_formula() {
     "$brew_bin" update || fail "Homebrew could not update its taps; the launcher checkout was not advanced"
     tap_root=$(HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" --repository blogabe/xplanet) ||
         fail "the blogabe/xplanet tap is unavailable"
+    if [[ "$package_formula" == blogabe/xplanet/xplanet2-cspice && "$tap_root" == /* &&
+          -f "$tap_root/xplanet2.rb" && ! -e "$tap_root/xplanet2-cspice.rb" &&
+          ! -e "$tap_root/Formula/xplanet2-cspice.rb" && ! -e "$tap_root/HomebrewFormula/xplanet2-cspice.rb" ]]; then
+        fail "xplanet2-cspice is retired on this tap. Follow Switch Homebrew variants in docs/management.md to use xplanet2. No renderer or launcher checkout was changed."
+    fi
     prefix=$(HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" --prefix --installed "$package_formula") ||
         fail "the tap's Xplanet formula is not installed; use install"
     formula_path=$(HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" formula "$package_formula") ||

@@ -222,6 +222,16 @@ v2_homebrew_bound_formula() {
            "$(build_option_json "$prefix/INSTALL_RECEIPT.json" source.path)" == */"${formula:t}.rb" ]] || continue
         found="$formula"
     done
+    # Homebrew may no longer resolve a retired recipe. The saved renderer
+    # and the installed receipt still identify the retained historical keg.
+    if [[ -z "$found" && "$renderer" == */libexec/bin/xplanet2 ]]; then
+        prefix="${renderer:h:h:h}"
+        if v2_homebrew_package_layout "$prefix" &&
+           [[ "$(build_option_json "$prefix/INSTALL_RECEIPT.json" source.tap)" == blogabe/xplanet &&
+              "$(build_option_json "$prefix/INSTALL_RECEIPT.json" source.path)" == */xplanet2-cspice.rb ]]; then
+            found=blogabe/xplanet/xplanet2-cspice
+        fi
+    fi
     [[ -n "$found" ]] || return 1
     REPLY="$found"
 }
@@ -239,6 +249,7 @@ v2_verified_selection() {
 v2_desktop_command() {
     local at="${1:-}" caller="${2:-desktop}"
     V2_CONFIGURATOR_RECOVERY=false
+    V2_CONFIGURATOR_RECOVERY_REASON=""
     local legacy="$project_root/config/desktop.scene" selector="$project_root/config/desktop-v2.scene"
     [[ ! -e "$legacy" && ! -L "$legacy" ]] ||
         fail "legacy Configurator selection (config/desktop.scene) blocks v2. From this checkout, run './scripts/xplanet.sh config --show-selection', then './scripts/xplanet.sh config --use-legacy --expect-selected CURRENT_ID' with the displayed ID. If inspection fails, see docs/launcher-config-migration.md. No selection or desktop job was changed."
@@ -246,7 +257,23 @@ v2_desktop_command() {
     if [[ -e "$selector" || -L "$selector" ]]; then
         XPLANET_BIN=${XPLANET_BIN:A}
         if [[ "$caller" == configurator ]]; then
-            if ! v2_verified_selection 2>/dev/null; then
+            local probe
+            if probe=$( { v2_verified_selection && print -r -- "$REPLY"; } 2>&1 ); then
+                REPLY="${probe##*$'\n'}"
+            else
+                # Keep receipt paths and arbitrary renderer stderr out of the editor.
+                case "$probe" in
+                    *"Could not verify the renderer executable"*)
+                        V2_CONFIGURATOR_RECOVERY_REASON="The reviewed renderer executable could not be verified." ;;
+                    *"Could not verify the referenced SPICE kernels"*)
+                        V2_CONFIGURATOR_RECOVERY_REASON="The reviewed SPICE kernels could not be verified." ;;
+                    *"Could not verify the saved scene"*|*"Could not verify the scene and its dependencies"*)
+                        V2_CONFIGURATOR_RECOVERY_REASON="The saved scene or its dependencies could not be verified." ;;
+                    *"Stale TOML Configurator review"*)
+                        V2_CONFIGURATOR_RECOVERY_REASON="The renderer or the reviewed scene changed." ;;
+                    *"Invalid TOML handoff receipt"*)
+                        V2_CONFIGURATOR_RECOVERY_REASON="The saved review receipt is invalid or obsolete." ;;
+                esac
                 # Open a draft from the policy base or starter, never from
                 # metadata in an unverified receipt. No desktop args emitted.
                 V2_CONFIGURATOR_RECOVERY=true

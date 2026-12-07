@@ -29,6 +29,7 @@ install_formula_path() {
         print -r -- "$candidate"
         return 0
     done
+    return 1
 }
 
 install_xplanet() {
@@ -158,6 +159,10 @@ install_renderer() {
     local package_formula="${package_formula:-blogabe/xplanet/xplanet}"
     local formula_file="${package_formula:t}.rb"
     install_brew tap blogabe/xplanet || install_failed "Could not add the Xplanet tap."
+    if [[ "$package_formula" == blogabe/xplanet/xplanet2-cspice ]] &&
+       ! install_formula_path "$formula_file" >/dev/null; then
+        install_failed 'The old xplanet2-cspice recipe is unavailable. On the full-profile tap use xplanet2; see Switch Homebrew variants in docs/management.md.'
+    fi
     # The build menu loads the formula before install can grant item trust.
     install_brew trust --formula "$package_formula" ||
         install_failed "Could not trust the Xplanet formula; this Homebrew may not support 'brew trust --formula'."

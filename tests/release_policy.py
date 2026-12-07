@@ -76,7 +76,7 @@ def index_text(root):
             raise RuntimeError('Unmerged index entry: '+name)
         rows[name]=metadata.decode()
         path=PurePosixPath(name)
-        if name == MANAGED_DESKTOP_TEMPLATE or path.suffix.lower() in TEXT_SUFFIXES or path.name in {'LICENSE','.gitignore','.gitattributes','run-totalmarker','run-configurator','import-satellite-icons'}:
+        if name == MANAGED_DESKTOP_TEMPLATE or path.suffix.lower() in TEXT_SUFFIXES or path.name in {'LICENSE','.gitignore','.gitattributes','.mailmap','run-totalmarker','run-configurator','import-satellite-icons'}:
             text.append((name,identity))
         elif not name.startswith(('maps/','assets/')):
             binary.append((name,identity))

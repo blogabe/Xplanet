@@ -273,6 +273,8 @@ case "$switch" in
         # A stock scene is in the installed keg, not an editable project file.
         if [[ "$V2_CONFIGURATOR_RECOVERY" == true ]]; then
             print -rl -- "${XPLANET_BIN:A}" recovery "$V2_SCENE"
+            [[ -z "$V2_CONFIGURATOR_RECOVERY_REASON" ]] ||
+                print -ru2 -- "xplanet recovery: $V2_CONFIGURATOR_RECOVERY_REASON"
         elif [[ "$V2_SCENE_ROOT" != "$project_root" ]]; then
             print -rl -- "${XPLANET_BIN:A}" stock
         elif [[ -n "$V2_REACTIVE" ]]; then

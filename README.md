@@ -30,18 +30,15 @@ See [checkout size](docs/management.md#checkout-size) for the shallow-clone opti
 
 Bootstrap runs the current GitHub `main` script and clones into a new
 `~/.xplanet`. If that directory already exists, use the commands in your
-existing checkout instead. For CSPICE, append `--homebrew-v2-cspice` after
-`bootstrap`. Both Homebrew formulas install `xplanet2`; choose CSPICE if you
-need JPL SPICE kernels. The kernels are not included. Without an explicit
-choice, a clean install uses the standard formula and bootstrap keeps an
-existing CSPICE-only install. These are the published 2.2.0 choices.
-To change variants, follow the
-[explicit switch procedure](docs/management.md#switch-homebrew-variants);
-bootstrap and update do not remove the other formula.
+existing checkout instead. Starting with 2.2.1, the only current formula is
+`xplanet2`, with CSPICE built in. Supply your own JPL SPICE kernels when a
+scene needs them. If you installed `xplanet2-cspice` with 2.2.0, follow the
+[one-time switch](docs/management.md#switch-homebrew-variants); bootstrap
+and update do not remove or replace its keg.
 
 For a fresh install without setup prompts or desktop changes, clone into a
 new directory and use `./scripts/xplanet.sh install --defaults` from that
-checkout. Add `--homebrew-v2-cspice` before `--defaults` for the CSPICE build.
+checkout.
 This prepares missing files without fetching live feeds, registering jobs or
 starting the desktop. Use `./scripts/xplanet.sh setup` to review automation or
 `./scripts/xplanet.sh start` to start the desktop. The stock scene does not
