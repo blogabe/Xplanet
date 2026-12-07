@@ -18,7 +18,7 @@ data-only use, see [standalone TotalMarker](totalmarker-standalone.md).
    `health --live` checks provider access. Failed refreshes retain older output.
 6. To explore scenes independently, run `./scripts/xplanet.sh config` and
    confirm the one-time preparation if prompted. Saving, selecting and restarting
-   are separate actions; the [studio guide](configurator/user-guide.md) explains them.
+   are separate actions; the [Configurator guide](configurator/user-guide.md) explains them.
 
 ## TotalMarker timing units
 
@@ -250,23 +250,12 @@ To match the bottom-left Earth caption to healthy update rows, use the same
 color in `config/xp.def`, for example `XPLANET_LABEL_COLOR=0xE6EEF5` with
 `ok = "0xE6EEF5"` in the TOML.
 
-### Explore separately in the scene studio
+### Explore a scene without changing the desktop
 
-The [astronomy capture guide](configurator/astronomy-capture.md) covers explicit
-copies of existing validated output. Capture does not fetch or schedule data.
-Frozen ISS is Earth/Now preview-only; it cannot be selected for the desktop while
-active. To explore the 2027 eclipse before the producer’s display window, use
-[local NASA-format path import](configurator/astronomy-capture.md#offline-local-nasa-format-path-import)
-with the [saved February 6 NASA table](../tests/fixtures/nasa/2027-02-06-annular.html)
-and its event URL above. Leave the optional first-row date blank for this
-same-day table. Choose **Fixed UTC** `2027-02-06T16:00:00Z`, within the
-14:08–17:52 UTC samples. This preview does not need a producer refresh and does
-not change the desktop.
-
-For a planet rather than an Earth overlay, open **Stock scenes…** and try
-`mars-from-phobos`. The [stock scene catalogue](configurator/stock-scenes.md)
-and [planetary limits](configurator/planetary.md) explain the bundled examples,
-viewpoints and date bounds. These are finite views, not precision ephemerides.
+Use **Browse scenes** in [Configurator](configurator/user-guide.md) for
+the shipped Earth and planetary scenes. Use [offline replay](configurator/eclipse-replay.md)
+to preview a historical eclipse with recorded inputs. This does not
+fetch historical data or change the desktop.
 
 ## Using management
 
@@ -307,8 +296,7 @@ not need permission to control Finder.
 [Xplanet 2 TOML editor](configurator/declarative-scenes.md). The editor can guide
 you through private dependency preparation, and missing prerequisites leave
 management usable. Saving, selecting for next start and restarting are
-separate actions. For the 1.x studio and its recovery tools, use
-`config --legacy-1.6`. Management retains installation, schedules and lifecycle.
+separate actions. For an older `.conf`, use the [one-time importer](configurator/import.md). Management retains installation, schedules and lifecycle.
 
 Setup's apply-mode exit status is explicit: **0 completed**, **3 cancelled or
 stopped**, **1 failed core steps**, **2 invalid setup or ended input**. Exit 3 is
@@ -411,11 +399,9 @@ manually instead, copy it to the chosen directory as `_xplanet.sh`.
 ## Desktop commands
 
 Shell `preview` and `render` write replaceable images and renderer scratch beneath
-`output/preview/`. Configurator image and comparison-sheet exports instead default
-to new named directories under `output/exports/`; those copies are durable and never
-automatically pruned. The editor's working previews remain temporary. Existing
-exports, including older copies under `config/`, are left in place; native scene
-saves still belong to `config/scenes/`. No migration or cleanup is performed.
+`output/preview/`. Configurator preview is temporary; **Save copy** writes a new
+scene file without overwriting the original. Replay can export PNG frames to a new
+directory. Existing scenes and exports are left in place.
 
 `setup --help` lists setup modes without inspecting configuration or prerequisites.
 
@@ -425,10 +411,10 @@ otherwise Xplanet sizes the desktop automatically. A selected revision uses its
 reviewed explicit geometry and scene arguments; invalid selection fails clearly.
 The `render` command saves a frame at the configured
 dimensions, while `preview` uses a fixed 1920×1080 size. Both render the custom
-Earth configuration, not a selected studio revision or unsaved draft. Both use
+Earth configuration, not a selected desktop revision or unsaved draft. Both use
 the checkout as the renderer working directory, matching the custom desktop job;
 a same-named resource in the caller directory cannot replace the checkout’s map
-or overlay. Use Preview in the configurator for a studio scene. `stop` signals
+or overlay. Use **Preview** in Configurator for a TOML scene. `stop` signals
 all current-user processes named `xplanet` or by the trusted configured renderer,
 including matching finite renders and other checkouts, and succeeds when none is running.
 It does not discover arbitrary executable names from historical scenes. It first removes the managed desktop job.
@@ -560,13 +546,13 @@ Only then is the submenu redrawn. Already queued submission newlines do not dism
 reports. Ctrl-D exits; Ctrl-C interrupts with terminal restoration. There is no
 pause added to direct CLI commands. The submenu uses arrow/highlight-and-Enter
 navigation in capable terminals and numbered line input in compact/plain terminals.
-Scene-specific resource diagnosis remains **Diagnose resources** in Configurator;
+Use **Validate** and **Preview** in Configurator for scene-specific checks;
 renderer support alone does not establish that a scene's files are available.
 
 **10) Help** (h shortcut) displays the same intent-grouped usage as `xplanet.sh --help`: scene
 exploration, installation/maintenance, desktop control, data refresh, diagnostics,
 housekeeping/development, and unavailable commands. Detailed switches and the
-studio guide remain in the linked subcommand help. Help also
+Configurator guide remain in the linked subcommand help. Help also
 uses the existing any-key continuation; Ctrl-D exits and Ctrl-C interrupts
 with terminal restoration. Arrows reach both entries; 1–9 and h highlight (h selects Help), Enter
 activates. q remains the immediate exit shortcut. Limited terminals accept a numbered
@@ -618,11 +604,9 @@ can also replace its own exact old seasonal link with the current month in
 links are never silently replaced. An unsupported old custom link may need a
 manual path edit; setup refuses it before preparing files.
 
-Older studio scenes can reopen and preview without rewriting their source.
-Save a new copy to emit current `maps/` references, then review/select that copy.
-An already selected immutable revision using `assets/maps/` must be reviewed
-again from the new copy before starting; no selector or old revision is silently
-rewritten. Custom native configs with direct old paths need deliberate edits.
+Native legacy scenes may contain direct `assets/maps/` references. An
+already selected legacy revision must be reviewed again after updating its
+scene inputs; neither its selector nor the old revision is silently rewritten.
 
 ## Saved-health freshness
 
@@ -763,10 +747,10 @@ history is less useful for development and historical comparisons.
 
 - Configurator unavailable: run `scripts/xplanet.sh config --prepare` to prepare
   a missing environment directly. For an existing environment that is no longer
-  ready, follow the [studio guide](configurator/user-guide.md#1-open-the-studio)
+  ready, follow the [Configurator guide](configurator/user-guide.md)
   to rebuild it without losing drafts. Updates never install UI dependencies.
-- Missing or changed selected revision: inspect Selected scene / handoff, reopen
-  the saved scene and explicitly review/select it again. There is no silent fallback.
+- Missing or changed selected revision: use `config --show-toml-selection`, reopen the saved scene explicitly
+  and review/select it again. There is no silent fallback.
 - Accepted start without a visible desktop: check `logs/xplanet-error.log`.
   Start is asynchronous; it does not verify that a frame was displayed.
 - Restart reports that `local.xplanet.desktop` was not found: let any in-flight

@@ -12,7 +12,7 @@ from unittest.mock import patch
 from configurator import scene_pack, scene_registry as registry
 from configurator.exchange import digest, encode, preview_bytes
 from tests.support import PROJECT
-from .test_scene_exchange import png
+from tests.configurator.support_pack import png
 
 
 def scene(*, body="earth", time="2026-12-05T04:00:00Z", maps=None, layers=None):

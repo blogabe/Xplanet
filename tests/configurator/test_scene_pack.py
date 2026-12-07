@@ -22,7 +22,7 @@ from configurator.exchange import (
 )
 from configurator.fileio import OwnedFiles
 from tests.support import PROJECT
-from .test_scene_exchange import png
+from tests.configurator.support_pack import png
 
 TEXTURE = "maps/stock/day.png"
 STARS = "catalogs/example.dat"

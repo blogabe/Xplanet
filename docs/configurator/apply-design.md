@@ -1,4 +1,4 @@
-# Named-scene Apply and recovery
+# Legacy launcher scene selection
 
 Save, selection and restart are separate actions. **Apply selects a reviewed,
 immutable named-scene revision for the next desktop start/restart.** It never
@@ -8,21 +8,9 @@ idempotent; explicitly restart when ready to replace a running display.
 
 ## Review, export and select
 
-In **Handoff review…**, choose a saved named scene from this checkout's
-`config/scenes`, an explicit local renderer, intended `WIDTHxHEIGHT`, and a new
-export directory in an existing parent. **Review export** only reads/hashes;
-**Confirm new export** creates a private review bundle. The dialog uses saved
-files on disk, not unsaved editor changes. Save those as a new scene first if
-needed. Opening/reviewing/closing preserves the draft and source files.
+For Xplanet 2, use the [TOML review and selection guide](declarative-scenes.md#select-a-toml-scene-for-the-desktop). The commands below are for existing legacy 1.6.2 launcher checkouts only.
 
-**Check existing bundle** verifies the directory field using its recorded choices,
-not the other fields. **Review Apply** shows the verified bundle and current
-selection; **Confirm selection** explicitly publishes/selects its immutable
-revision. Changed inputs or selection require review again. No operation in this
-dialog restarts the desktop. Closing after a confirmed selection retains it;
-closing or cancelling is not an implicit undo.
-
-The same operations work without Textual/TTY through the selected Python 3.11+:
+These compatibility operations work without Textual or a TTY through the selected Python 3.11+:
 
 ```sh
 ./scripts/xplanet.sh config --export-handoff /absolute/new-review-directory \
@@ -53,7 +41,7 @@ No selector means the existing custom desktop path, including monthly-map
 catch-up. An invalid selector or damaged selected revision fails clearly; it never
 silently falls back. The scene-aware desktop path remains zsh-only, using native
 `plutil`, `stat` and `shasum`. It passes literal argv and does not source generated
-studio definitions. Lifecycle never needs the configurator's Python environment.
+scene definitions. Lifecycle never needs the configurator's Python environment.
 Selected rendering uses the revision as its working directory so checkout files
 cannot shadow frozen relative resources. The launcher adds a fixed private
 `-tmpdir` at `.state/xplanet/desktop-tmp`, outside the revision; linked scratch
@@ -66,7 +54,7 @@ saved foreign executable choices are not adopted. Moving the checkout or changin
 the renderer/resources requires fresh review. No automatic monitor detection or
 reinterpretation of a scene's camera occurs. A preview at any dimensions does not
 certify another aspect ratio. `preview`/`render` legacy CLI commands remain separate
-from the studio/selected desktop workflow.
+from the selected-scene desktop workflow.
 
 Library edits do not change a selected revision. Captured observations remain
 frozen; Now advances geometry, not the captured data. Fixed UTC uses `-timewarp 0`.
@@ -127,24 +115,16 @@ Fixture tests cover immutable snapshots, no-op/repeated selection, old/new revis
 restoration, concurrent edits, symlinks, corrupted files, pending material, locks,
 write/interrupt boundaries and uncertain outcomes. Native zsh tests construct args
 without Python or live services; finite isolated renders exercise those arguments.
-UI/PTY tests cover confirmation/cancellation and terminal restoration. These are
-not host deployment or proof of actual selected-scene launchd activation,
+These checks are not host deployment or proof of actual selected-scene launchd activation,
 login/reboot or a fresh installation. Earlier isolated UTM smoke tests covered
 specific revisions/workflows; they do not validate every subsequent branch change.
 
 ## Inspect the next selected scene
 
-**Selected scene…** in the studio explicitly verifies the selector, immutable
-native snapshot and known resource hashes. It distinguishes reviewed desktop
-geometry from stored preview geometry and shows frozen input provenance. Refresh
-is manual. Invalid selection is an error, never an assumed custom configuration fallback.
-**Open native scene as draft** replaces the editor only when requested, retains
-the local renderer and saves future changes as a new library copy. It does not
-modify the revision or selector. With no selector, the inspector reports the
-custom configuration default without reading or executing personal definitions.
-
-The CLI equivalent is `xplanet.sh config --show-selection`. Both describe the
-next explicit start/restart; neither inspects the running desktop.
+`xplanet.sh config --show-selection` inspects the legacy next-start
+selection, not the running desktop. Without a selector it reports the
+custom configuration default. Invalid selections are reported as errors
+rather than treated as the custom configuration.
 
 The existing `--use-legacy` switch and `legacy` expected-selection token retain
 their compatibility spellings; they refer to the custom `xp.def`/`xp.conf`

@@ -86,7 +86,7 @@ class StartupTests(unittest.TestCase):
         self.assertEqual(editor.call_args.args[:2], (self.starter, str(self.renderer)))
         self.assertEqual(editor.call_args.kwargs["project_root"], self.root)
 
-    def test_legacy_mode_cannot_be_combined_with_toml(self):
+    def test_retired_mode_is_refused_before_loading_editor(self):
         with (
             patch.object(sys, "argv", ["configurator", "--legacy-1.6", "--scene", "test.toml"]),
             patch("sys.stderr"),

@@ -12,7 +12,7 @@ requested workflow:
 - `lib/xplanet/desktop.zsh`: private foreground renderer entrypoint for launchd.
 - `lib/xplanet/desktop-agent.zsh`: prepare and inspect the desktop LaunchAgent.
 - `lib/xplanet/lifecycle.zsh`: per-user native lock and lifecycle serialization.
-- `lib/xplanet/configurator.zsh`: shell handoff and result presentation for the studio.
+- `lib/xplanet/configurator.zsh`: shell handoff and result presentation for Configurator.
 - `xp-setup.sh`: prepare missing personal configuration and optional launchd jobs.
 - `lib/xplanet/volcano-setup.py`: inspect or render the fresh-install volcano source choice.
 - `lib/xplanet/management.zsh`: orchestrate the interactive management menu.
@@ -22,7 +22,7 @@ requested workflow:
 - `lib/xplanet/python-runtime.zsh`: explicit interpreter selection and provider preparation.
 - `lib/xplanet/diagnostics.zsh`: explicit renderer-support collection and saved evidence.
 - `run-totalmarker`: select compatible Python and invoke the data CLI.
-- `run-configurator`: prepare/check the private Textual runtime and invoke the studio.
+- `run-configurator`: prepare/check the private Textual runtime and invoke the v2 editor.
 - `import-satellite-icons`: explicitly import installed renderer icons into one checkout.
 
 Bootstrap and setup remain separately executable alongside `xplanet.sh`. A
@@ -117,7 +117,7 @@ pathname when absent from the GUI domain, then explicitly kickstarts it. Neither
 RunAtLoad nor KeepAlive is set. Standard LaunchAgents placement lets macOS
 Background Task Management recognize a terminal-registered job. Public start
 selects the current map on the custom configuration path even when the job is already running;
-a selected studio revision retains its reviewed seasonal map. Stop first removes
+a selected desktop revision retains its reviewed seasonal map. Stop first removes
 the desktop job, then stops current-user processes named `xplanet` or by the
 trusted configured renderer; restart uses that same stop before start. Historical
 scene revisions do not authorize arbitrary process names. Start/restart success confirms launchd accepted

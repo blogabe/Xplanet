@@ -1,1 +1,1 @@
-"""Xplanet scene studio for editing, previewing, and handing off scenes."""
+"""Xplanet 2 scene authoring, replay and desktop review."""

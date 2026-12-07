@@ -2,9 +2,7 @@
 
 A scene pack copies an authored v2 TOML or JSON scene, the exact asset bytes you
 approve, and a source and license statement for those assets. It does not
-render, download data, install anything, or choose a desktop scene. For
-ordinary Configurator-generated `.conf`/`.def` pairs, use the separate
-[native exchange](exchange.md) workflow.
+render, download data, install anything, or choose a desktop scene. For a legacy `.conf`, [import it first](import.md).
 
 ## Export, inspect, import
 

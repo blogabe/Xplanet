@@ -3,7 +3,7 @@
 import json, os, sys, unittest
 from unittest.mock import patch
 from configurator.model import View
-from configurator.library import save_named
+from tests.configurator.support_legacy_pair import write_pair as save_named
 from configurator.handoff import (
     create_plan,
     stage_plan,

@@ -66,7 +66,7 @@ With no command, an interactive terminal opens management.
 Redirected input or output prints usage instead.
 
 Explore and configure
-  config       Edit an Xplanet 2 scene; use --legacy-1.6 for the 1.x studio
+  config       Edit and preview an Xplanet 2 scene
   preview      Render one custom Earth frame or the active v2 scene
                Legacy preview size: 1920x1080
                Output: output/preview/earth-manual.png

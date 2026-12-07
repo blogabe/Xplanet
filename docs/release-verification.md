@@ -209,8 +209,8 @@ formula entry and no whole-tap entry, then verify a subsequent launcher
 `update` with only formula trust. Do not change trust on the host.
 
 When changing the renderer pin, check whether its grid sample cap changed.
-Keep the Configurator's version-specific grid notice and tests aligned with
-the renderer, including the example in [Native values](configurator/native-values.md).
+Keep the Configurator's renderer diagnostics and tests aligned with the
+actual renderer limits.
 
 ## Fresh install and visible refresh
 

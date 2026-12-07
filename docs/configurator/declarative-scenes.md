@@ -97,9 +97,7 @@ editor uses temporary disk space and checks the PNG without holding the
 decoded image in memory. To export a permanent full-size image, use
 `xplanet2 --scene FILE.toml --output NEW.png` (add `--project-root` for
 checkout-relative assets). Scene pack attachments have separate, smaller
-limits. The 1.x studio is still available with
-`config --legacy-1.6` (or `config --view` for an explicit legacy file);
-it requires a 1.x renderer.
+limits. To bring over a legacy `.conf`, use the [one-time importer](import.md).
 
 ### Select a TOML scene for the desktop
 

@@ -671,7 +671,7 @@ class SetupTests(Sandbox):
                 (b"xplanet.sh --he", b"xplanet.sh --help"),
                 (b"xplanet.sh hel", b"xplanet.sh help"),
                 (b"xplanet.sh desk", b"xplanet.sh desktop-plasma"),
-                (b"xplanet.sh config --view /bin/zs", b"xplanet.sh config --view /bin/zsh"),
+                (b"xplanet.sh config --scene /bin/zs", b"xplanet.sh config --scene /bin/zsh"),
                 (b"xplanet.sh config --renderer /bin/zs", b"xplanet.sh config --renderer /bin/zsh"),
                 (b"./scripts/xplanet.sh setup --check-handoff /bin/zs",
                  b"./scripts/xplanet.sh setup --check-handoff /bin/zsh"),
