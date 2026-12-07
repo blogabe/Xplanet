@@ -16,6 +16,9 @@ case "${1:-}" in
             '       scripts/xplanet.sh config --select-toml-handoff RECEIPT.json --expect-selected custom_OR_REVIEW_ID' \
             '       scripts/xplanet.sh config --use-custom-toml --expect-selected REVIEW_ID' \
             '       scripts/xplanet.sh config --show-toml-selection' \
+            'Clear a leftover 1.x selection (config/desktop.scene):' \
+            '       scripts/xplanet.sh config --show-selection' \
+            '       scripts/xplanet.sh config --use-legacy --expect-selected CURRENT_ID' \
             'Selection never starts or restarts the desktop or changes jobs.' \
             'Prepare explicitly downloads pinned Textual dependencies into an isolated project venv.' \
             'Open a stock or saved scene, preview the draft, and save a new copy.' \

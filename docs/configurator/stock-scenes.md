@@ -8,12 +8,13 @@ the template or select a desktop scene. Choose **Preview** to render it.
 
 | Body | What the stock scene shows |
 | --- | --- |
+| Earth | September imagery in an orthographic view at fixed UTC. |
 | Moon | Apollo and other landing sites; selected craters and maria. |
 | Mars | Mission touchdown sites, Olympus Mons, Valles Marineris, Gale and Jezero. |
 | Titan | The Huygens touchdown on the bundled Titan map. |
 | Venus | Approximate Venera 13 and 14 touchdowns on the bundled surface map. |
 
-Each preview is a 1920×960 flat global map, using the checkout's existing
+Earth is a 1920×1080 globe. The other previews are 1920×960 flat maps, using the checkout's existing
 texture and the same [static planetary marker layers](../planetary-markers.md)
 available for authored scenes. The previews fill the night side to keep
 the markers visible. They show neither current rover positions nor how

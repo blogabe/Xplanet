@@ -241,7 +241,7 @@ v2_desktop_command() {
     V2_CONFIGURATOR_RECOVERY=false
     local legacy="$project_root/config/desktop.scene" selector="$project_root/config/desktop-v2.scene"
     [[ ! -e "$legacy" && ! -L "$legacy" ]] ||
-        fail "legacy Configurator scene selection is not supported by the TOML desktop; return to custom configuration explicitly before starting"
+        fail "legacy Configurator selection (config/desktop.scene) blocks v2. From this checkout, run './scripts/xplanet.sh config --show-selection', then './scripts/xplanet.sh config --use-legacy --expect-selected CURRENT_ID' with the displayed ID. If inspection fails, see docs/launcher-config-migration.md. No selection or desktop job was changed."
     v2_load_policy
     if [[ -e "$selector" || -L "$selector" ]]; then
         XPLANET_BIN=${XPLANET_BIN:A}

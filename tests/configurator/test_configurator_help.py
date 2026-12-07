@@ -83,6 +83,8 @@ assert not any(name=='textual' or name.startswith('textual.') for name in sys.mo
             else:
                 self.assertIn("config --guide", result.stdout)
                 self.assertIn("F5", result.stdout)
+                self.assertIn("config --show-selection", result.stdout)
+                self.assertIn("config --use-legacy --expect-selected CURRENT_ID", result.stdout)
                 self.assertNotIn("config --legacy-1.6", result.stdout)
         self.assertFalse(guard.exists())
         self.assertFalse((self.root / ".state").exists())

@@ -1,4 +1,4 @@
-# Fixed September Earth texture; the clock can still advance on the desktop.
+# September Earth texture and fixed UTC. If applied, the desktop keeps this UTC.
 schema_version = 1
 
 [target]

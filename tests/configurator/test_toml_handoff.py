@@ -268,7 +268,12 @@ class NativeTomlHandoffTests(unittest.TestCase):
                 status=2,
             ),
         )
-        self.assertIn("legacy Configurator", self.call("render", status=2))
+        for command in (("render",), ("start",), ("--v2-configurator-context",)):
+            error = self.call(*command, status=2)
+            self.assertIn("config --show-selection", error)
+            self.assertIn("config --use-legacy --expect-selected CURRENT_ID", error)
+        self.assertTrue(old.is_symlink())
+        self.assertFalse(self.selector.exists())
 
     def test_bad_receipt_never_falls_back_to_custom_scene(self):
         self.selector.write_bytes(b"not JSON")

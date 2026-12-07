@@ -48,6 +48,41 @@ with no personal configuration. Do not run these checks on a working desktop.
    are separate claims. Windows and Linux rendering does not imply that the
    launcher manages those desktops.
 
+### Pending 2.2.1 checks
+
+This is a plan, not a qualification record. Do not bump or tag until the
+release is authorized. Do not publish CSPICE-linked binaries while the
+export and redistribution review is unresolved.
+
+- Freeze the exact renderer/launcher pair, bump the renderer manifest and
+  lockfile, and run both paired workflows with the exact SHAs. Update
+  `tests/ci-renderer-revision` and `packaging/ci-launcher-revision` without
+  rebuilding or retagging a qualified artifact just to refresh downstream CI.
+  Keep the historical 2.2.0 replay check until a real, checksum-verified
+  2.2.1 asset exists. Add the new published-pair check only then.
+- Rehearse using a disposable Apple-silicon guest and an isolated tap
+  pinned to the exact candidate source archive. Start each case with the
+  public 2.2.0 keg, a fixed UTC scene already Reviewed and Applied, and
+  automatic keg cleanup off. Test standard `xplanet2` → canonical
+  `xplanet2`; separately test existing `xplanet2-cspice` → canonical
+  `xplanet2` by the documented switch. Verify the chosen binary and binding,
+  that a stale receipt is refused without stopping the incumbent, and
+  that recovery, re-review, Apply, and restart succeed. If a branch
+  requires clearing selection before upgrading, verify that refusal and
+  the documented clear/import/review sequence; do not bypass the guard
+  to report a passing upgrade. Record the prior keg and what remains
+  available for rollback. Repeat the public download/pin check after publish.
+- Keep tap #50 draft until the verified release archive is available.
+  Land its version, URL, SHA-256 and post-release instructions together.
+  Record exact tested and published pins, feature sets, checksums, and
+  any untested combinations; do not reuse the old 2.2.0 record.
+
+Release-note draft: After replacing the renderer, reopen Configurator,
+review and Apply the intended scene again before restarting the desktop.
+Old 2.0.x review receipts are not reusable. If a selected scene goes
+stale, restart refuses rather than stopping the current wallpaper.
+Live custom scenes do not have an Applied receipt to renew.
+
 ### Qualification record
 
 For each published release or candidate, record the exact commit pair,
