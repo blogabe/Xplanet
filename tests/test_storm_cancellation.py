@@ -27,6 +27,19 @@ def cancelled_packet():
     return packet
 
 
+def basin_clear_packet(*, at=b'200600', cancelled=True, summary=b' NONE.\r\n'):
+    packet = cancelled_packet() if cancelled else formation_fetcher()
+    url = JTWC + 'abioweb.txt'
+    raw = packet.payloads[url]
+    start = raw.index(b'B. TROPICAL DISTURBANCE SUMMARY:',
+                      raw.index(b'2. SOUTH INDIAN OCEAN AREA'))
+    start += len(b'B. TROPICAL DISTURBANCE SUMMARY:')
+    end = raw.index(b'   C. SUBTROPICAL SYSTEM SUMMARY:', start)
+    packet.payloads[url] = (raw[:start] + summary + raw[end:]).replace(
+        b'192000', at, 2)
+    return packet
+
+
 def dissipated_packet(*, cancelled=True, code='93S'):
     packet = cancelled_packet() if cancelled else formation_fetcher()
     url = JTWC + 'abioweb.txt'
@@ -99,6 +112,40 @@ class CancellationTests(Sandbox):
         self.assertEqual(invest.current.lat, -4.0)
         self.assertEqual(invest.current.at, NOW - 300)
         self.assertEqual((invest.history, invest.forecast), ((), ()))
+
+    def test_residual_cancellation_with_newer_explicit_basin_all_clear(self):
+        earlier = collect_snapshot(cancelled_packet(), now=NOW)
+        expected = tuple(s for s in earlier.storms if s.id != 'SH932027')
+        self.assertTrue(expected)
+        packet = basin_clear_packet()
+        self.assertEqual(collect_snapshot(packet, now=NOW).storms, expected)
+        self.assertFalse(any(url.endswith('sh9327.kmz') for url in packet.calls))
+
+        settings = self.config('StormCheckIntervalSeconds=0\n')
+        self.assertEqual(run(self.fs, settings, fetcher=cancelled_packet(),
+                             now=NOW).outcome, 'changed')
+        self.assertIn('Invest 93S', self.fs.read(settings.storm.marker).decode())
+        result = run(self.fs, settings, fetcher=packet, now=NOW + 1)
+        self.assertEqual((result.outcome, result.count), ('changed', len(expected)),
+                         result.message)
+        self.assertNotIn('Invest 93S', self.fs.read(settings.storm.marker).decode())
+
+    def test_only_current_explicit_clearance_for_the_right_basin_can_retire(self):
+        # The adjacent S. Pacific has an explicit NONE but cannot clear 93S.
+        for name, packet in (
+            ('active alert', basin_clear_packet(cancelled=False)),
+            ('simultaneous', basin_clear_packet(at=b'192000')),
+            ('older', basin_clear_packet(at=b'191900')),
+            ('not yet issued', basin_clear_packet(at=b'200630')),
+            ('wrong basin / implicit empty', basin_clear_packet(
+                summary=b'\r\n      (1) NO OTHER SUSPECT AREAS.\r\n')),
+            ('other active invest', basin_clear_packet(
+                summary=b'\r\n      (1) THE AREA OF CONVECTION (INVEST 94S) '
+                        b'IS NOW LOCATED NEAR 3.9S 55.5E.\r\n')),
+        ):
+            with self.subTest(case=name):
+                with self.assertRaisesRegex(FeedError, 'has no active advisory invest'):
+                    collect_snapshot(packet, now=NOW)
 
     def test_cancellation_and_explicit_dissipation_remove_only_that_invest(self):
         packet = dissipated_packet()

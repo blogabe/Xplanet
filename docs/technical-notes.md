@@ -28,10 +28,11 @@ A JTWC ABPW bulletin explicitly marked REISSUED may have a WMO header up to one
 hour before the body's start, but only when that exact header time also appears
 as the matching reissue in JTWC's RSS. This does not extend the body's expiry or
 turn that later body start into a newer invest fix. A formation-alert
-cancellation does not retire an invest by itself. A current advisory must
-still report the invest or explicitly say that the same invest dissipated at
-the time of the cancellation or later. Silence or conflicting reports are not
-proof of dissipation, and the previous location in a dissipation notice is
+cancellation does not retire an invest by itself. A current advisory can
+report the invest, explicitly report its dissipation at or after cancellation,
+or explicitly list no cyclones and no disturbances in the matching basin
+after cancellation. Silence or conflicting reports are not an all-clear,
+and the previous location in a dissipation notice is
 never plotted as a current fix.
 
 USGS quake freshness uses the feed generation time, not an event's age or

@@ -21,7 +21,7 @@ import xml.etree.ElementTree as ET
 
 from .errors import FeedError
 from .xmlsafe import parse as parse_xml
-from .storm_advisory import DissipatedInvest, parse_advisory, reissue_matches_rss
+from .storm_advisory import AREAS, DissipatedInvest, parse_advisory, reissue_matches_rss
 from .storm_time import nearest_report_time, storm_season
 from .storm_model import (ForecastPoint, Storm, StormSnapshot, TrackPoint,
                           validate_snapshot)
@@ -558,6 +558,7 @@ def _reconcile_jtwc(
     advisory_invests: Sequence[AdvisoryInvest],
     advisory_promotions: Mapping[str, str],
     advisory_dissipations: Sequence[AdvisoryDissipation],
+    advisory_all_clear: Mapping[str, float],
 ) -> tuple[Storm, ...]:
     """Cross-check parsed products without fetching, timing, or publication."""
     # Active advisories still require warning products. Explicit final warnings
@@ -587,6 +588,11 @@ def _reconcile_jtwc(
                 # establishes when a residual alert can safely be superseded.
                 raise FeedError(disagreement + f"still listed after promotion to {promoted}")
             if not dissipations:
+                # Only an explicit, newer all-clear for this suffix can retire
+                # a residual cancellation. Missing rows are not all-clear.
+                cleared_at = advisory_all_clear.get(code[-1])
+                if cancelled and cleared_at is not None and cleared_at > alert.at:
+                    continue
                 raise FeedError(disagreement + "has no active advisory invest")
             if len(dissipations) != 1 or dissipations[0].invest.code != code:
                 raise FeedError(disagreement + "has ambiguous advisory dissipation")
@@ -717,6 +723,7 @@ def _collect_jtwc(get, now, jtwc_response):
     advisory_invests: list[AdvisoryInvest] = []
     advisory_promotions = {}
     advisory_dissipations = []
+    advisory_all_clear: dict[str, float] = {}
     for kind, (url, rss_issue) in advisory_urls.items():
         advisory = parse_advisory(get(url, 256 * 1024).body, kind, rss_issue=rss_issue)
         if (advisory.issued_at != advisory.issue_at
@@ -724,7 +731,11 @@ def _collect_jtwc(get, now, jtwc_response):
             raise FeedError("Storm JTWC " + kind.upper() + " reissue disagrees with RSS")
         _fresh_advisory(advisory, now, kind)
         deadlines.append(advisory.valid_until_at)
-        for area in advisory.areas:
+        for area, (_, suffixes, _, _) in zip(advisory.areas, AREAS[kind], strict=True):
+            if (area.cyclone_none and area.disturbance_none
+                    and max(advisory.issued_at, advisory.issue_at) <= now):
+                for suffix in suffixes:
+                    advisory_all_clear[suffix] = advisory.position_at
             advisory_promotions.update(area.promotions)
             advisory_dissipations.extend(AdvisoryDissipation(invest, advisory.position_at, kind.upper())
                                          for invest in area.dissipated)
@@ -737,7 +748,7 @@ def _collect_jtwc(get, now, jtwc_response):
         advisory_invests.extend(AdvisoryInvest(invest, kind.upper()) for invest in advisory.invests)
     storms.extend(_reconcile_jtwc(warning_codes, advisory_codes, final_codes,
                                   formation_alerts, advisory_invests, advisory_promotions,
-                                  advisory_dissipations))
+                                  advisory_dissipations, advisory_all_clear))
     snapshot = StormSnapshot(tuple(storms), tuple(sorted(source_times.items())), True,
                              min(deadlines))
     return validate_snapshot(snapshot, required_groups=PROVIDER_GROUPS["jtwc"])

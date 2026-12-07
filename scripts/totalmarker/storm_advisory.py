@@ -87,6 +87,7 @@ class AdvisoryArea:
     promotions: tuple[tuple[str, str], ...] = ()  # Invest code -> numbered warning code.
     final_codes: tuple[str, ...] = ()
     dissipated: tuple[DissipatedInvest, ...] = ()
+    disturbance_none: bool = False
 
 
 @dataclass(frozen=True)
@@ -345,13 +346,14 @@ def parse_advisory(raw, kind, *, rss_issue=None):
                 raise FeedError("Storm JTWC warning code disagrees with basin")
         final_codes = _final_warning_codes(cyclone, text)
         disturbance = disturbance.strip()
+        disturbance_none = bool(re.fullmatch(r"NONE\.?,?", disturbance))
         invests = []
         dissipated = []
         position_time = datetime.fromtimestamp(position_at, timezone.utc)
         year = storm_season(position_time, basin)
         promoted_warnings = set()
         promotions = []
-        if not re.fullmatch(r"NONE\.?,?", disturbance):
+        if not disturbance_none:
             blocks = list(BLOCK.finditer(disturbance))
             if not blocks or [int(m[1]) for m in blocks] != list(range(1, len(blocks) + 1)):
                 raise FeedError("Storm JTWC disturbance summary is ambiguous")
@@ -388,5 +390,5 @@ def parse_advisory(raw, kind, *, rss_issue=None):
             raise FeedError("Storm JTWC advisory repeats an invest")
         result.append(AdvisoryArea(area_name, group, cyclone_none, warned_codes,
                                    tuple(invests), tuple(promotions), final_codes,
-                                   tuple(dissipated)))
+                                   tuple(dissipated), disturbance_none))
     return Advisory(valid_from_at, valid_until_at, tuple(result), issued_at, reissued)
