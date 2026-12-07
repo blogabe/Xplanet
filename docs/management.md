@@ -489,15 +489,17 @@ into it before starting.
 
 `scripts/xplanet.sh start` displays the configured scene on the main display
 without writing wallpaper images or changing your macOS wallpaper. Stopping
-Xplanet reveals the wallpaper you already set. Use `preview`, `render`, or the
-renderer’s `-output` option when you want a file to keep.
+Xplanet reveals the wallpaper you already set. Use `preview` or `render`
+when you want a file to keep. For an authored scene, the direct renderer
+command is `xplanet2 --scene FILE.toml --output NEW.png` (add
+`--project-root` for project-relative assets).
 
 Setup and the desktop launcher require a renderer whose `-version` reports
 `Frame pipe: 1` and that installs `xplanet-desktop` beside the renderer. If the
 pair is missing, install or update the compatible package and try again. Xplanet
 does not fall back to a system wallpaper setter, and a failed preflight does not
 stop a running desktop. Between five-minute refreshes there may be no
-`xplanet` worker process. Look for the desktop job and check
+`xplanet2` render worker process. Look for the desktop job and check
 `logs/xplanet-error.log` if nothing is visible. `health` checks data sources.
 
 Stock Earth uses JPEG day and night maps, and the supplied cloud products also
@@ -650,8 +652,8 @@ the producer's refresh-interval policy; their source generation time is still sh
 ## Wallpaper cache cleanup
 
 macOS can retain wallpaper data on every desktop refresh with either Finder or
-AppKit, even when Xplanet runs without `-output`. This is separate from Xplanet’s
-temporary render files. There is no cleanup at login, and plain `restart` does not
+AppKit, even if Xplanet did not export an image. This is separate from
+Xplanet’s temporary render files. There is no cleanup at login, and plain `restart` does not
 clean anything.
 
 From Terminal, use `./scripts/xplanet.sh health --wallpaper` to see the number
@@ -1009,6 +1011,30 @@ Use the [one-time migration](launcher-config-migration.md) to review a
 TOML replacement. Keep the 1.6.2 keg and a legacy checkout for rollback;
 `./scripts/xplanet.sh install --legacy-1.6 --defaults` explicitly
 selects the legacy install in an unconverted checkout.
+
+### Switch Homebrew variants
+
+The standard and CSPICE formulas install the same command; Homebrew
+does not let them coexist. An ordinary update keeps your current variant.
+The launcher never uninstalls the other variant for you.
+
+To switch an existing checkout from standard to CSPICE, back up your
+configuration, stop the desktop if running, then run these steps in order
+from that checkout. Stop if any step fails.
+
+```zsh
+./scripts/xplanet.sh stop
+brew uninstall blogabe/xplanet/xplanet2
+./scripts/xplanet.sh install --homebrew-v2-cspice --defaults
+```
+
+Verify `xplanet2 -version` lists CSPICE, then start the desktop if desired.
+The install records the newly selected Homebrew binding and leaves existing
+personal configuration files in place. If a reviewed scene is refused
+after the switch, review and select it again against the new renderer
+before starting. To switch back, uninstall
+`blogabe/xplanet/xplanet2-cspice` and use `--homebrew-v2 --defaults`
+in the install step instead.
 
 ### Select a reviewed TOML desktop scene (Xplanet 2)
 
