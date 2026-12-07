@@ -9,6 +9,7 @@ from pathlib import Path
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 
 from .fileio import OwnedFiles, fingerprint, same_directory
@@ -228,17 +229,24 @@ def write_preview(source, destination):
 
 
 def open_preview(path):
-    if Path("/usr/bin/open").is_file():
-        try:
-            subprocess.Popen(
-                ["/usr/bin/open", str(path)],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-            return True
-        except OSError:
-            pass
-    return False
+    if sys.platform == "darwin":
+        opener = "/usr/bin/open"
+    elif sys.platform.startswith("linux"):
+        # /usr/bin/open can be openvt, not a desktop file opener.
+        opener = shutil.which("xdg-open")
+    else:
+        return False
+    if opener is None or not Path(opener).is_absolute():
+        return False
+    try:
+        subprocess.Popen(
+            [opener, str(path)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except OSError:
+        return False
+    return True
 
 
 @dataclass(frozen=True)

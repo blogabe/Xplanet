@@ -70,7 +70,9 @@ Choose an existing TOML or JSON document, or a new filename in an existing
 directory. A new file starts with a small solid-color Earth scene.
 **Validate** (F6) shows the renderer's own camera, document and asset
 diagnostics. **Preview** (F5) renders the current draft into a private PNG.
-**Open PNG** opens the last good preview in the system viewer on macOS.
+**Open PNG** opens the last good preview in the system viewer on macOS
+or uses `xdg-open` in a Linux desktop session. If no viewer command is
+available, the editor shows the preview path.
 If rendering fails, the previous preview stays available.
 
 The draft is streamed to the renderer in its original format, so validation and

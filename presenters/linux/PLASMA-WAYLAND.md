@@ -49,7 +49,9 @@ The explicit Linux launcher entry point is still a candidate. It does
 not install a service, change login behavior, or replace the macOS
 `start`, `restart` and `stop` commands. Run in the
 signed-in Plasma Wayland session, with a dedicated private cache under a
-user-owned directory:
+user-owned directory. Configurator Review and Apply do not retarget this
+route. Use the saved scene file named by `--scene`; to switch scenes,
+stop the foreground run and start it again with the new path:
 
 ```sh
 ./scripts/xplanet.sh desktop-plasma run \
