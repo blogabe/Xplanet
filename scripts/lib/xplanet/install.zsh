@@ -24,6 +24,7 @@ install_formula_path() {
     for directory in "$root/Formula" "$root/HomebrewFormula" "$root"; do
         [[ -d "$directory" ]] || continue
         local candidate="$directory/$name"
+        [[ -e "$candidate" || -L "$candidate" ]] || continue
         [[ -f "$candidate" && ! -L "$candidate" && "${candidate:A}" == "${root:A}/"* ]] || return 1
         print -r -- "$candidate"
         return 0

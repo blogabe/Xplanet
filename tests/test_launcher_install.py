@@ -65,6 +65,23 @@ esac
         self.assertFalse(any(call.startswith("brew formula ") for call in calls))
         self.assertEqual((self.prefix / "bin/xplanet").read_bytes(), stable)
 
+    def test_empty_formula_directory_does_not_hide_root_recipe(self):
+        self.prepare_managed_v2_install()
+        (self.v2_prefix / "Formula").mkdir()
+        (self.v2_prefix / "HomebrewFormula").mkdir()
+        result = self.run_install_v2()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_invalid_higher_priority_recipe_never_falls_through(self):
+        self.prepare_managed_v2_install()
+        first = self.v2_prefix / "Formula"
+        first.mkdir()
+        (first / "xplanet2.rb").symlink_to(self.v2_prefix / "xplanet2.rb")
+        result = self.run_install_v2()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("Could not locate the formula being reviewed", result.stderr)
+        self.assertNotIn("brew install --formula", self.trace.read_text())
+
     def test_fresh_install_defaults_to_stock_xp2_without_writing_legacy_files(self):
         self.prepare_managed_v2_install()
         (self.config / "launcher.toml").unlink()

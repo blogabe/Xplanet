@@ -15,11 +15,14 @@ inside the keg. The launcher manages its lifetime separately.
   or persisted. Unsupported sizes and missing/duplicate identities are
   skipped with a diagnostic.
 - Start with the primary display under the budget, then sort the others by
-  identity. Use one window per selected display, one render for screens
-  with the same pixel dimensions, at most eight windows, and at most
-  48 million distinct pixels in the target plan. Each canvas retains the
-  renderer's existing 24 million-pixel limit. Render only one canvas at a
-  time; each bounded trial attempt is one complete pass over the display plan.
+  identity. Use one window per selected display and reuse a render when the
+  frame dimensions and typography scale match. The target plan allows at
+  most eight windows and 48 million distinct pixels. A canvas without fit
+  or placement is limited to 24 million pixels. Centered fit supports
+  canvases up to 7680×4320; explicit placement allows a composite canvas
+  up to 36 million pixels while still bounding the renderer input.
+  Render only one canvas at a time. A bounded trial attempt is one complete
+  pass over the display plan.
 - Desktop and whole-system sleep suspend work separately; no rendering
   resumes until both have cleared. Wake or a display change coalesces
   notifications, re-resolves the screen inventory, aborts superseded work

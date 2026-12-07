@@ -138,12 +138,14 @@ desktop_job_owned() {
 # managed command, paths and job properties and no extra configuration blocks.
 # Unknown top-level fields fail closed because launchctl print is not a stable API.
 desktop_job_matches_missing_plist() {
-    XP_DESKTOP_PLIST="$desktop_plist" XP_DESKTOP_ROOT="$project_root" \
-        XP_DESKTOP_TARGET="$desktop_domain/$desktop_label" /usr/bin/awk '
+    local token
+    token=$(XP_DESKTOP_PLIST="$desktop_plist" XP_DESKTOP_ROOT="$project_root" \
+        XP_DESKTOP_SLOT="$desktop_label" XP_DESKTOP_TARGET="$desktop_domain/$desktop_label" /usr/bin/awk '
     BEGIN {
         p = ENVIRON["XP_DESKTOP_PLIST"]
         root = ENVIRON["XP_DESKTOP_ROOT"]
         target = ENVIRON["XP_DESKTOP_TARGET"]
+        slot = ENVIRON["XP_DESKTOP_SLOT"]
     }
     NR == 1 { if ($0 != target " = {") exit 1; next }
     closed { exit 1 }
@@ -168,7 +170,14 @@ desktop_job_matches_missing_plist() {
         else if (key == "arguments") {
             if (value != "{" || getline <= 0 || $0 != "\t\t/bin/zsh" ||
                 getline <= 0 || $0 != "\t\t" root "/scripts/lib/xplanet/desktop.zsh" ||
-                getline <= 0 || $0 != "\t}") exit 1
+                getline <= 0) exit 1
+            if ($0 == "\t}") {
+                if (slot != "local.xplanet.desktop") exit 1
+            } else {
+                if ($0 != "\t\t" slot || getline <= 0 || $0 !~ /^\t\t[0-9a-f-]+$/) exit 1
+                token = substr($0, 3)
+                if (getline <= 0 || $0 != "\t}") exit 1
+            }
         }
         else if (key == "environment") {
             if (value != "{") exit 1
@@ -191,21 +200,25 @@ desktop_job_matches_missing_plist() {
         if (!closed || !seen["path"] || !seen["type"] || !seen["program"] ||
             !seen["arguments"] || !seen["working directory"] || !seen["stdout path"] ||
             !seen["stderr path"] || !seen["properties"]) exit 1
-    }' <<< "$1"
+        print token
+    }' <<< "$1") || return 1
+    [[ -z "$token" ]] || desktop_token_valid "$token" || return 1
+    REPLY="$token"
 }
 
 desktop_agent_recover_missing() {
-    local info
+    local info token
     [[ ! -e "$desktop_plist" && ! -L "$desktop_plist" ]] || return 0
     desktop_job_matches_missing_plist "$1" || return 1
+    token=$REPLY
     info=$(launchctl print "$desktop_domain/$desktop_label" 2>/dev/null) || return 1
-    desktop_job_matches_missing_plist "$info" || return 1
-    # Use the normal atomic, no-clobber publication path; never copy a legacy
-    # plist or stop a job to make recovery possible.
-    desktop_agent_prepare recover || return 1
+    desktop_job_matches_missing_plist "$info" && [[ "$REPLY" == "$token" ]] || return 1
+    # Rebuild exactly the running generation. Never stop a job to recover
+    # its on-disk proof, or substitute a default plist for another slot.
+    desktop_agent_prepare recover "$token" || return 1
     info=$(launchctl print "$desktop_domain/$desktop_label" 2>/dev/null) || return 1
-    desktop_job_matches_missing_plist "$info" || return 1
-    desktop_job_owned "$info" && [[ "$REPLY" == "$project_root" ]]
+    desktop_job_matches_missing_plist "$info" && [[ "$REPLY" == "$token" ]] || return 1
+    desktop_job_owned "$info" && [[ "$REPLY" == "$project_root" && "$desktop_job_token" == "$token" ]]
 }
 
 # Check without mutation for restart preflight. A managed file from a different
@@ -236,8 +249,10 @@ desktop_agent_prepare() (
     local token=${2:-}
     if [[ -n "$token" ]]; then
         desktop_token_valid "$token" || fail "invalid desktop handoff generation"
-        ! launchctl print "$desktop_domain/$desktop_label" >/dev/null 2>&1 ||
-            fail "desktop candidate slot is already loaded"
+        if [[ "${1:-}" != recover ]]; then
+            ! launchctl print "$desktop_domain/$desktop_label" >/dev/null 2>&1 ||
+                fail "desktop candidate slot is already loaded"
+        fi
     fi
     local temporary before='' after mode=600 directory
     if [[ -e "$desktop_plist" ]]; then
@@ -286,7 +301,7 @@ desktop_agent_prepare() (
         if [[ "${1:-}" == recover ]]; then
             local info
             info=$(launchctl print "$desktop_domain/$desktop_label" 2>/dev/null) &&
-                desktop_job_matches_missing_plist "$info" ||
+                desktop_job_matches_missing_plist "$info" && [[ "$REPLY" == "$token" ]] ||
                 fail "loaded desktop job changed during recovery"
         fi
         # Atomic no-clobber publication, even if an unrelated writer races us.
