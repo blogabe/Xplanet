@@ -12,6 +12,7 @@ local -a subcommands=(
     'cleanup:manage old wallpaper caches'
     'clouds:refresh the cloud image'
     'config:edit an Xplanet 2 TOML scene'
+    'desktop-plasma:manage a Plasma Wayland wallpaper (Linux)'
     'diagnostics:inspect renderer support'
     'earth:select the current Earth map'
     'eclipse:refresh central eclipse tracks'
