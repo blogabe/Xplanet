@@ -151,6 +151,9 @@ is `1b5dfb1b27d1e26db6db02656ee3ae0b5e2b56591b901d199cea95a38b80e5e8`.
   after explicit clearance of the inherited radius. A scratch setup
   downloaded the pinned runtime from PyPI and recovered from interrupted
   preparation and a stale dependency lock without losing private state.
+  An archived 1.x Earth configuration imported and previewed at
+  640 × 400 with the source file unchanged. The archived Pluto–Charon
+  example named unsupported settings and wrote no TOML.
   In a disposable macOS 27.2.1 guest the staged standard renderer and
   presenter displayed a reviewed fixed scene, accepted a restart, then
   refused a stale review without replacing the last good frame. Stop
