@@ -1,4 +1,4 @@
-"""Offline cancellation regressions: retiring an alert does not erase its invest."""
+"""Offline cancellation regressions for active and explicitly dissipated invests."""
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -24,6 +24,21 @@ def cancelled_packet():
     raw = raw.replace(b'(INVEST 93S)//', b'(INVEST 93S) CANCELLATION//')
     raw = raw.replace(b'RMKS/', b'RMKS/\nTHIS CANCELS REF A. ', 1)
     packet.payloads[url] = raw
+    return packet
+
+
+def dissipated_packet(*, cancelled=True, code='93S'):
+    packet = cancelled_packet() if cancelled else formation_fetcher()
+    url = JTWC + 'abioweb.txt'
+    raw = packet.payloads[url]
+    start = raw.index(b'      (1) THE AREA OF CONVECTION')
+    end = raw.index(b'      (2) NO OTHER SUSPECT AREAS', start)
+    # Minimal stand-down, with an explicitly previous fix different from the alert.
+    packet.payloads[url] = (raw[:start] + (
+        f'      (1) THE AREA OF CONVECTION (INVEST {code}) PREVIOUSLY LOCATED NEAR\n'
+        '3.2S 57.1E HAS DISSIPATED AND IS NO LONGER SUSPECT FOR THE DEVELOPMENT\n'
+        'OF A SIGNIFICANT TROPICAL CYCLONE IN THE NEXT 24 HOURS.\n'
+    ).encode() + raw[end:])
     return packet
 
 
@@ -84,6 +99,52 @@ class CancellationTests(Sandbox):
         self.assertEqual(invest.current.lat, -4.0)
         self.assertEqual(invest.current.at, NOW - 300)
         self.assertEqual((invest.history, invest.forecast), ((), ()))
+
+    def test_cancellation_and_explicit_dissipation_remove_only_that_invest(self):
+        packet = dissipated_packet()
+        previously_active = collect_snapshot(cancelled_packet(), now=NOW)
+        others = tuple(storm for storm in previously_active.storms if storm.id != 'SH932027')
+        self.assertTrue(others)
+        self.assertEqual(collect_snapshot(packet, now=NOW).storms, others)
+        self.assertFalse(any(url.endswith('sh9327.kmz') for url in packet.calls))
+
+        settings = self.config('StormCheckIntervalSeconds=0\n')
+        first = run(self.fs, settings, fetcher=formation_fetcher(), now=NOW)
+        self.assertEqual((first.outcome, first.count), ('changed', len(others) + 1), first.message)
+        self.assertIn('Invest 93S', self.fs.read(settings.storm.marker).decode())
+        result = run(self.fs, settings, fetcher=packet, now=NOW + 1)
+        self.assertEqual((result.outcome, result.count), ('changed', len(others)), result.message)
+        self.assertNotIn('Invest 93S', self.fs.read(settings.storm.marker).decode())
+
+    def test_dissipation_cannot_override_an_active_alert_or_the_wrong_identity(self):
+        for packet, error in (
+            (dissipated_packet(cancelled=False), 'dissipated but its formation alert is active'),
+            (dissipated_packet(code='94S'), 'has no active advisory invest'),
+        ):
+            with self.subTest(error=error), self.assertRaisesRegex(FeedError, error):
+                collect_snapshot(packet, now=NOW)
+
+    def test_dissipation_must_not_predate_cancellation(self):
+        packet = dissipated_packet()
+        url = JTWC + 'sh9327web.txt'
+        packet.payloads[url] = packet.payloads[url].replace(b'PGTW 192000', b'PGTW 200000', 1)
+        with self.assertRaisesRegex(FeedError, 'is newer than ABIO advisory dissipation'):
+            collect_snapshot(packet, now=NOW)
+
+    def test_conflicting_advisory_fixes_cannot_corroborate_dissipation(self):
+        packet = dissipated_packet()
+        url = JTWC + 'abpwweb.txt'
+        raw = packet.payloads[url]
+        start = raw.index(b'2. SOUTH PACIFIC AREA')
+        packet.payloads[url] = raw[:start] + raw[start:].replace(
+            b'B. TROPICAL DISTURBANCE SUMMARY: NONE.',
+            b'B. TROPICAL DISTURBANCE SUMMARY:\n'
+            b'      (1) THE AREA OF CONVECTION (INVEST 93P) IS NOW LOCATED NEAR 3.9S 55.5E.',
+            1,
+        )
+        self.assertNotEqual(packet.payloads[url], raw)
+        with self.assertRaisesRegex(FeedError, 'matches both active and dissipated advisory invests'):
+            collect_snapshot(packet, now=NOW)
 
     def test_contradiction_or_stale_cancellation_preserves_publication(self):
         settings = self.config('StormCheckIntervalSeconds=0\n')
