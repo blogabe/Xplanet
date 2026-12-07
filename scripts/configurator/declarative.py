@@ -93,23 +93,33 @@ def read_scene(path, *, allow_new=True):
         raise ValueError("Choose a scene filename without control characters.")
     target = target.parent.resolve(strict=True) / target.name
     try:
-        fd = os.open(target, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        text = read_scene_source(target)
     except FileNotFoundError:
         if not allow_new:
             raise
-        return target, DEFAULT_TOML_SOURCE if scene_type == ".toml" else DEFAULT_SOURCE
+        text = DEFAULT_TOML_SOURCE if scene_type == ".toml" else DEFAULT_SOURCE
+    return target, text
+
+
+def read_scene_source(name, *, dir_fd=None):
+    """Read an existing regular scene, optionally anchored to an open directory."""
+    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dir_fd)
     with os.fdopen(fd, "rb") as stream:
         before = os.fstat(stream.fileno())
         if not stat.S_ISREG(before.st_mode) or before.st_size > SOURCE_LIMIT:
             raise ValueError("Open a regular TOML or JSON scene of at most 1 MiB.")
         source = stream.read(SOURCE_LIMIT + 1)
+        try:
+            current = os.stat(name, dir_fd=dir_fd, follow_symlinks=False)
+        except FileNotFoundError:
+            raise ValueError("Scene changed while opening; reopen before editing.") from None
         if (
             len(source) > SOURCE_LIMIT
             or fingerprint(before) != fingerprint(os.fstat(stream.fileno()))
-            or fingerprint(before) != fingerprint(target.lstat())
+            or fingerprint(before) != fingerprint(current)
         ):
             raise ValueError("Scene changed while opening; reopen before editing.")
-    return target, source.decode("utf-8")
+    return source.decode("utf-8")
 
 
 def copy_destination(anchor, name):

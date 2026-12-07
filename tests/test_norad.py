@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from totalmarker.errors import ConfigError, FeedError, StorageError
-from totalmarker.features.norad import parse_group, parse_tle, run
+from totalmarker.features.norad import _renderer_supports_alpha5, parse_group, parse_tle, run
 from totalmarker.features.norad_omm import catalog_field, omm_to_tle
 from totalmarker.http import Fetcher, Response
 from totalmarker.health import saved_norad_freshness
@@ -84,6 +84,53 @@ class NoradTests(Sandbox):
             with self.subTest(update=update), self.assertRaises(FeedError):
                 omm_to_tle(json.dumps([OMM | update]).encode(), 100057)
 
+    def write_native_binding(self):
+        renderer = self.root / "package path" / "xplanet2"
+        renderer.parent.mkdir()
+        renderer.write_text("#!/bin/sh\n"
+                            '[ "$#" -eq 1 ] && [ "$1" = -version ] || exit 1\n'
+                            "printf '%s\\n' 'TLE catalog IDs: Alpha-5'\n")
+        renderer.chmod(0o700)
+        directory = self.root / ".state" / "xplanet"
+        directory.mkdir(mode=0o700, parents=True)
+        binding = directory / "renderer.path"
+        binding.write_text(f"{renderer}\n")
+        binding.chmod(0o600)
+        return binding, renderer
+
+    def test_missing_native_binding_uses_legacy_renderer_discovery(self):
+        binding, renderer = self.write_native_binding()
+        binding.unlink()
+        with patch("totalmarker.renderer_discovery.discover",
+                   return_value=(str(renderer), "test legacy renderer")) as legacy:
+            self.assertTrue(_renderer_supports_alpha5(self.fs))
+        legacy.assert_called_once_with(self.root)
+
+    def test_invalid_native_binding_does_not_probe_an_unrelated_renderer(self):
+        binding, renderer = self.write_native_binding()
+        with patch("totalmarker.renderer_discovery.discover") as legacy:
+            with patch("totalmarker.features.norad.subprocess.run") as probe:
+                for name, data, mode in (
+                    ("insecure permissions", f"{renderer}\n".encode(), 0o644),
+                    ("relative path", b"xplanet2\n", 0o600),
+                    ("multiple paths", f"{renderer}\n{renderer}\n".encode(), 0o600),
+                    ("missing terminator", str(renderer).encode(), 0o600),
+                    ("overlong path", b"/" + b"x" * 4096 + b"\n", 0o600),
+                ):
+                    with self.subTest(case=name):
+                        binding.write_bytes(data)
+                        binding.chmod(mode)
+                        self.assertFalse(_renderer_supports_alpha5(self.fs))
+
+                outside = self.base / "external-binding"
+                outside.write_text(f"{renderer}\n")
+                outside.chmod(0o600)
+                binding.unlink()
+                binding.symlink_to(outside)
+                self.assertFalse(_renderer_supports_alpha5(self.fs))
+            probe.assert_not_called()
+        legacy.assert_not_called()
+
     def test_alpha5_publish_preserves_numeric_identity_and_caches(self):
         settings = self.options(
             '[[norad.groups]]\nsource = "stations"\nname_contains = "SOYUZ"\n'
@@ -92,9 +139,12 @@ class NoradTests(Sandbox):
                                 {"OBJECT_NAME": "SOYUZ UNREPRESENTABLE", "NORAD_CAT_ID": 340000}]).encode()
         transport = ScriptedTransport(Response(200, {}, discovery), Response(200, {}, SAMPLE),
                                       Response(200, {}, json.dumps([OMM]).encode()))
-        with patch("totalmarker.features.norad._renderer_supports_alpha5", return_value=True):
-            result = run(self.fs, settings, fetcher=Fetcher(transport), now=EPOCH + 10)
-            cached = run(self.fs, settings, fetcher=Fetcher(transport), now=EPOCH + 11)
+        self.write_native_binding()
+        with patch("totalmarker.renderer_discovery.discover") as legacy:
+            with patch("totalmarker.features.norad._renderer_supports_alpha5", wraps=_renderer_supports_alpha5):
+                result = run(self.fs, settings, fetcher=Fetcher(transport), now=EPOCH + 10)
+                cached = run(self.fs, settings, fetcher=Fetcher(transport), now=EPOCH + 11)
+        legacy.assert_not_called()
         self.assertEqual((result.outcome, result.count, cached.outcome), ("changed", 2, "unchanged"))
         self.assertEqual(len(transport.calls), 3)
         self.assertIn("CATNR=100057&FORMAT=JSON", transport.calls[-1][0])

@@ -87,8 +87,8 @@ class RuntimePathIntegrationTests(RuntimeFixture):
         discovery = Response(200, {}, STATIONS_WITH_UNSUPPORTED_SOYUZ)
         hubble = Response(200, {}, sample_for(20580, "HUBBLE"))
         legacy_transport = ScriptedTransport(discovery, Response(200, {}, SAMPLE), hubble)
-        with patch("totalmarker.features.norad.discover",
-                   side_effect=AssertionError("the legacy fixture must not discover a host renderer")):
+        with patch("totalmarker.renderer_discovery.discover",
+                   return_value=("", "No legacy renderer in the fixture")):
             legacy = run(self.fs, settings, fetcher=Fetcher(legacy_transport), now=EPOCH + 10)
         self.assertEqual((legacy.outcome, legacy.count), ("changed", 2))
         previous = self.read_state(settings)["products"]["norad"]
@@ -97,12 +97,15 @@ class RuntimePathIntegrationTests(RuntimeFixture):
         legacy_tle = self.fs.read(settings.norad.satellite + ".tle")
         self.assertNotIn(b"A0057", legacy_tle)
 
-        executable = self.base / "fixture-xplanet"
+        executable = self.base / "fixture-xplanet2"
         executable.write_text(
             '#!/bin/sh\n[ "$#" -eq 1 ] && [ "$1" = -version ] || exit 2\n'
             "printf '%s\\n' 'TLE catalog IDs: Alpha-5'\n")
         executable.chmod(0o700)
-        (self.root / "config/xp.def").write_text(f'XPLANET_BIN="{executable}"\n')
+        binding = self.root / ".state/xplanet/renderer.path"
+        binding.parent.mkdir(parents=True, mode=0o700)
+        binding.write_text(f"{executable}\n")
+        binding.chmod(0o600)
         upgraded_transport = ScriptedTransport(
             discovery, Response(200, {}, SAMPLE), hubble, Response(200, {}, json.dumps([OMM]).encode()))
         with patch("totalmarker.features.norad._renderer_supports_alpha5", wraps=probe_norad_renderer):
