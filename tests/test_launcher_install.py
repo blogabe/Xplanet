@@ -118,6 +118,27 @@ esac
         self.assertIn(f"bound {self.v2_prefix}/bin/xplanet2", calls)
         self.assertEqual((self.prefix / "bin/xplanet").read_bytes(), stable)
 
+    def test_existing_v2_binding_blocks_a_different_formula_before_brew_changes(self):
+        self.prepare_managed_v2_install("xplanet2-cspice")
+        self.assertEqual(self.run_install_v2("--homebrew-v2-cspice").returncode, 0)
+        binding = self.config.parent / ".state/xplanet/renderer.path"
+        binding.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        binding.write_text(str(self.v2_prefix / "bin/xplanet2") + "\n")
+        binding.chmod(0o600)
+        before = binding.read_bytes()
+        self.trace.unlink()
+
+        blocked = self.run_install_v2("--homebrew-v2")
+        self.assertEqual(blocked.returncode, 1, blocked.stdout + blocked.stderr)
+        self.assertIn("selected formula differs from the saved renderer", blocked.stderr)
+        self.assertEqual(binding.read_bytes(), before)
+        calls = self.trace.read_text().splitlines()
+        self.assertEqual(calls, ["brew --prefix --installed blogabe/xplanet/xplanet2"])
+
+        same = self.run_install_v2("--homebrew-v2-cspice")
+        self.assertEqual(same.returncode, 0, same.stdout + same.stderr)
+        self.assertEqual(binding.read_bytes(), before)
+
     def test_fresh_cspice_installs_despite_output_from_failed_prefix_lookup(self):
         self.prepare_managed_v2_install("xplanet2-cspice")
         (self.config / "launcher.toml").unlink()
