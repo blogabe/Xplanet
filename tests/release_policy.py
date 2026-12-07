@@ -10,6 +10,9 @@ MANAGED_DESKTOP_TEMPLATE = "scripts/launchd/local.xplanet.desktop.plist.template
 LAUNCHD_SOURCE = {"scripts/launchd/README.md", MANAGED_DESKTOP_TEMPLATE}
 PLANETARY_CONFIG = {
     "config/configurator-start.scene.toml",
+    "config/replays/voyager-1/mission.toml",
+    "config/replays/voyager-1/trajectory.tsv",
+    "config/replays/voyager-1/sources.md",
     "config/planetary-markers/catalog.toml",
     *(f"config/planetary-markers/{body}/{name}" for body in ("moon", "mars", "titan", "venus")
       for name in ("mission-sites.markers", "preview.scene.toml")),

@@ -327,7 +327,10 @@ class SceneEditor(App):
             initial = read_controls(original).utc
         except ValueError:
             initial = ""
-        self.push_screen(ReplayTimeline(self.session, original, initial), self.finish_replay)
+        self.push_screen(
+            ReplayTimeline(self.session, original, initial, mission_root=self.launcher_root),
+            self.finish_replay,
+        )
 
     def finish_replay(self, rendered):
         if rendered:

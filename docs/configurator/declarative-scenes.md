@@ -37,6 +37,21 @@ command; use a renderer with `--replay-frame` support. The ordinary
 Replaying the clock does not retrieve historical maps, clouds, or markers;
 use recorded assets when the scene needs them.
 
+**Replay → Voyager 1** opens a separate offline mission atlas with Play,
+Pause, chapter jumps, a seek bar, and an ecliptic height profile. It runs
+from liftoff through the published heliopause date using a pinned
+[Horizons trajectory](../../config/replays/voyager-1/sources.md). The plot
+zoom and chapter pacing follow the mission TOML. It is not the spacecraft's
+camera or a renderer scene, and it does not require CSPICE or change any
+scene or desktop settings. The first hour has no JPL position; the player
+shows the launch chronology until the first sample.
+
+From the checkout root you can also create a portable player:
+
+```sh
+PYTHONPATH=scripts python3 -m configurator.mission_replay --output Voyager-1-Replay.html
+```
+
 You can also open a specific TOML scene, including one created by the importer.
 JSON remains supported for machine-authored scenes. The editor does not
 change older `xp.conf`/`xp.def` views or start the desktop display.

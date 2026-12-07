@@ -3,6 +3,9 @@
 import asyncio
 from datetime import datetime, timedelta, timezone
 import subprocess
+import tempfile
+from pathlib import Path
+import webbrowser
 
 from textual.app import ComposeResult
 from textual.binding import Binding
@@ -11,6 +14,7 @@ from textual.screen import ModalScreen
 from textual.widgets import Button, Input, Label, Static
 
 from .declarative import open_preview
+from .mission_replay import MISSION, write_player
 from .replay import FORMAT, ReplayRange, timeline_time, whole_number
 from .resources import safe
 
@@ -30,10 +34,11 @@ class ReplayTimeline(ModalScreen[bool]):
     ReplayTimeline #replay-status { height: auto; }
     """
 
-    def __init__(self, session, source, initial_utc=""):
+    def __init__(self, session, source, initial_utc="", mission_root=None):
         super().__init__()
         self.session = session
         self.source = source
+        self.mission = mission_root / MISSION if mission_root is not None else None
         try:
             self.start = timeline_time(initial_utc)
         except ValueError:
@@ -64,6 +69,8 @@ class ReplayTimeline(ModalScreen[bool]):
                 yield Static("Choose a frame to preview.", id="replay-status", markup=False)
             with Horizontal():
                 yield Button("Close", id="replay-close")
+                if self.mission is not None and (self.mission / "mission.toml").is_file():
+                    yield Button("Voyager 1", id="replay-voyager")
                 yield Button("Open PNG", id="replay-open", disabled=True)
                 yield Button("Preview frame", id="replay-preview", variant="primary")
 
@@ -118,6 +125,8 @@ class ReplayTimeline(ModalScreen[bool]):
         match event.button.id:
             case "replay-close":
                 self.action_close_replay()
+            case "replay-voyager":
+                self.open_voyager()
             case "replay-prev":
                 self.preview(-1)
             case "replay-next":
@@ -127,6 +136,18 @@ class ReplayTimeline(ModalScreen[bool]):
             case "replay-open" if self.last_frame is not None:
                 if not open_preview(self.last_frame.path):
                     self.status(f"Open {self.last_frame.path} while the editor is open.")
+
+    def open_voyager(self):
+        try:
+            with_output = Path(tempfile.mkdtemp(prefix="mission-", dir=self.session.workspace.root))
+            output = write_player(self.mission, with_output / "Voyager-1-Replay.html")
+            shown = webbrowser.open(output.as_uri())
+        except (KeyError, TypeError, OSError, ValueError) as exc:
+            self.status(f"Could not open Voyager 1 Replay. {exc}")
+        else:
+            self.status(
+                "Voyager 1 opened in your browser." if shown else f"Open {output} in your browser."
+            )
 
     def cancel_replay(self):
         if self.worker and not self.worker.is_finished:
