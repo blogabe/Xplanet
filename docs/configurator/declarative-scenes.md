@@ -28,6 +28,15 @@ still controls the wallpaper clock. Use the TOML editor for unusual table
 layouts, advanced camera settings, or a clock with an explicit seed that
 would need to be removed for live time.
 
+**Replay** previews a UTC range without changing the draft or the desktop.
+Enter start, end and seconds per frame. Jump to a frame number or use
+**Previous** and **Next** to step, then **Open PNG** to inspect the last
+successful frame. Replay uses the scene renderer's explicit-time preview
+command; use a renderer with `--replay-frame` support. The ordinary
+**Preview** button still follows the scene's live or fixed clock.
+Replaying the clock does not retrieve historical maps, clouds, or markers;
+use recorded assets when the scene needs them.
+
 You can also open a specific TOML scene, including one created by the importer.
 JSON remains supported for machine-authored scenes. The editor does not
 change older `xp.conf`/`xp.def` views or start the desktop display.
