@@ -32,6 +32,19 @@ jobs:
         run: |
           export TOTALMARKER_PYTHON="$(command -v python)"
           ./scripts/xplanet.sh test
+  plasma_wallpaper:
+    name: Plasma wallpaper transactions (offline)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Check presenter transactions without a desktop bus
+        env:
+          PYTHONPATH: presenters/linux
+        run: python3 -B -m unittest discover -s presenters/linux/tests -p 'test_*plasma*.py'
+
   configurator_ui:
     name: Configurator UI (${{ matrix.shard }}/2)
     runs-on: macos-latest

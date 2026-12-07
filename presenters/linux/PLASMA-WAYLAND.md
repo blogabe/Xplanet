@@ -1,7 +1,6 @@
 # Plasma Wayland wallpaper development
 
-This backend is not connected to the launcher. Its only command-line
-entry point is read-only:
+The low-level presenter’s direct command-line entry point is read-only:
 
 ```sh
 python3 presenters/linux/plasma_wallpaper.py --probe
@@ -46,13 +45,14 @@ and [Plasma 6.3 D-Bus interface](https://github.com/KDE/plasma-workspace/blob/Pl
 
 ## Opt-in foreground trial
 
-This entry point is still a candidate. It is not wired to the launcher,
-does not install a service and does not change login behavior. Run in the
+The explicit Linux launcher entry point is still a candidate. It does
+not install a service, change login behavior, or replace the macOS
+`start`, `restart` and `stop` commands. Run in the
 signed-in Plasma Wayland session, with a dedicated private cache under a
 user-owned directory:
 
 ```sh
-python3 presenters/linux/managed_plasma.py run \
+./scripts/xplanet.sh desktop-plasma run \
   --cache "$HOME/.local/state/xplanet-plasma" \
   --renderer /absolute/path/to/xplanet2 \
   --scene /absolute/path/to/scene.toml \
@@ -67,12 +67,14 @@ this candidate's bounds. A failed initial frame leaves wallpaper
 untouched; a later failed render leaves the last confirmed frame.
 Only a previously confirmed slot is managed. Ctrl-C or SIGTERM
 restores the original, unless the desktop changed outside Xplanet.
-After an unclean exit, run `managed_plasma.py restore --cache PATH`
+After an unclean exit, run `./scripts/xplanet.sh desktop-plasma restore --cache PATH`
 from the same session before trying another run on that cache. Do not
 delete a cache while a frame in it is in use.
 
 The Debian guest ran the foreground loop with a fault-injection
 renderer: two scheduled frames, a failed third render with the second
 retained in the live API, and SIGTERM with the theme default restored.
-No visual, real-renderer, launcher-integrated, or Windows pass is
-implied by that result.
+The released Linux ARM64 2.1.0 renderer also produced two distinct
+1280×800 Earth frames matching the guest’s active display mode. A
+missing map kept frame two installed and SIGTERM restored the theme
+default. These API tests do not establish visual or Windows parity.
