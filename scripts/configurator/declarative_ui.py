@@ -13,6 +13,7 @@ from textual.widgets import Button, Footer, Input, Static, TextArea
 
 from .declarative import SceneSession, copy_name, read_scene, source_bytes
 from .resources import safe
+from .scene_gallery import GALLERY, gallery_draft
 from .selection import UncertainSelection
 from . import toml_handoff
 
@@ -36,6 +37,29 @@ class DiscardDraft(ModalScreen):
 
     def key_escape(self):
         self.dismiss(False)
+
+
+class BrowseScenes(ModalScreen[str | None]):
+    CSS = """
+    BrowseScenes { align: center middle; }
+    BrowseScenes Vertical { width: 56; max-width: 95%; height: auto;
+        border: round $accent; padding: 1 2; background: $surface; }
+    BrowseScenes Button { width: 100%; }
+    """
+
+    def compose(self) -> ComposeResult:
+        with Vertical():
+            yield Static("Open a shipped scene as an unsaved TOML draft.")
+            for key, title in GALLERY.items():
+                yield Button(title, id=f"gallery-{key}")
+            yield Button("Cancel", id="gallery-cancel")
+
+    def on_button_pressed(self, event):
+        key = event.button.id.removeprefix("gallery-")
+        self.dismiss(key if key in GALLERY else None)
+
+    def key_escape(self):
+        self.dismiss(None)
 
 
 class ConfirmDesktopSelection(ModalScreen[bool]):
@@ -75,7 +99,8 @@ class SceneEditor(App):
     CSS = """
     SceneEditor Screen { padding: 0 1; }
     #scene-source { height: 1fr; min-height: 6; border: round $accent; }
-    #scene-actions, #save-row { height: 3; }
+    #scene-heading, #scene-actions, #save-row { height: 3; }
+    #scene-path { width: 1fr; }
     #scene-actions Button, #save-row Button { min-width: 12; }
     #save-name { width: 1fr; }
     #scene-report { height: 6; overflow: auto; }
@@ -100,10 +125,15 @@ class SceneEditor(App):
         self.launcher_root = launcher_root
         self.last_selection = None
         self.last_save = None
+        self.last_saved_result = None
+        self.gallery_unsaved = False
         self.active_worker = None
 
     def compose(self) -> ComposeResult:
-        yield Static(safe(self.anchor), markup=False)
+        with Horizontal(id="scene-heading"):
+            yield Static(safe(self.anchor), id="scene-path", markup=False)
+            if self.launcher_root is not None:
+                yield Button("Browse scenes", id="browse-scenes")
         yield TextArea(self.text, id="scene-source", show_line_numbers=True)
         with Horizontal(id="scene-actions"):
             yield Button("Validate", id="validate", variant="primary")
@@ -173,9 +203,9 @@ class SceneEditor(App):
                 self.status(state, f"{preview.path}\n{preview.warnings}".strip())
             elif mode == "review-apply":
                 root = self.launcher_root
+                if self.gallery_unsaved or text != self.saved_text:
+                    raise ValueError("Save a copy of the current draft before reviewing Apply.")
                 toml_handoff.require_mode(root)
-                if text != self.saved_text:
-                    raise ValueError("Save a copy of the current edits before reviewing Apply.")
                 scene = toml_handoff.scene_path(root, self.last_save or self.anchor)
                 current, _ = toml_handoff.selected(root)
                 expected = toml_handoff.selection_id(current)
@@ -193,6 +223,8 @@ class SceneEditor(App):
                 )
             else:
                 self.last_save = await self.session.save(name, text)
+                self.last_saved_result = self.last_save
+                self.gallery_unsaved = False
                 self.saved_text = text
                 self.status(
                     f"Draft saved as {self.last_save.name}. Desktop unchanged.", str(self.last_save)
@@ -229,8 +261,48 @@ class SceneEditor(App):
             self.start_operation(mode)
         elif mode == "exit":
             self.action_close_scene()
+        elif mode == "browse-scenes":
+            self.action_browse_scenes()
         elif mode == "open-png":
             self.open_png()
+
+    def action_browse_scenes(self):
+        if self.active_worker is not None and not self.active_worker.is_finished:
+            self.status("Wait for the current operation or cancel it with Ctrl-C.")
+        elif self.current_text() != self.saved_text:
+            self.status("Save a copy of your current edits before browsing scenes.")
+        else:
+            self.push_screen(BrowseScenes(), self.choose_gallery_scene)
+
+    def choose_gallery_scene(self, key):
+        if key is not None:
+            self.active_worker = self.run_worker(self.open_gallery_draft(key), exclusive=True)
+
+    async def open_gallery_draft(self, key):
+        try:
+            anchor, text = gallery_draft(self.launcher_root, key)
+            session = SceneSession(anchor, self.session.renderer, self.launcher_root)
+        except (OSError, ValueError) as exc:
+            self.status("Could not open the shipped scene.", str(exc))
+            return
+        old_session = self.session
+        self.session = session
+        self.anchor = anchor
+        self.saved_text = text
+        self.last_save = None
+        self.gallery_unsaved = True
+        source = self.query_one("#scene-source", TextArea)
+        source.load_text(text)
+        source.focus()
+        self.query_one("#scene-path", Static).update(safe(anchor))
+        self.query_one("#save-name", Input).value = copy_name(anchor)
+        self.query_one("#open-png", Button).disabled = True
+        if not self.query("#review-apply"):
+            await self.query_one("#scene-actions", Horizontal).mount(
+                Button("Review desktop Apply", id="review-apply"), before="#exit"
+            )
+        self.status("Shipped scene opened as a draft. Preview or save a copy; desktop unchanged.")
+        await old_session.close()
 
     def open_png(self):
         preview = self.session.preview_snapshot
@@ -301,8 +373,8 @@ def run_editor(path, renderer, note, *, project_root=None, launcher_root=None):
             "Desktop scene selected: " + safe(app.last_selection) + ". Running display unchanged."
         )
         return 0
-    if app.last_save is None:
+    if app.last_saved_result is None:
         print("Scene editor closed without saving a copy. Desktop unchanged.")
         return 3
-    print("Scene copy saved: " + safe(app.last_save) + ". Desktop unchanged.")
+    print("Scene copy saved: " + safe(app.last_saved_result) + ". Desktop unchanged.")
     return 0
