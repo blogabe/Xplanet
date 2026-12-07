@@ -6,6 +6,12 @@ opens the selected project scene. On a stock desktop or a new checkout, it
 opens a project-local Earth starter so you can preview and save a copy
 without writing into the installed renderer package.
 
+Choose **Browse scenes** to open an editable copy of a shipped Earth, Moon,
+Mars, Titan or Venus scene. Preview uses the checkout's existing assets.
+**Save copy** writes a new TOML in the checkout's `config/` directory; it
+never overwrites the template or activates the desktop. Save any current
+edits before browsing another scene.
+
 You can also open a specific TOML scene, including one created by the importer.
 JSON remains supported for machine-authored scenes. The editor does not
 change older `xp.conf`/`xp.def` views or start the desktop display.
