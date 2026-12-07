@@ -6,7 +6,7 @@ import unittest
 
 UI_ROOT = Path(__file__).resolve().parent / 'configurator/ui'
 # Keep the slowest module intact and balance the shards by measured runtime.
-FIRST_SHARD = frozenset({'test_app', 'test_continuity_ui', 'test_resources_ui'})
+FIRST_SHARD = frozenset({'test_declarative_editor_ui', 'test_replay_ui'})
 
 
 def test_cases(suite):

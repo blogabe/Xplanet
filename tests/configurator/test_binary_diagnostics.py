@@ -268,23 +268,3 @@ class DiagnosticPresentationTests(unittest.TestCase):
 
         for stamp in ((7, 42, 1 << 2000, 0, 0), (7, 42, -1, 0, 0)):
             self.assertEqual(identity_summary(stamp), "Recorded file identity: unavailable")
-
-
-class StockRendererMetadataTests(unittest.TestCase):
-    def test_stock_renderer_is_explicit_placeholder_and_old_metadata_still_opens(self):
-        from configurator.model import parse_saved_view
-
-        scenes = ROOT / "scripts/configurator/samples/scenes"
-        for definition in scenes.glob("*.def"):
-            with self.subTest(scene=definition.stem):
-                self.assertIn(b"XPLANET_BIN=/path/to/xplanet\n", definition.read_bytes())
-                self.assertIn(b'XPLANET_HOME="$project_root"\n', definition.read_bytes())
-        source = scenes / "earth-september.def"
-        body = source.with_suffix(".conf").read_bytes()
-        current = parse_saved_view(source.read_bytes(), body)
-        previous = parse_saved_view(
-            source.read_bytes().replace(b"/path/to/xplanet", b"/usr/bin/xplanet"), body
-        )
-        self.assertEqual(current.view, previous.view)
-        self.assertEqual(current.saved_renderer, "/path/to/xplanet")
-        self.assertEqual(previous.saved_renderer, "/usr/bin/xplanet")

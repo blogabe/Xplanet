@@ -2,7 +2,7 @@
 
 Run `./scripts/xplanet.sh config` or choose **Configurator** in management
 to open the Xplanet 2 TOML editor. It uses the checkout's v2 renderer and
-opens the selected project scene. On a stock desktop or a new checkout, it
+opens the verified selected project scene. On a stock desktop or a new checkout, it
 opens a project-local Earth starter so you can preview and save a copy
 without writing into the installed renderer package.
 
@@ -23,8 +23,10 @@ TOML, save it with a `.scene.toml` filename or open it directly.
 scene clock. **Preview changes** updates the TOML draft and renders it
 without saving or changing the desktop. Choose **Live (current UTC)** to
 leave out the fixed clock, or enter a **Fixed UTC** timestamp
-(`YYYY-MM-DDTHH:MM:SSZ`). The launcher's separate `[desktop].live` setting
-still controls the wallpaper clock. Use the TOML editor for unusual table
+(`YYYY-MM-DDTHH:MM:SSZ`). Desktop Apply requires a fixed UTC timestamp and
+the selected scene stays fixed. For live wallpaper, use the custom desktop
+scene with `[desktop].live = true` in `config/launcher.toml`. That option does
+not override a reviewed selection. Use the TOML editor for unusual table
 layouts, advanced camera settings, or a clock with an explicit seed that
 would need to be removed for live time.
 
@@ -70,7 +72,9 @@ Choose an existing TOML or JSON document, or a new filename in an existing
 directory. A new file starts with a small solid-color Earth scene.
 **Validate** (F6) shows the renderer's own camera, document and asset
 diagnostics. **Preview** (F5) renders the current draft into a private PNG.
-**Open PNG** opens the last good preview in the system viewer on macOS.
+**Open PNG** opens the last good preview in the system viewer on macOS
+or uses `xdg-open` in a Linux desktop session. If no viewer command is
+available, the editor shows the preview path.
 If rendering fails, the previous preview stays available.
 
 The draft is streamed to the renderer in its original format, so validation and
@@ -95,21 +99,47 @@ editor uses temporary disk space and checks the PNG without holding the
 decoded image in memory. To export a permanent full-size image, use
 `xplanet2 --scene FILE.toml --output NEW.png` (add `--project-root` for
 checkout-relative assets). Scene pack attachments have separate, smaller
-limits. The 1.x studio is still available with
-`config --legacy-1.6` (or `config --view` for an explicit legacy file);
-it requires a 1.x renderer.
+limits. To bring over a legacy `.conf`, use the [one-time importer](import.md).
 
 ### Select a TOML scene for the desktop
 
 In a checkout that has opted into v2, open a TOML scene inside the checkout.
 Save a copy first if you changed the draft, then choose **Review desktop
 Apply**. The review validates the saved file with the launcher’s configured
-renderer and shows the file and renderer before you confirm.
+renderer and shows the file, renderer and fixed UTC time before you confirm.
 
 **Apply selection** sets the scene for the next desktop start or restart.
 It leaves the running display alone. If the scene file, renderer, or current
 selection changes after review, review again before applying. JSON drafts
 and scenes outside the checkout are not eligible for desktop Apply.
+
+If the selected receipt is stale, the desktop still refuses to start
+instead of substituting another scene. Bare `config` opens the policy base
+or a starter as an editable recovery draft and leaves the selection intact.
+Run `./scripts/xplanet.sh config --show-toml-selection` to see its ID and
+recorded scene. Reopen the scene from **Saved scenes**, or open a specific
+file from the checkout root:
+
+```sh
+./scripts/xplanet.sh config --scene config/your-scene.toml --project-root "$PWD"
+```
+
+Run **Review desktop Apply** again, then restart explicitly. To return to
+the custom desktop setting instead, use
+`./scripts/xplanet.sh config --use-custom-toml --expect-selected CURRENT_ID`
+with the ID reported by the inspection command. Neither step restarts
+the desktop.
+
+If Apply was interrupted or reports an uncertain result, run
+`./scripts/xplanet.sh config --show-toml-selection` before retrying.
+If the checkout reports a selection lock, close all Configurator
+sessions and ensure no command is still changing this checkout's
+selection. Only then, from the checkout root, run
+`rmdir .state/xplanet/toml-selection.lock.d`. This removes an empty stale
+lock only. If it fails, stop and inspect rather than remove it recursively.
+
+Plasma's `desktop-plasma run --scene` uses the file you pass, not this
+selection. See the [Plasma guide](../../presenters/linux/PLASMA-WAYLAND.md).
 
 To share a standalone scene and its explicitly approved assets, use
 [scene packs](scene-packs.md). To list local scenes and packs without opening

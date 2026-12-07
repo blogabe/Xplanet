@@ -854,7 +854,8 @@ class ManagementTests(Sandbox):
         self.write_script(self.scripts/'run-configurator','exit 5\n')
         code,output=self.terminal('2\n q\n')
         self.assertEqual(code,0)
-        self.assertIn('Selection outcome uncertain; inspect config/desktop.scene',output)
+        self.assertIn('Selection outcome uncertain;',output)
+        self.assertIn('config --show-toml-selection',output)
         self.assertNotIn('Configurator changes saved;',output)
         self.assertNotIn('Configurator cancelled;',output)
         self.assertEqual(self.calls(),[])
@@ -940,7 +941,8 @@ class ManagementTests(Sandbox):
             self.write_script(self.scripts/'run-configurator',f'exit {status}\n')
             code,output=self.terminal('2\nq\n')
             self.assertEqual(code,0,output)
-            self.assertIn('Configurator interrupted; completed saves/selections remain. Desktop not restarted.',output)
+            self.assertIn('Configurator interrupted;',output)
+            self.assertIn('config --show-toml-selection before retrying Apply. No restart.',output)
             self.assertNotIn('Problem - Configurator',output)
             self.assertEqual(self.calls(),[])
 
@@ -1336,7 +1338,7 @@ class ManagementTests(Sandbox):
         code, output = self.terminal('2\n', pause_key=b'x', after_pause='q\n')
         self.assertEqual(code, 0, output)
         self.assertNotIn('Prepare the configurator now?', output)
-        self.assertIn('preserve recovery drafts', output)
+        self.assertNotIn('downloads pinned packages', output)
         self.assertEqual(before, self.snapshot())
 
     def test_initial_saved_health_runs_once_before_first_dashboard_and_not_navigation(self):

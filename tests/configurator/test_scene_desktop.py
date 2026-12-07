@@ -256,8 +256,8 @@ class SceneDesktopTests(unittest.TestCase):
         self.assertTrue(scratch.is_symlink())
 
     def test_orbital_camera_uses_frozen_coordinate_file_and_resized_frame_without_python(self):
-        from tests.configurator.test_orbital_camera import orbital
-        from configurator.library import save_named
+        from tests.configurator.support_legacy_pair import orbital
+        from tests.configurator.support_legacy_pair import write_pair as save_named
         from configurator.handoff import create_plan, stage_plan
 
         scene = save_named(self.root / "config/scenes/rise.conf", orbital(), sys.executable)

@@ -349,31 +349,3 @@ class DiagnosticProcessTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.workspace.process)
         self.assertFalse(self.workspace.busy)
         self.assertEqual(self.workspace.image, old)
-
-
-class StockGeometryTests(unittest.TestCase):
-    def test_stock_pairs_are_current_native_readonly_inputs_with_explicit_frames(self):
-        from configurator.model import ROOT
-        from configurator.workspace import open_view
-
-        library = ROOT / "scripts/configurator/samples/scenes"
-        paths = sorted(library.glob("*.conf"))
-        self.assertEqual(len(paths), 24)
-        for path in paths:
-            before = (path.read_bytes(), path.with_suffix(".def").read_bytes())
-            document = open_view(path)
-            self.assertEqual(document.view.geometry, "1920x1080", path.name)
-            self.assertEqual(document.config, before[0], path.name)
-            self.assertEqual(before, (path.read_bytes(), path.with_suffix(".def").read_bytes()))
-        for name, target, origin in (
-            ("mars-from-deimos", "mars", "deimos"),
-            ("jupiter-from-io", "jupiter", "io"),
-            ("jupiter-from-europa", "jupiter", "europa"),
-            ("saturn-from-iapetus", "saturn", "iapetus"),
-            ("uranus-from-miranda", "uranus", "miranda"),
-        ):
-            view = open_view(library / (name + ".conf")).view
-            self.assertEqual(
-                (view.target, view.observer, view.projection), (target, origin, "space")
-            )
-            self.assertEqual(view.time_mode, "fixed")

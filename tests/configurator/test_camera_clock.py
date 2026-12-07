@@ -31,6 +31,27 @@ class CameraClockTests(unittest.TestCase):
         self.assertEqual(result, SOURCE.replace("'globe'", '"orthographic"'))
         self.assertEqual(patch_controls(SOURCE, read_controls(SOURCE)), SOURCE)
 
+    def test_incompatible_projection_requires_explicit_radius_removal(self):
+        original = SOURCE.replace("roll_deg = 7", "radius_percent = 45 # my framing\nroll_deg = 7")
+        controls = read_controls(original)
+        self.assertTrue(controls.has_radius)
+        for projection in ("lambert", "mercator", "rectangular"):
+            with self.subTest(projection=projection):
+                edited = replace(controls, projection=projection)
+                with self.assertRaisesRegex(ValueError, "camera.radius_percent"):
+                    patch_controls(original, edited)
+                result = patch_controls(original, edited, clear_radius=True)
+                self.assertEqual(
+                    result,
+                    original.replace("'globe'", f'"{projection}"').replace(
+                        "radius_percent = 45 # my framing", "# my framing"
+                    ),
+                )
+        compatible = replace(controls, projection="orthographic")
+        self.assertIn(
+            "radius_percent = 45", patch_controls(original, compatible, clear_radius=True)
+        )
+
     def test_clear_coordinate_and_switch_between_live_and_fixed(self):
         live = patch_controls(SOURCE, replace(read_controls(SOURCE), latitude="", live=True))
         self.assertNotIn("clock", tomllib.loads(live))

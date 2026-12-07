@@ -110,17 +110,20 @@ class ConfirmDesktopSelection(ModalScreen[bool]):
     ConfirmDesktopSelection Horizontal { height: 3; }
     """
 
-    def __init__(self, scene, renderer):
+    def __init__(self, scene, renderer, clock):
         super().__init__()
         self.scene = scene
         self.renderer = renderer
+        self.clock = clock
 
     def compose(self) -> ComposeResult:
         with Vertical():
             yield Static(
-                f"Scene: {safe(self.scene)}\nDesktop renderer: {safe(self.renderer)}\n\n"
+                f"Scene: {safe(self.scene)}\nDesktop renderer: {safe(self.renderer)}\n"
+                f"Desktop clock: {safe(self.clock)}\n\n"
                 "Apply selects this saved TOML for the next desktop start or restart. "
-                "It does not change the running display.",
+                "The selected scene uses its own clock and does not change the running display.",
+                id="apply-review-summary",
                 markup=False,
             )
             with Horizontal():
@@ -164,6 +167,7 @@ class SceneEditor(App):
         self.renderer_note = renderer_note
         self.launcher_root = launcher_root
         self.last_selection = None
+        self.selection_uncertain = False
         self.last_save = None
         self.last_saved_result = None
         self.gallery_unsaved = False
@@ -256,6 +260,7 @@ class SceneEditor(App):
                 scene = toml_handoff.scene_path(root, self.last_save or self.anchor)
                 current, _ = toml_handoff.selected(root)
                 expected = toml_handoff.selection_id(current)
+                clock = toml_handoff.clock_summary(text)
                 receipt = await toml_handoff.build_review(root, scene)
                 record = toml_handoff.read_record(receipt)
                 if (
@@ -265,7 +270,7 @@ class SceneEditor(App):
                     raise ValueError("The saved file and editor differ. Reopen or save a new copy.")
                 self.status("Review ready. Nothing selected.")
                 self.push_screen(
-                    ConfirmDesktopSelection(record["scene"], record["renderer"]),
+                    ConfirmDesktopSelection(record["scene"], record["renderer"], clock),
                     lambda confirmed: self.finish_apply(confirmed, receipt, expected, text),
                 )
             else:
@@ -274,7 +279,13 @@ class SceneEditor(App):
                 self.gallery_unsaved = False
                 self.saved_text = text
                 self.status(
-                    f"Draft saved as {self.last_save.name}. Desktop unchanged.", str(self.last_save)
+                    f"Draft saved as {self.last_save.name}."
+                    + (
+                        " Previous Apply still needs inspection."
+                        if self.selection_uncertain
+                        else " No desktop selection made by Save."
+                    ),
+                    str(self.last_save),
                 )
         except asyncio.CancelledError:
             self.status("Operation cancelled. Last successful preview is retained.")
@@ -284,7 +295,7 @@ class SceneEditor(App):
 
     def finish_apply(self, confirmed, receipt, expected, text):
         if not confirmed:
-            self.status("Apply cancelled. Desktop selection unchanged.")
+            self.status("Apply cancelled. No new selection made.")
             return
         if text != self.current_text():
             self.status("Draft changed after review. Review Apply again.")
@@ -292,10 +303,18 @@ class SceneEditor(App):
         try:
             toml_handoff.switch(self.launcher_root, receipt, expected)
         except UncertainSelection as exc:
-            self.status("Apply result uncertain. Inspect the selection before retrying.", str(exc))
+            self.selection_uncertain = True
+            self.status(
+                "Apply result uncertain. Inspect the selection before retrying.",
+                f"{exc}\n{toml_handoff.INSPECT_SELECTION}",
+            )
+        except KeyboardInterrupt:
+            self.selection_uncertain = True
+            self.exit()
         except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
             self.status("Apply refused.", str(exc))
         else:
+            self.selection_uncertain = False
             self.last_selection = toml_handoff.read_record(receipt)["scene"]
             self.status(
                 "Selected for the next desktop start or restart. Running display unchanged.",
@@ -495,6 +514,8 @@ class SceneEditor(App):
             self.status("Use Ctrl-Q or Exit to leave the editor.")
 
     def action_close_scene(self):
+        if isinstance(self.screen, DiscardDraft):
+            return
         if isinstance(self.screen, (CueEditor, ExportDestination)):
             self.screen.dismiss(None)
             return
@@ -522,7 +543,22 @@ def run_editor(path, renderer, note, *, project_root=None, launcher_root=None):
     try:
         asyncio.run(run())
     except KeyboardInterrupt:
-        return 130
+        if not app.selection_uncertain:
+            print(
+                "Editor interrupted. Before retrying Apply, run "
+                f"{toml_handoff.INSPECT_SELECTION}. No restart was performed."
+            )
+            return 130
+    return report_editor_outcome(app)
+
+
+def report_editor_outcome(app):
+    if app.selection_uncertain:
+        print(
+            "Apply result uncertain. Run "
+            f"{toml_handoff.INSPECT_SELECTION} before retrying. No restart was performed."
+        )
+        return 5
     if app.last_selection is not None:
         print(
             "Desktop scene selected: " + safe(app.last_selection) + ". Running display unchanged."

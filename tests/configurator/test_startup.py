@@ -46,6 +46,28 @@ class StartupTests(unittest.TestCase):
             self.assertEqual(default_authored_context(self.root)[:2], (scene, str(self.renderer)))
             self.assertIn("reactive policy", default_authored_context(self.root)[2])
 
+    def test_recovery_is_explicit_and_keeps_the_configured_renderer(self):
+        scene = self.root / "config/xplanet.toml"
+        with self.context("recovery", scene):
+            draft, renderer, note = default_authored_context(self.root)
+        self.assertEqual((draft, renderer), (scene, str(self.renderer)))
+        self.assertIn("left in place", note)
+        self.assertIn("not the selected scene", note)
+        self.assertIn("--project-root", note)
+
+    def test_context_timeout_handles_partial_stderr(self):
+        (self.root / "config/launcher.toml").touch()
+        with (
+            patch(
+                "configurator.renderer_discovery.subprocess.run",
+                side_effect=subprocess.TimeoutExpired(
+                    ["xplanet.sh"], 8, stderr=b"xplanet.sh: policy reader delayed\n"
+                ),
+            ),
+            self.assertRaisesRegex(ValueError, "policy reader delayed"),
+        ):
+            default_authored_context(self.root)
+
     def test_stale_or_invalid_policy_does_not_silently_fall_back(self):
         (self.root / "config/launcher.toml").touch()
         with (
@@ -86,7 +108,7 @@ class StartupTests(unittest.TestCase):
         self.assertEqual(editor.call_args.args[:2], (self.starter, str(self.renderer)))
         self.assertEqual(editor.call_args.kwargs["project_root"], self.root)
 
-    def test_legacy_mode_cannot_be_combined_with_toml(self):
+    def test_retired_mode_is_refused_before_loading_editor(self):
         with (
             patch.object(sys, "argv", ["configurator", "--legacy-1.6", "--scene", "test.toml"]),
             patch("sys.stderr"),

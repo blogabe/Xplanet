@@ -64,7 +64,7 @@ referenced as `icon = "iss.png"` in an explicitly configured NORAD profile. This
 tool does not add or edit that profile, enable NORAD, associate a spacecraft with
 a catalog ID, or copy the installed historical sample TLE. See
 [the optional product settings](../config/totalmarker.example.toml) and
-[NORAD capture policy](configurator/astronomy-capture.md#norad-policy).
+[optional satellite overlays](management.md#optional-iss-and-solar-eclipse-overlays).
 
 The configurator's existing NORAD capture validates and freezes the referenced
 project PNG, strips ancillary PNG metadata, and records raw/normalized hashes.

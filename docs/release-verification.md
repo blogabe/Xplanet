@@ -136,6 +136,48 @@ runtime passes on distributions at those versions. No Intel macOS
 Homebrew qualification is claimed for these releases.
 
 
+### Configurator stabilization check (2026-12-07)
+
+This is a check of an unreleased launcher change against renderer 2.2.0,
+not a package replacement or an extension of the supported platforms.
+The tested launcher code is `3ecf8f34ee4b8ef36475b1ae587c8c33f6364179`. Renderer source is
+`277904e29a6c03264a8e5a38038362a963fa54ab`; the published source SHA-256
+is `1b5dfb1b27d1e26db6db02656ee3ae0b5e2b56591b901d199cea95a38b80e5e8`.
+
+- **Apple-silicon macOS:** 1,446 offline tests and 16 Configurator UI cases
+  passed on Python 3.14. Both staged standard and CSPICE builds from the
+  published source passed launcher import, preview, replay and warm
+  export. With standard 2.2.0, Lambert, Mercator and Rectangular rendered
+  after explicit clearance of the inherited radius. A scratch setup
+  downloaded the pinned runtime from PyPI and recovered from interrupted
+  preparation and a stale dependency lock without losing private state.
+  An archived 1.x Earth configuration imported and previewed at
+  640 × 400 with the source file unchanged. The archived Pluto–Charon
+  example named unsupported settings and wrote no TOML.
+  In a disposable macOS 27.2.1 guest the staged standard renderer and
+  presenter displayed a reviewed fixed scene, accepted a restart, then
+  refused a stale review without replacing the last good frame. Stop
+  removed both test job slots and the original wallpaper was visible
+  again. A subsequent editor-only change (`3809f392f621f067ea15c84e10eb488442a7bb27`) prevented stacked
+  discard confirmations; both UI shards passed again with 17 cases.
+- **Debian 13.8 ARM64:** with published archive SHA-256
+  `6316b649f05884ccf51ee2d293041642ea6a5a63afbb4689d9a4bf85ce79e1e8`,
+  fresh pinned runtime setup, real terminal F6/F5/Ctrl-Q, import and replay
+  export passed. On the pre-change launcher used to reproduce the Plasma
+  boundary, a native Wayland job kept its explicit scene across a
+  different reviewed Apply and another refresh, then restored the
+  original wallpaper on stop.
+- **Intel macOS 15.8.3:** a scratch renderer built from the published
+  source with JPEG and FreeType, plus standalone Python 3.13.18, passed
+  first-run prepare from PyPI, import, replay preview/export and all five
+  gallery renders in a native Intel guest. No Homebrew or managed desktop
+  support is implied.
+
+The native desktop trial used the staged renderer, not a new Homebrew
+install or reinstall with an existing selection. A real Homebrew
+upgrade with an existing selection and the full manual test inventory
+were not rerun. No Windows Configurator qualification is claimed.
+
 ## Legacy 1.6 verification reference
 
 The following procedures apply to the C/C++ 1.6 release path, not the Xplanet 2 formulas. The renderer
@@ -209,8 +251,8 @@ formula entry and no whole-tap entry, then verify a subsequent launcher
 `update` with only formula trust. Do not change trust on the host.
 
 When changing the renderer pin, check whether its grid sample cap changed.
-Keep the Configurator's version-specific grid notice and tests aligned with
-the renderer, including the example in [Native values](configurator/native-values.md).
+Keep the Configurator's renderer diagnostics and tests aligned with the
+actual renderer limits.
 
 ## Fresh install and visible refresh
 

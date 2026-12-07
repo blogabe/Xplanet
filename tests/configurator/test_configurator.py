@@ -1,5 +1,6 @@
 """Portable configurator contracts without Textual or real desktop processes."""
 
+from dataclasses import replace
 from tests.support import prepare_fixture
 from configurator.resources import identity
 import asyncio
@@ -260,6 +261,18 @@ class LauncherTests(unittest.TestCase):
                         unexpected.exists(), "help/non-TTY entry must not invoke a runtime"
                     )
             self.assertIn("interactive terminal", done.stderr)
+            for retired in (["config", "--legacy-1.6"], ["config", "--view", "/sample.conf"]):
+                with self.subTest(retired=retired):
+                    done = subprocess.run(
+                        [str(scripts / "xplanet.sh"), *retired],
+                        cwd=root,
+                        env=environment,
+                        capture_output=True,
+                        text=True,
+                    )
+                    self.assertEqual(done.returncode, 2)
+                    self.assertIn("xplanet2 --import-legacy", done.stderr)
+                    self.assertFalse(unexpected.exists())
 
     def test_configurator_helper_propagates_result_without_parsing_output(self):
         root = ROOT
@@ -913,104 +926,6 @@ class AppearancePreviewTests(unittest.IsolatedAsyncioTestCase):
                 workspace.close()
 
 
-class DraftHistoryTests(unittest.TestCase):
-    def base(self):
-        return {
-            "latitude": "0",
-            "month": "01",
-            "projection": "rectangular",
-            "renderer": "/local/xplanet",
-        }
-
-    def test_invalid_edit_run_is_grouped_and_roundtrips_without_validation(self):
-        from configurator.history import DraftHistory
-
-        h = DraftHistory(self.base())
-        edited = self.base()
-        for text in ("-", "-2", "-wrong"):
-            edited["latitude"] = text
-            h.record(edited, group="latitude")
-        self.assertTrue(h.dirty)
-        self.assertEqual(h.undo()["latitude"], "0")
-        self.assertFalse(h.dirty)
-        self.assertEqual(h.redo()["latitude"], "-wrong")
-
-    def test_new_edit_after_undo_discards_only_redo_branch(self):
-        from configurator.history import DraftHistory
-
-        h = DraftHistory(self.base())
-        a = self.base()
-        a["latitude"] = "10"
-        h.record(a)
-        b = dict(a, month="08")
-        h.record(b)
-        self.assertEqual(h.undo(), a)
-        c = dict(a, month="12")
-        h.record(c)
-        self.assertFalse(h.can_redo)
-        self.assertEqual(h.undo(), a)
-        self.assertEqual(h.redo(), c)
-
-    def test_numeric_formatting_is_undoable_but_not_dirty(self):
-        from configurator.history import DraftHistory
-
-        h = DraftHistory(self.base())
-        h.record(dict(self.base(), latitude="-0.000"))
-        self.assertTrue(h.can_undo)
-        self.assertFalse(h.dirty)
-        self.assertEqual(h.changes(), [])
-        self.assertEqual(h.undo()["latitude"], "0")
-
-    def test_inactive_settings_and_renderer_are_real_changes(self):
-        from configurator.history import DraftHistory
-
-        h = DraftHistory(self.base())
-        h.record(dict(self.base(), month="12", renderer="/different/xplanet"))
-        self.assertEqual({field for field, _, _ in h.changes()}, {"month", "renderer"})
-
-    def test_history_bound_keeps_baseline_even_when_oldest_undo_is_evicted(self):
-        from configurator.history import DraftHistory
-
-        h = DraftHistory(self.base(), limit=2)
-        for latitude in ("1", "2", "3", "4"):
-            h.record(dict(self.base(), latitude=latitude))
-        self.assertEqual(h.undo()["latitude"], "3")
-        self.assertEqual(h.undo()["latitude"], "2")
-        self.assertFalse(h.can_undo)
-        self.assertTrue(h.dirty)
-        self.assertEqual(h.baseline["latitude"], "0")
-
-    def test_snapshot_copies_noop_boundaries_and_reset(self):
-        from configurator.history import DraftHistory
-
-        base = self.base()
-        h = DraftHistory(base)
-        base["month"] = "03"
-        self.assertEqual(h.current["month"], "01")
-        h.current["month"] = "12"
-        self.assertEqual(h.undo()["month"], "01")
-        self.assertEqual(h.redo()["month"], "01")
-        h.record(h.current)
-        self.assertFalse(h.can_undo)
-        h.record(base)
-        h.reset(base)
-        self.assertFalse(h.dirty or h.can_undo or h.can_redo)
-        with self.assertRaises(ValueError):
-            h.record({"latitude": "5"})
-        with self.assertRaises(ValueError):
-            DraftHistory(base, limit=0)
-
-    def test_blur_boundary_separates_edits_in_the_same_field(self):
-        from configurator.history import DraftHistory
-
-        h = DraftHistory(self.base())
-        h.record(dict(self.base(), latitude="1"), group="latitude")
-        h.break_group()
-        h.record(dict(self.base(), latitude="12"), group="latitude")
-        self.assertEqual(h.undo()["latitude"], "1")
-        self.assertEqual(h.undo()["latitude"], "0")
-
-
 class GeographyTests(unittest.TestCase):
     def view(self, **extra):
         return View(
@@ -1106,23 +1021,6 @@ class GeographyTests(unittest.TestCase):
             ):
                 open_view(source)
 
-    def test_auxiliary_write_failure_leaves_no_partial_save(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary).resolve()
-            original = os.open
-
-            def opened(name, *args, **kwargs):
-                if name == "routes.arcs":
-                    raise PermissionError("fixture write failure")
-                return original(name, *args, **kwargs)
-
-            with (
-                patch("configurator.workspace.os.open", side_effect=opened),
-                self.assertRaises(PermissionError),
-            ):
-                save_view(root / "failed", self.view(), sys.executable)
-            self.assertEqual(list(root.iterdir()), [])
-
     def test_prior_formats_keep_defaults_and_reject_geographic_downconversion(self):
         view = View(map_family="world", month="08", label="utc", geometry="800x600")
         doc = parse_saved_view(view.definition("/trusted/xplanet", version=3).encode(), view.body())
@@ -1146,7 +1044,6 @@ class GeographyTests(unittest.TestCase):
                 View(**options).validate()
 
     def test_active_auxiliary_content_affects_preview_digest_but_inactive_content_does_not(self):
-        from dataclasses import replace
 
         view = self.view()
         self.assertNotEqual(
@@ -1185,7 +1082,6 @@ class GeographyTests(unittest.TestCase):
 
 class EarthLayerTests(unittest.TestCase):
     def test_cloud_controls_keep_literal_native_keys_and_legacy_metadata_order(self):
-        from dataclasses import replace
 
         view = View(
             clouds="snapshot2011", cloud_gamma=1.75, cloud_threshold=120.0, geometry="800x600"
@@ -1268,7 +1164,6 @@ class EarthLayerTests(unittest.TestCase):
             View(**options).validate()
 
     def test_native_v4_annotations_reopen_and_revise_without_changing_source(self):
-        from dataclasses import replace
 
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
@@ -1324,7 +1219,6 @@ class EarthLayerTests(unittest.TestCase):
             parse_saved_view(view.definition("/trusted/xplanet").encode(), wrong)
 
     def test_disabled_layer_parameters_are_preserved_without_affecting_active_render(self):
-        from dataclasses import replace
 
         base = View()
         inactive = View(
@@ -1484,7 +1378,6 @@ class CloudCaptureTests(CloudCaptureFixture, unittest.TestCase):
         self.assertEqual(doc.view, view)
         self.assertEqual(doc.capture, frozen)
         self.assertIn(b"cloud_map=cloud-capture.jpg", doc.config)
-        from dataclasses import replace
 
         historical = replace(view, time_mode="fixed")
         self.assertNotIn(b"cloud_map=", historical.body())
@@ -1602,158 +1495,6 @@ class CloudCaptureWorkerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(workspace.captures, {})
 
 
-class NamedSceneTests(unittest.TestCase):
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.root = Path(self.tmp.name).resolve()
-        self.library = self.root / "scenes"
-
-    def test_multiple_named_pairs_and_all_owned_assets_stay_associated(self):
-        from configurator.library import save_named, list_scenes
-
-        fixture = prepare_fixture(self, CloudCaptureFixture)
-        frozen = fixture.capture()
-        view = View(
-            places="on",
-            places_text='0 0 "Center"',
-            routes="on",
-            routes_text="0 0 30 30",
-            clouds="captured",
-            capture_id=frozen.identity,
-        )
-        target = save_named(self.library / "summer.conf", view, sys.executable, capture=frozen)
-        save_named(self.library / "winter.conf", View(30), sys.executable)
-        doc = open_view(target)
-        self.assertEqual(doc.view, view)
-        self.assertEqual(doc.capture, frozen)
-        self.assertTrue(doc.named_source)
-        self.assertEqual(open_view(self.library / "summer.def").view, view)
-        self.assertEqual(
-            {p.name for p in list_scenes(self.library)}, {"summer.conf", "winter.conf"}
-        )
-        self.assertIn(b"marker_file=summer.places.markers", doc.config)
-        self.assertIn(b"cloud_map=summer.cloud-capture.jpg", doc.config)
-        self.assertEqual((self.library / "summer.cloud-capture.jpg").read_bytes(), frozen.image)
-        self.assertEqual(
-            configuration_issues(view, sys.executable, doc.config, frozen)[0].severity, "info"
-        )
-
-    def test_legacy_directory_and_even_dot_conf_directory_remain_readable(self):
-        from configurator.library import save_named
-
-        legacy = save_view(
-            self.root / "old.conf", View(35, places="on", places_text='0 0 "Here"'), sys.executable
-        )
-        before = {p.name: p.read_bytes() for p in legacy.iterdir()}
-        doc = open_view(legacy)
-        self.assertFalse(doc.named_source)
-        target = save_named(
-            self.library / "copy.conf", doc.view, sys.executable, config_bytes=doc.config
-        )
-        self.assertEqual(open_view(target).view, doc.view)
-        self.assertEqual(before, {p.name: p.read_bytes() for p in legacy.iterdir()})
-
-    def test_case_alias_and_unrelated_prefix_collision_never_overwrite(self):
-        from configurator.library import save_named
-
-        save_named(self.library / "Summer.conf", View(), sys.executable)
-        before = {p.name: p.read_bytes() for p in self.library.iterdir()}
-        with self.assertRaises(ValueError):
-            save_named(self.library / "summer.conf", View(40), sys.executable)
-        self.assertEqual(before, {p.name: p.read_bytes() for p in self.library.iterdir()})
-        (self.library / "notes.private").write_text("keep")
-        with self.assertRaises(ValueError):
-            save_named(self.library / "notes.conf", View(), sys.executable)
-        self.assertEqual((self.library / "notes.private").read_text(), "keep")
-
-    def test_bad_names_links_and_incomplete_saves_fail_safely(self):
-        from configurator.library import save_named, list_scenes
-
-        for name in (".hidden.conf", "bad name.conf", "a.b.conf", "x;bad.conf", "x" * 49 + ".conf"):
-            with self.subTest(name=name), self.assertRaises(ValueError):
-                save_named(self.library / name, View(), sys.executable)
-        self.assertFalse(self.library.exists())
-        target = save_named(self.library / "okay.conf", View(), sys.executable)
-        marker = self.library / ".saving-okay"
-        marker.mkdir()
-        with self.assertRaisesRegex(ValueError, "unfinished"):
-            open_view(target)
-        self.assertEqual(list_scenes(self.library), [])
-        with self.assertRaises(ValueError):
-            save_named(self.library / "Okay.conf", View(), sys.executable)
-        self.assertTrue(marker.is_dir())
-        alias = self.root / "alias"
-        alias.symlink_to(self.library, target_is_directory=True)
-        with self.assertRaises(ValueError):
-            save_named(alias / "other.conf", View(), sys.executable)
-
-    def test_partial_write_cleanup_keeps_other_scenes_and_removes_only_its_files(self):
-        from configurator.library import save_named
-
-        keep = save_named(self.library / "keep.conf", View(10), sys.executable)
-        before = keep.read_bytes()
-        original = os.open
-
-        def opened(name, *args, **kwargs):
-            if name == "failed.def":
-                raise PermissionError("fixture")
-            return original(name, *args, **kwargs)
-
-        with (
-            patch("configurator.library.os.open", side_effect=opened),
-            self.assertRaises(PermissionError),
-        ):
-            save_named(
-                self.library / "failed.conf",
-                View(places="on", places_text='0 0 "X"'),
-                sys.executable,
-            )
-        self.assertEqual(keep.read_bytes(), before)
-        self.assertFalse(
-            any(
-                p.name.startswith("failed.") or p.name == ".saving-failed"
-                for p in self.library.iterdir()
-            )
-        )
-
-    def test_associated_file_reference_cannot_select_another_scene(self):
-        from configurator.library import save_named
-
-        target = save_named(
-            self.library / "one.conf", View(places="on", places_text='0 0 "One"'), sys.executable
-        )
-        save_named(
-            self.library / "two.conf", View(places="on", places_text='1 1 "Two"'), sys.executable
-        )
-        definition = target.with_suffix(".def")
-        definition.write_bytes(
-            definition.read_bytes().replace(b"one.places.markers", b"two.places.markers")
-        )
-        with self.assertRaises(ValueError):
-            open_view(target)
-
-    def test_concurrent_case_alias_writers_have_exactly_one_winner(self):
-        from concurrent.futures import ThreadPoolExecutor
-        from configurator.library import save_named, list_scenes
-
-        self.library.mkdir()
-
-        def writer(name):
-            try:
-                return save_named(self.library / (name + ".conf"), View(), sys.executable)
-            except ValueError:
-                return None
-
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            results = list(pool.map(writer, ["same", "SAME"]))
-        self.assertEqual(sum(p is not None for p in results), 1)
-        self.assertEqual(len(list_scenes(self.library)), 1)
-
-
-from dataclasses import replace
-
-
 class CompositionTests(unittest.TestCase):
     def test_solar_strategy_never_passes_conflicting_longitude(self):
         for projection in ("rectangular", "orthographic", "space"):
@@ -1825,70 +1566,7 @@ class CompositionTests(unittest.TestCase):
         self.assertEqual(doc.view, old)
 
 
-class PriorVersionAssetTests(unittest.TestCase):
-    def test_v6_capture_and_geography_open_after_new_camera_version(self):
-        from configurator.cloud_capture import FrozenCloud, json_bytes
-        from configurator.model import ROOT
-        import hashlib
-
-        data = (ROOT / "maps/clouds/clouds_26Aug2011_2048.jpeg").read_bytes()
-        meta = {
-            "schema": 1,
-            "product": "clouds",
-            "image_sha256": hashlib.sha256(data).hexdigest(),
-            "width": 2048,
-            "height": 1024,
-            "source_time_origin": "unavailable",
-            "warning_seconds": 100,
-            "last_outcome": None,
-            "captured_at": 1700000000,
-            "source_created_at": None,
-            "last_check_at": None,
-            "last_attempt_at": None,
-            "last_success_at": None,
-            "last_publication_at": None,
-        }
-        frozen = FrozenCloud(data, json_bytes(meta))
-        view = View(
-            clouds="captured",
-            capture_id=frozen.identity,
-            places="on",
-            places_text='0 0 "Legacy"',
-            geometry="800x600",
-        )
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp).resolve()
-            (root / "xp.def").write_text(view.definition(sys.executable, version=6))
-            (root / "xp.conf").write_bytes(view.body())
-            for name, data in {**view.auxiliary_files(), **frozen.files()}.items():
-                (root / name).write_bytes(data)
-            self.assertEqual(open_view(root).view, view)
-            self.assertEqual(open_view(root).capture, frozen)
-
-
 class ConfiguratorAuditTests(unittest.TestCase):
-    def test_failed_named_save_retains_concurrently_edited_output_and_guard(self):
-        from configurator.library import save_named, list_scenes
-
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp).resolve()
-            original = os.open
-
-            def opened(name, *args, **kwargs):
-                if name == "scene.def":
-                    (root / "scene.conf").write_text("external change preserved")
-                    raise PermissionError("fixture")
-                return original(name, *args, **kwargs)
-
-            with (
-                patch("configurator.library.os.open", side_effect=opened),
-                self.assertRaises(PermissionError),
-            ):
-                save_named(root / "scene.conf", View(), sys.executable)
-            self.assertEqual((root / "scene.conf").read_text(), "external change preserved")
-            self.assertTrue((root / ".saving-scene").is_dir())
-            self.assertEqual(list_scenes(root), [])
-
     def test_failed_legacy_save_retains_concurrently_replaced_output(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()
@@ -1934,316 +1612,3 @@ class ConfiguratorAuditTests(unittest.TestCase):
             self.assertEqual(outside.read_text(), "keep")
             self.assertFalse((location / "venv").exists())
             self.assertFalse(ready(root))
-
-    def test_named_save_respects_final_library_capacity_before_publishing(self):
-        from configurator.library import save_named, list_scenes
-
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp).resolve()
-            for index in range(3):
-                (root / f"keep-{index}").write_text("preserved")
-            with patch("configurator.library.MAX_ENTRIES", 4):
-                with self.assertRaisesRegex(ValueError, "no room"):
-                    save_named(root / "too-full.conf", View(), sys.executable)
-                self.assertEqual(
-                    sorted(p.name for p in root.iterdir()), ["keep-0", "keep-1", "keep-2"]
-                )
-                self.assertEqual(list_scenes(root), [])
-                # A scene exactly filling the final bound remains browsable.
-                (root / "keep-2").unlink()
-                save_named(root / "fits.conf", View(), sys.executable)
-                self.assertEqual(list_scenes(root), [root / "fits.conf"])
-
-    def test_library_candidate_removed_during_browse_is_skipped(self):
-        from configurator.library import save_named, list_scenes
-
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp).resolve()
-            save_named(root / "scene.conf", View(), sys.executable)
-            original = os.stat
-
-            def inspected(name, *args, **kwargs):
-                if name == "scene.def":
-                    raise FileNotFoundError("fixture race")
-                return original(name, *args, **kwargs)
-
-            with patch("configurator.library.os.stat", side_effect=inspected):
-                self.assertEqual(list_scenes(root), [])
-
-
-class PlanetaryTests(unittest.TestCase):
-    def test_target_camera_matrix_roundtrips_native_v8(self):
-        from configurator.model import parse_saved_view, recognized_body
-
-        for target in ("earth", "moon", "mars"):
-            for projection in ("rectangular", "orthographic", "space"):
-                for observer in ("geographic", "earth", "moon", "sun", "opposite_sun"):
-                    view = View(
-                        target=target,
-                        projection=projection,
-                        observer=observer,
-                        longitude_mode="solar",
-                        solar_hour=6,
-                        rotation=25,
-                        grid="30",
-                    )
-                    with self.subTest(target=target, projection=projection, observer=observer):
-                        if projection == "space" and target == observer:
-                            with self.assertRaises(ValueError):
-                                view.arguments()
-                            continue
-                        self.assertEqual(view.arguments()[1], target)
-                        self.assertTrue(recognized_body(view.body()))
-                        self.assertEqual(
-                            parse_saved_view(
-                                view.definition("/renderer").encode(), view.body()
-                            ).view,
-                            view,
-                        )
-
-    def test_earth_layers_and_geography_are_retained_but_not_rendered_on_other_targets(self):
-        from configurator.model import PLANET_MAPS
-
-        view = View(
-            target="mars",
-            places="on",
-            places_text='0 0 "Earth only"',
-            routes="on",
-            routes_text="0 0 10 10",
-            clouds="captured",
-            map_family="world",
-            relief="gebco",
-            night="lights2002",
-            specular="bundled",
-        )
-        self.assertFalse(view.uses_capture())
-        self.assertIsNone(view.capture_problem(None))
-        self.assertEqual(view.resource_paths(), [Path(PLANET_MAPS["mars"])])
-        self.assertNotIn(b"marker_file", view.body())
-        self.assertNotIn(b"cloud_map", view.body())
-        self.assertNotIn(b"bump_map", view.body())
-        self.assertEqual(view.auxiliary_files(active_only=True), {})
-        for key in ("clouds", "relief", "places_text", "map_family"):
-            self.assertNotIn(key, view.active_fields())
-        self.assertEqual(view.render_digest(), View(target="mars").render_digest())
-        with tempfile.TemporaryDirectory() as temp:
-            from configurator.library import save_named
-
-            path = save_named(Path(temp).resolve() / "mars.conf", view, sys.executable)
-            self.assertEqual(open_view(path).view, view)
-            self.assertEqual(open_view(path).view.places_text, '0 0 "Earth only"')
-        self.assertIsNotNone(replace(view, target="earth").capture_problem(None))
-
-    def test_retained_frozen_cloud_survives_planet_save_without_entering_render_body(self):
-        fixture = prepare_fixture(self, CloudCaptureFixture)
-        frozen = fixture.capture()
-        view = View(target="moon", clouds="captured", capture_id=frozen.identity)
-        with tempfile.TemporaryDirectory() as temp:
-            from configurator.library import save_named
-
-            path = save_named(
-                Path(temp).resolve() / "moon.conf", view, sys.executable, capture=frozen
-            )
-            doc = open_view(path)
-            self.assertEqual(doc.capture, frozen)
-            self.assertEqual(doc.view, view)
-            self.assertNotIn(b"cloud_map", doc.config)
-            self.assertFalse(doc.view.uses_capture())
-            self.assertTrue(replace(doc.view, target="earth").uses_capture())
-            self.assertFalse(replace(doc.view, target="earth", time_mode="fixed").uses_capture())
-
-    def test_prior_v7_camera_and_v8_unknown_content_are_checked(self):
-        from configurator.model import parse_saved_view, recognized_body
-
-        old = View(
-            projection="space",
-            longitude_mode="solar",
-            solar_hour=6,
-            rotation=30,
-            geometry="800x600",
-        )
-        self.assertEqual(
-            parse_saved_view(old.definition("/renderer", version=7).encode(), old.body()).view, old
-        )
-        with self.assertRaises(ValueError):
-            View(target="mars").definition("/renderer", version=7)
-        for target in ("sun", "triton", "../mars"):
-            with self.subTest(target=target), self.assertRaises(ValueError):
-                View(target=target).validate()
-        view = View(target="moon")
-        definition = view.definition("/renderer").encode()
-        for data in (
-            view.body() + b"[earth]\nmap=evil.jpg\n",
-            view.body().replace(b"moon-4k.png", b"other.png"),
-        ):
-            self.assertFalse(recognized_body(data))
-            with self.assertRaises(ValueError):
-                parse_saved_view(definition, data)
-        with self.assertRaises(ValueError):
-            View(target="mars", places_text="unsafe native options").validate()
-
-
-class StockSceneTests(unittest.TestCase):
-    def test_shipped_presets_are_valid_snapshots_and_copy_without_source_changes(self):
-        from configurator.library import list_scenes, save_named
-        from configurator.model import ROOT
-
-        library = ROOT / "scripts/configurator/samples/scenes"
-        paths = list_scenes(library)
-        self.assertEqual(
-            {p.stem for p in paths},
-            {
-                "earth-solar-dawn",
-                "earth-september",
-                "earth-from-moon",
-                "moon-from-earth",
-                "jupiter-cloudtops",
-                "saturn-rings",
-                "europa-from-jupiter",
-                "mars-from-phobos",
-                "saturn-from-titan",
-                "pluto-from-charon",
-                "jupiter-inner-enlarged",
-                "saturn-inner-enlarged",
-                "pluto-charon-system",
-                "jupiter-orbit-guides",
-                "saturn-orbit-guides",
-                "pluto-charon-guides",
-                "jupiter-europa-enlarged",
-                "saturn-titan-enlarged",
-                "mars-from-deimos",
-                "jupiter-from-io",
-                "jupiter-from-europa",
-                "saturn-from-iapetus",
-                "uranus-from-miranda",
-                "earthrise-lunar-orbit",
-            },
-        )
-        before = {p.name: p.read_bytes() for p in library.iterdir()}
-        with tempfile.TemporaryDirectory() as temp:
-            for path in paths:
-                doc = open_view(path)
-                self.assertEqual(
-                    doc.view.target,
-                    {
-                        "moon-from-earth": "moon",
-                        "jupiter-cloudtops": "jupiter",
-                        "saturn-rings": "saturn",
-                        "europa-from-jupiter": "europa",
-                        "mars-from-phobos": "mars",
-                        "saturn-from-titan": "saturn",
-                        "pluto-from-charon": "pluto",
-                        "jupiter-inner-enlarged": "jupiter",
-                        "saturn-inner-enlarged": "saturn",
-                        "pluto-charon-system": "pluto",
-                        "jupiter-orbit-guides": "jupiter",
-                        "saturn-orbit-guides": "saturn",
-                        "pluto-charon-guides": "pluto",
-                        "jupiter-europa-enlarged": "jupiter",
-                        "saturn-titan-enlarged": "saturn",
-                        "mars-from-deimos": "mars",
-                        "jupiter-from-io": "jupiter",
-                        "jupiter-from-europa": "jupiter",
-                        "saturn-from-iapetus": "saturn",
-                        "uranus-from-miranda": "uranus",
-                    }.get(path.stem, "earth"),
-                )
-                self.assertFalse(doc.view.capture_id)
-                self.assertEqual(doc.saved_renderer, "/path/to/xplanet")
-                target = save_named(
-                    Path(temp).resolve() / (path.stem + "-copy.conf"),
-                    doc.view,
-                    sys.executable,
-                    config_bytes=doc.config,
-                )
-                self.assertEqual(open_view(target).view, doc.view)
-                self.assertEqual(
-                    open_view(target).saved_renderer, str(Path(sys.executable).resolve())
-                )
-        self.assertEqual(before, {p.name: p.read_bytes() for p in library.iterdir()})
-
-
-class MajorPlanetTests(unittest.TestCase):
-    def test_supported_major_targets_origins_and_native_roundtrip_matrix(self):
-        from configurator.model import TARGETS, OBSERVERS, parse_saved_view, recognized_body
-
-        for target in TARGETS:
-            for observer in OBSERVERS:
-                for projection in ("orthographic", "space"):
-                    view = View(
-                        target=target,
-                        observer=observer,
-                        projection=projection,
-                        planet_shade=15,
-                        time_mode="fixed",
-                        utc="2000-01-01T12:00:00Z",
-                    )
-                    with self.subTest(target=target, observer=observer, projection=projection):
-                        if target == observer and projection == "space":
-                            with self.assertRaises(ValueError):
-                                view.arguments()
-                            continue
-                        self.assertTrue(recognized_body(view.body()))
-                        self.assertEqual(
-                            parse_saved_view(
-                                view.definition("/renderer").encode(), view.body()
-                            ).view,
-                            view,
-                        )
-                        self.assertEqual(view.arguments()[1], target)
-                        if projection == "orthographic":
-                            self.assertNotIn("-origin", view.arguments())
-
-    def test_new_shadow_setting_is_bounded_retained_and_earth_inactive(self):
-        from configurator.model import parse_saved_view
-
-        for value in (-1, 101, 10.5, float("nan"), float("inf")):
-            with self.subTest(value=value), self.assertRaises(ValueError):
-                View(planet_shade=value).validate()
-        dark = View(target="jupiter", planet_shade=0)
-        light = replace(dark, planet_shade=100)
-        self.assertIn(b"max_radius_for_label=0\n", dark.body())
-        self.assertNotIn(b"label=false", dark.body())
-        self.assertIn(b"shade=0\n", dark.body())
-        self.assertIn(b"shade=100\n", light.body())
-        self.assertNotEqual(dark.render_digest(), light.render_digest())
-        self.assertEqual(
-            replace(dark, target="earth").render_digest(),
-            replace(light, target="earth").render_digest(),
-        )
-        self.assertNotIn("planet_shade", View().active_fields())
-        self.assertIn("planet_shade", dark.active_fields())
-        self.assertEqual(
-            parse_saved_view(dark.definition("/renderer").encode(), dark.body()).view, dark
-        )
-        for view in (dark, View(observer="jupiter"), View(target="saturn")):
-            with self.assertRaises(ValueError):
-                view.definition("/renderer", version=8)
-        old = View(target="moon", projection="space", observer="earth", geometry="800x600")
-        self.assertEqual(
-            parse_saved_view(old.definition("/renderer", version=8).encode(), old.body()).view, old
-        )
-
-    def test_body_context_dates_and_resources_do_not_overclaim(self):
-        from configurator.model import TARGETS, PLANET_MAPS, ROOT
-
-        for target in TARGETS:
-            for year in (1799, 2201):
-                with self.subTest(target=target, year=year), self.assertRaises(ValueError):
-                    View(target=target, utc=f"{year}-01-01T12:00:00Z").validate()
-        for target, path in PLANET_MAPS.items():
-            self.assertEqual(View(target=target).resource_paths(), [Path(path)])
-            self.assertTrue((ROOT / path).is_file(), path)
-        self.assertTrue(any("surface texture" in i.message for i in View(target="venus").issues()))
-        self.assertTrue(
-            any("Choose space mode" in i.message for i in View(target="saturn").issues())
-        )
-        self.assertTrue(
-            any(
-                "outer rings" in i.message
-                for i in View(target="saturn", projection="space").issues()
-            )
-        )
-        for target in ("triton", "nereid", "sun", "random"):
-            with self.assertRaises(ValueError):
-                View(target=target).validate()

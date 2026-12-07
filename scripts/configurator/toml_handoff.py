@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import tomllib
 import uuid
 
 from .handoff import digest, real_path
@@ -18,6 +19,21 @@ SELECTOR = "desktop-v2.scene"
 RECEIPT_LIMIT = 16 * 1024
 MODES = ("config/xplanet.toml", "config/launcher.toml")
 HASH = re.compile(r"[0-9a-f]{64}")
+INSPECT_SELECTION = "./scripts/xplanet.sh config --show-toml-selection"
+
+
+def clock_summary(text):
+    """Reviewed snapshots use a fixed clock; the native review validates its UTC."""
+    clock = tomllib.loads(text).get("clock")
+    if clock is None:
+        raise ValueError(
+            "Desktop Apply requires Fixed UTC. To use a live clock, configure this scene "
+            "as the custom desktop scene with [desktop].live = true instead."
+        )
+    utc = clock.get("utc") if isinstance(clock, dict) else None
+    if not isinstance(utc, str):
+        raise ValueError("Desktop Apply requires a valid clock.utc timestamp. Use Camera & time.")
+    return f"Fixed UTC: {utc}"
 
 
 def scene_path(root, name):
@@ -163,11 +179,12 @@ def switch(root, raw, expected):
         lock.mkdir(mode=0o700)
     except FileExistsError as exc:
         raise ValueError(
-            "Another TOML selection may be in progress. Inspect the checkout's "
-            ".state/xplanet/toml-selection.lock.d before retrying."
+            "Another TOML selection may be in progress. Run "
+            f"{INSPECT_SELECTION}. If no Apply or selection command is running, "
+            "see the Configurator guide for recovering an empty stale lock."
         ) from exc
     identity = lock.lstat()
-    published = False
+    publication_started = False
     try:
         before = selected(root)
         if selection_id(before[0]) != expected:
@@ -182,21 +199,23 @@ def switch(root, raw, expected):
                 os.fstat(fd), (root / "config").lstat()
             ):
                 raise ValueError("Selection or config directory changed before publication.")
+            publication_started = True
             if raw is None:
                 os.unlink(SELECTOR, dir_fd=fd)
             elif before[0] is None:
                 os.link(name, SELECTOR, src_dir_fd=fd, dst_dir_fd=fd, follow_symlinks=False)
             else:
                 os.replace(name, SELECTOR, src_dir_fd=fd, dst_dir_fd=fd)
-            published = True
             os.fsync(fd)
             if selected(root)[0] != raw or not os.path.samestat(
                 os.fstat(fd), (root / "config").lstat()
             ):
                 raise ValueError("Selection or config directory changed after publication.")
     except BaseException as exc:
-        if published:
-            raise UncertainSelection("Selection was published; inspect before retrying.") from exc
+        if publication_started:
+            raise UncertainSelection(
+                f"Selection publication was attempted. Run {INSPECT_SELECTION} before retrying."
+            ) from exc
         raise
     finally:
         try:
@@ -250,6 +269,14 @@ def main():
                     print(f"Scene: {value['scene']} (review current)")
                 except (OSError, ValueError) as exc:
                     print(f"Review unavailable: {exc}")
+                    try:
+                        candidate = scene_path(root, read_record(raw)["scene"])
+                    except (OSError, ValueError):
+                        pass
+                    else:
+                        if candidate.is_file():
+                            print(f"Recorded scene (not verified): {candidate.relative_to(root)}")
+                    print("Reopen the scene as a draft, then review and Apply again.")
         return 0
     except UncertainSelection as exc:
         print(f"Uncertain TOML selection: {exc}", file=sys.stderr)

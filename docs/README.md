@@ -14,14 +14,14 @@
 
 ## Build and revise scenes
 
-- [Configurator user guide](configurator/user-guide.md): workflow, keys, recovery and safety
+- [Configurator user guide](configurator/user-guide.md): editing, keys, and runtime recovery
 - [Configurator topic index](configurator/README.md): detailed feature guides
 - [Installed sky and planetary annotations](configurator/installed-annotations.md): explicit frozen local datasets
 - [Personal v2 markers](v2-personal-markers.md): add local annotations to a TOML scene
 - [Bundled planetary markers](planetary-markers.md): optional offline mission sites and landmarks
 - [Advanced astronomy assessment](configurator/advanced-astronomy-assessment.md): prerequisites and finite-workflow limits
 - [Control reference](configurator/reference.md) and [stock scenes](configurator/stock-scenes.md)
-- [Reviewed selection / Apply](configurator/apply-design.md): selection is separate from restart
+- [Reviewed TOML selection / Apply](configurator/declarative-scenes.md#select-a-toml-scene-for-the-desktop): selection is separate from restart
 
 ## Understand and maintain the project
 
@@ -29,5 +29,4 @@
 - [Cross-repository macOS release verification](release-verification.md)
 - [Project architecture](architecture.md) and [configurator architecture](configurator/architecture.md)
 - [V2 layer inventory](v2-layer-inventory.md): read-only discovery of saved TotalMarker outputs
-- [Potential configurator roadmap](configurator/roadmap.md): future possibilities, not promised features
 - [Asset credits and third-party terms](asset-credits.md) and [code license](../LICENSE)

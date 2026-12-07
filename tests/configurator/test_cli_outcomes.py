@@ -1,22 +1,13 @@
-"""Selection uncertainty and private recovery have explicit stable CLI outcomes."""
+"""Selection uncertainty and refusal have explicit stable CLI outcomes."""
 
 import io, sys, tempfile, unittest
 from contextlib import redirect_stdout, redirect_stderr
 from unittest.mock import patch
-from configurator.__main__ import report_result
 from configurator import handoff_cli
 from configurator.selection import UncertainSelection, Selection
 
 
 class CliOutcomeTests(unittest.TestCase):
-    def test_kept_private_draft_is_success_without_native_save_or_activation_claim(self):
-        output = io.StringIO()
-        with redirect_stdout(output):
-            code = report_result(("draft", "/private/draft"))
-        self.assertEqual(code, 0)
-        self.assertIn("no native scene saved", output.getvalue())
-        self.assertIn("Nothing activated", output.getvalue())
-
     def test_uncertain_selection_cli_is_five_without_success_or_rollback(self):
         output = io.StringIO()
         errors = io.StringIO()

@@ -189,12 +189,13 @@ class ReleaseContentTests(unittest.TestCase):
                         self.assertEqual(cloud.get(provider, {}).get(key, ""), "")
 
 
-    def test_stock_scene_pairs_are_regular_tracked_source_export_inputs(self):
-        names={name:mode for mode,name in self.tracked()}
-        for stem in ('earth-solar-dawn','earth-september','earth-from-moon','moon-from-earth','jupiter-cloudtops','saturn-rings'):
-            for suffix in ('.def','.conf'):
-                name='scripts/configurator/samples/scenes/'+stem+suffix
-                self.assertEqual(names.get(name),'100644',name)
+    def test_authored_gallery_templates_are_regular_tracked_source_inputs(self):
+        names = {name: mode for mode, name in self.tracked()}
+        for stem in ("earth-september", "moon-mission-sites", "mars-mission-sites",
+                     "titan-mission-sites", "venus-mission-sites"):
+            path = f"scripts/configurator/samples/scenes/{stem}.scene.toml"
+            self.assertEqual(names.get(path), "100644", path)
+        self.assertEqual(names.get("config/configurator-start.scene.toml"), "100644")
 
 
 class IndexedPrivacyTests(unittest.TestCase):

@@ -91,8 +91,7 @@ monthly_set = "world.topo"
 Run `./scripts/xplanet.sh earth` to update the map link. See the
 [v2 configuration guide](docs/launcher-config-migration.md) for scene selection
 and centered fit on macOS. For native 8K in the authored TOML editor or
-in renderer file exports, set the scene's output to 7680 × 4320. The legacy
-Scene Studio has a separate, lower preview limit. In authored scenes, marker text
+in renderer file exports, set the scene's output to 7680 × 4320. Marker text
 inherits the label font and size unless the marker row overrides them;
 icons and symbols are unaffected.
 

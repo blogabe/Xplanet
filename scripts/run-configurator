@@ -8,33 +8,29 @@ export PYTHONNOUSERSITE=1
 case "${1:-}" in
     --help|-h)
         printf '%s\n' 'Usage: scripts/xplanet.sh config [--renderer /absolute/path/to/xplanet2]' \
-            '       scripts/xplanet.sh config --legacy-1.6 [--view /absolute/scene.conf-or-directory] [--renderer /absolute/path/to/xplanet]' \
             '       scripts/xplanet.sh config --scene SCENE.toml|SCENE.json [--renderer BINARY] [--project-root DIR]' \
             '       scripts/xplanet.sh config --review-scene SOURCE_SCENE --candidate CANDIDATE_SCENE --renderer BINARY' \
             '       scripts/xplanet.sh config --preview-pack PACK.zip --renderer BINARY --destination NEW.png' \
             '       scripts/xplanet.sh config --prepare' \
-            '       scripts/xplanet.sh config --export-handoff NEW_DIRECTORY --view SCENE.conf --renderer BINARY --geometry WIDTHxHEIGHT' \
-            '       scripts/xplanet.sh setup --check-handoff DIRECTORY' \
-            '       scripts/xplanet.sh config --apply-handoff DIRECTORY --expect-selected legacy_OR_REVISION_ID' \
-            '       scripts/xplanet.sh config --select-revision REVISION_ID --expect-selected CURRENT_ID' \
-            '       scripts/xplanet.sh config --use-legacy --expect-selected CURRENT_ID' \
-            '       scripts/xplanet.sh config --show-selection' \
             '       scripts/xplanet.sh config --review-toml-handoff SCENE.toml --receipt NEW.json' \
             '       scripts/xplanet.sh config --select-toml-handoff RECEIPT.json --expect-selected custom_OR_REVIEW_ID' \
             '       scripts/xplanet.sh config --use-custom-toml --expect-selected REVIEW_ID' \
             '       scripts/xplanet.sh config --show-toml-selection' \
-            'Export/check are review-only; explicit selection never starts/restarts the desktop or changes jobs.' \
+            'Selection never starts or restarts the desktop or changes jobs.' \
             'Prepare explicitly downloads pinned Textual dependencies into an isolated project venv.' \
-            'Open a stock/saved scene; preview, save a new copy, or keep a private recovery draft.' \
-            'In the 1.x studio: Help / F1. Full manual: scripts/xplanet.sh config --guide' \
-            'Guide: docs/configurator/user-guide.md; detailed reference: docs/configurator/reference.md' \
-            'Ctrl-C cancels active work first; Ctrl-D/Ctrl-Q requests a protected exit.'
+            'Open a stock or saved scene, preview the draft, and save a new copy.' \
+            'Guide: scripts/xplanet.sh config --guide' \
+            'Keys: F5 previews, F6 validates, and Ctrl-Q exits.' \
+            'Import a legacy .conf with xplanet2 --import-legacy before opening it here.'
         exit 0 ;;
+    --legacy-1.6|--view)
+        printf '%s\n' 'The 1.x Studio was removed. Import a legacy .conf with xplanet2 --import-legacy; open the resulting TOML with config --scene.' >&2
+        exit 2 ;;
     --guide)
         [ "$#" -eq 1 ] || { printf '%s\n' '--guide takes no other options' >&2; exit 2; }
         guide="$project_root/docs/configurator/user-guide.md"
         if [ -L "$project_root/docs" ] || [ -L "$project_root/docs/configurator" ] || [ -L "$guide" ] || [ ! -f "$guide" ]; then
-            printf '%s\n' 'Scene studio guide unavailable; restore docs/configurator/user-guide.md from the complete checkout.' >&2
+            printf '%s\n' 'Configurator guide unavailable; restore docs/configurator/user-guide.md from the complete checkout.' >&2
             exit 2
         fi
         /bin/cat "$guide"
@@ -71,13 +67,19 @@ if [ "$runtime_safe" != true ] || [ ! -x "$python_bin" ] || ! "$python_bin" -P -
     for runtime_dir in "$project_root/.state" "$project_root/.state/configurator"; do
         if [ -L "$runtime_dir" ] || { [ -e "$runtime_dir" ] && [ ! -d "$runtime_dir" ]; }; then preparation_safe=false; break; fi
     done
+    runtime_venv="$project_root/.state/configurator/venv"
+    if [ -L "$runtime_venv" ] || { [ -e "$runtime_venv" ] && [ ! -d "$runtime_venv" ]; }; then preparation_safe=false; fi
     runtime_marker="$project_root/.state/configurator/lock.sha256"
     if [ -L "$runtime_marker" ] || { [ -e "$runtime_marker" ] && [ ! -f "$runtime_marker" ]; }; then preparation_safe=false; fi
     if [ "$preparation_safe" != true ]; then
         printf '%s\n' 'Check the runtime paths before preparation; see scripts/xplanet.sh config --guide.' >&2
-    elif [ -e "$project_root/.state/configurator/venv" ] || [ -L "$project_root/.state/configurator/venv" ]; then
-        printf '%s\n' 'The existing environment needs attention. For rebuilding instructions: scripts/xplanet.sh config --guide' \
-            'Preserve .state/configurator/drafts; preparation does not replace an existing environment.' >&2
+    elif [ -d "$runtime_venv" ]; then
+        printf '%s\n' 'The existing Configurator environment is incomplete or stale. Nothing was replaced.' \
+            'Close any other Configurator or preparation process first. From this checkout, run:' \
+            '  backup=$(mktemp -d .state/configurator/venv-backup.XXXXXXXX) &&' \
+            '    mv .state/configurator/venv "$backup/venv" &&' \
+            '    ./scripts/xplanet.sh config --prepare' \
+            'Then run ./scripts/xplanet.sh config. This moves only the venv and preserves all other private state.' >&2
     elif [ "${XPLANET_CONFIGURATOR_OFFER_PREPARE:-}" != 1 ]; then
         printf '%s\n' 'Prepare the isolated environment: ./scripts/xplanet.sh config --prepare' \
             'Preparation downloads pinned dependencies from PyPI. Then run ./scripts/xplanet.sh config again.' \

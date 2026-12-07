@@ -54,7 +54,9 @@ def prepare(root):
     # An existing environment is not silently replaced, repointed or repaired.
     if environment.exists() or environment.is_symlink():
         raise ValueError(
-            "Configurator environment already exists. Keep it or move only .state/configurator/venv aside before explicit preparation. Preserve .state/configurator/drafts."
+            "Configurator environment already exists. Nothing was replaced. "
+            "Run ./scripts/xplanet.sh config for the recovery commands. "
+            "Preserve .state/configurator/drafts and all other private state."
         )
     print(f"Creating an isolated configurator environment using {sys.executable}.", flush=True)
     print(f"Downloading pinned dependencies from PyPI into {environment}.", flush=True)
@@ -93,6 +95,20 @@ if __name__ == "__main__":
         if sys.argv[1] != "--prepare":
             raise ValueError("Expected --prepare or --check.")
         prepare(root)
-    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+    except KeyboardInterrupt:
+        print(
+            "Configurator preparation was interrupted. Run ./scripts/xplanet.sh config "
+            "for recovery instructions before retrying.",
+            file=sys.stderr,
+        )
+        sys.exit(130)
+    except subprocess.CalledProcessError as exc:
+        print(
+            f"Configurator preparation did not finish: {exc}. "
+            "Run ./scripts/xplanet.sh config for recovery instructions before retrying.",
+            file=sys.stderr,
+        )
+        sys.exit(2)
+    except (OSError, ValueError) as exc:
         print(f"Configurator runtime: {exc}", file=sys.stderr)
         sys.exit(2)

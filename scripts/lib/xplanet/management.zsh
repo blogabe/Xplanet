@@ -220,8 +220,8 @@ manage_xplanet() {
                case "$configuration_result" in
                    saved) management_set_result success "Configurator closed; saved files and selection retained. Desktop not restarted." ;;
                    uncertain) management_details=true
-                       management_set_result error "Selection outcome uncertain; inspect config/desktop.scene before retrying. No restart." ;;
-                   interrupted) management_set_result cancelled "Configurator interrupted; completed saves/selections remain. Desktop not restarted." ;;
+                       management_set_result error "Selection outcome uncertain; run ./scripts/xplanet.sh config --show-toml-selection before retrying. No restart." ;;
+                   interrupted) management_set_result cancelled "Configurator interrupted; run ./scripts/xplanet.sh config --show-toml-selection before retrying Apply. No restart." ;;
                    cancelled) management_set_result cancelled "Configurator cancelled; desktop settings unchanged." ;;
                    unavailable) management_details=true
                        management_set_result unavailable "Configurator unavailable; see scripts/xplanet.sh config --guide for preparation or rebuilding." ;;

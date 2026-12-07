@@ -33,7 +33,6 @@ configure_xplanet_interactive() {
     result=$?
     [[ "$configuration_result" == unavailable && -t 0 && -t 1 ]] || return "$result"
     if [[ -e "$runtime/venv" || -L "$runtime/venv" ]]; then
-        print -- "The existing private environment is not ready. Follow config --guide to rebuild it; preserve recovery drafts."
         return "$result"
     fi
     for directory in "$project_root/.state" "$runtime"; do

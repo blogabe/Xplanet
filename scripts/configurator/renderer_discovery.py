@@ -86,7 +86,10 @@ def default_authored_context(root, explicit=None):
             timeout=8,
         )
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
-        detail = (getattr(exc, "stderr", "") or "").strip().removeprefix("xplanet.sh: ")
+        detail = getattr(exc, "stderr", "") or ""
+        if isinstance(detail, bytes):
+            detail = detail.decode("utf-8", errors="replace")
+        detail = detail.strip().removeprefix("xplanet.sh: ")
         raise ValueError(
             detail
             or "Cannot read the v2 desktop scene. Open a file explicitly with config --scene."
@@ -102,15 +105,22 @@ def default_authored_context(root, explicit=None):
     if mode == "stock" and len(rows) == 2:
         scene = starter
         note = "Editable Earth starter; the installed stock scene stays unchanged."
-    elif mode in ("project", "reactive") and len(rows) == 3:
+    elif mode in ("project", "reactive", "recovery") and len(rows) == 3:
         scene = Path(rows[2])
         if scene.suffix != ".toml" or not scene.is_absolute() or not scene.is_relative_to(root):
             raise ValueError("The configured TOML scene is not inside this checkout.")
-        note = (
-            "Editing the base TOML; preview does not evaluate the reactive policy."
-            if mode == "reactive"
-            else "Scene and renderer from the checkout's v2 desktop policy."
-        )
+        if mode == "recovery":
+            note = (
+                "Desktop selection could not be verified and was left in place. "
+                "Desktop startup is blocked until you review and Apply again, or explicitly "
+                "return to custom settings. This is a recovery draft, not the selected scene. "
+                "Open your scene with Saved scenes, or reopen with "
+                'config --scene FILE --project-root "$PWD".'
+            )
+        elif mode == "reactive":
+            note = "Editing the base TOML; preview does not evaluate the reactive policy."
+        else:
+            note = "Scene and renderer from the checkout's v2 desktop policy."
     else:
         raise ValueError("Cannot read the v2 Configurator context.")
     if explicit is not None:

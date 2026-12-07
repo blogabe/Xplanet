@@ -4,7 +4,7 @@ from pathlib import Path
 import sys, tempfile
 
 from configurator.model import View, PLANET_MAPS
-from configurator.library import save_named
+from tests.configurator.support_legacy_pair import write_pair as save_named
 from configurator.handoff import create_plan
 
 
