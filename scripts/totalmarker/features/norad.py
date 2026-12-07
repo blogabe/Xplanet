@@ -188,13 +188,17 @@ def _selections(client, options, catalog_max):
         if not group.enabled:
             continue
         if group.source not in collections:
-            response = client.fetch(
-                CELESTRAK_GROUP.format(source=group.source.upper()),
-                timeout=options.timeout, max_bytes=options.group_max_bytes,
-                allow_query=True)
-            if response.status != 200:
-                raise FeedError("CelesTrak group discovery failed")
-            collections[group.source] = parse_group(response.body)
+            source = group.source.upper()
+            try:
+                response = client.fetch(
+                    CELESTRAK_GROUP.format(source=source),
+                    timeout=options.timeout, max_bytes=options.group_max_bytes,
+                    allow_query=True)
+                if response.status != 200:
+                    raise FeedError("expected a fresh group response")
+                collections[group.source] = parse_group(response.body)
+            except (DownloadError, FeedError) as error:
+                raise FeedError(f"CelesTrak {source} group discovery: {error}") from None
         for catalog_id, name in collections[group.source]:
             if group.name_contains in name.upper():
                 matched_group_member = True
@@ -460,9 +464,15 @@ def run(fs, settings, *, fetcher=None, now=None):
             record["partial_ids"] = sorted(set(selected_ids or ()) - survivors.keys())
             message += "; expired NORAD elements withdrawn"
         if (satellite is not None or valid_existing) and record.get("skipped_unsupported_ids"):
-            warning = _unsupported_warning(record["skipped_unsupported_ids"], catalog_max)
-            if warning not in message:
-                message += "; " + warning + "; group coverage is partial"
+            if record.get("source_key") == key:
+                warning = _unsupported_warning(record["skipped_unsupported_ids"], catalog_max)
+                if warning not in message:
+                    message += "; " + warning + "; group coverage is partial"
+            else:
+                # An unsuccessful refresh may leave the previous publication
+                # intact. Its omissions aren't evidence about the new selection
+                # or the renderer now configured to consume it.
+                message += "; retained selection predates the current settings; group coverage not refreshed"
         if not deferred_refresh and outcome != "failed" and (satellite is not None or valid_existing):
             record["successful_at"] = now
         # Waiting out a failed request is not evidence of provider recovery.
