@@ -16,7 +16,17 @@ class LauncherInstallTests(Sandbox):
         self.v2_prefix = self.base / "opt" / formula_name
         (self.v2_prefix / "libexec/bin").mkdir(parents=True)
         (self.v2_prefix / "bin").mkdir()
-        self._script(self.v2_prefix / "libexec/bin/xplanet2", "#!/bin/sh\nexit 0\n")
+        self._script(self.v2_prefix / "libexec/bin/xplanet2", '''#!/bin/sh
+if [ "$1" = --scene-size ]; then
+    grep -q '^optional_markers = ' "$2" || exit 89
+    printf 'scene parser checked\n' >> "$TM_TRACE"
+    if [ "${TM_OLD_V2:-}" = 1 ]; then
+        echo 'invalid scene TOML: unknown field optional_markers' >&2
+        exit 2
+    fi
+    printf '%s\n' 64x64
+fi
+''')
         self._script(self.v2_prefix / "libexec/bin/xplanet-desktop", "#!/bin/sh\nexit 0\n")
         (self.v2_prefix / "bin/xplanet2").symlink_to("../libexec/bin/xplanet2")
         self.environment["TM_PREFIX"] = str(self.v2_prefix)
@@ -31,7 +41,10 @@ printf 'brew %s\n' "$*" >> "$TM_TRACE"
 case "$*" in
   'tap blogabe/xplanet'|'trust --formula blogabe/xplanet/xplanet2'|'install python') ;;
   '--prefix --installed blogabe/xplanet/xplanet2')
-    test -f "$TM_PREFIX/INSTALL_RECEIPT.json" || exit 1
+    if [ ! -f "$TM_PREFIX/INSTALL_RECEIPT.json" ]; then
+      if [ "${TM_FAILED_PREFIX_OUTPUT:-}" = 1 ]; then printf '%s\n' "$TM_PREFIX"; fi
+      exit 1
+    fi
     printf '%s\n' "$TM_PREFIX" ;;
   '--repository blogabe/xplanet') printf '%s\n' "$TM_PREFIX" ;;
   'info --json=v2 --formula blogabe/xplanet/xplanet2')
@@ -104,6 +117,43 @@ esac
         self.assertNotIn("brew trust --formula blogabe/xplanet/xplanet2", calls)
         self.assertIn(f"bound {self.v2_prefix}/bin/xplanet2", calls)
         self.assertEqual((self.prefix / "bin/xplanet").read_bytes(), stable)
+
+    def test_fresh_cspice_installs_despite_output_from_failed_prefix_lookup(self):
+        self.prepare_managed_v2_install("xplanet2-cspice")
+        (self.config / "launcher.toml").unlink()
+        for name in ("xp.def", "xp.conf"):
+            (self.config / name).unlink(missing_ok=True)
+        self.environment["TM_FAILED_PREFIX_OUTPUT"] = "1"
+        result = self.run_install_v2("--homebrew-v2-cspice")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("Keeping the installed renderer", result.stdout)
+        calls = self.trace.read_text().splitlines()
+        self.assertIn("brew install --formula --build-from-source blogabe/xplanet/xplanet2-cspice",
+                      calls)
+        self.assertIn("scene parser checked", calls)
+        self.assertIn("setup --defaults", calls)
+        self.assertIn('scene = "stock"', (self.config / "launcher.toml").read_text())
+
+    def test_existing_incompatible_cspice_refuses_before_python_or_setup(self):
+        self.prepare_managed_v2_install("xplanet2-cspice")
+        self.assertEqual(self.run_install_v2("--homebrew-v2-cspice").returncode, 0)
+        self.trace.unlink()
+        (self.config / "launcher.toml").unlink()
+        for name in ("xp.def", "xp.conf"):
+            (self.config / name).unlink(missing_ok=True)
+        self.environment["TM_OLD_V2"] = "1"
+        result = self.run_install_v2("--homebrew-v2-cspice")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("unknown field optional_markers", result.stderr)
+        self.assertIn("brew update && brew upgrade blogabe/xplanet/xplanet2-cspice",
+                      result.stderr)
+        self.assertIn("Keeping the installed renderer", result.stdout)
+        calls = self.trace.read_text().splitlines()
+        self.assertIn("scene parser checked", calls)
+        self.assertNotIn("brew install python", calls)
+        self.assertFalse(any(call.startswith(("setup ", "brew upgrade ", "brew reinstall "))
+                             for call in calls))
+        self.assertFalse((self.config / "launcher.toml").exists())
 
     def test_managed_v2_refuses_outside_binary_or_shared_presenter(self):
         for invalid in ("outside binary", "shared presenter"):

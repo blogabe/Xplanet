@@ -52,6 +52,33 @@ install_xplanet() {
     brew_bin=$(command -v brew) || fail "Homebrew is required for install"
     [[ "$brew_bin" == /* && -x "$brew_bin" ]] || fail "Homebrew must be an executable on PATH"
     install_renderer "$@" || return $?
+    if [[ "${local_package:-v1}" == v2 ]]; then
+        prefix=$(HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" --prefix --installed "$package_formula") ||
+            install_failed 'Could not locate the installed xplanet2 keg.'
+        v2_homebrew_package_layout "$prefix" ||
+            install_failed 'The xplanet2 keg is missing its private renderer or presenter layout.'
+        [[ "$(build_option_json "$prefix/INSTALL_RECEIPT.json" source.tap)" == blogabe/xplanet &&
+           "$(build_option_json "$prefix/INSTALL_RECEIPT.json" source.path)" == */"${package_formula:t}.rb" ]] ||
+            install_failed 'The xplanet2 receipt does not match the selected formula.'
+        install_v2_scene_preflight "$prefix/bin/xplanet2" "$package_formula" || return $?
+        install_select_python || return $?
+        if [[ "$fresh_v2" == true ]]; then
+            v2_initialize_stock_policy || return $?
+        fi
+        XPLANET_V2_MANAGED_BIN="$prefix/bin/$package_binary" "$script_dir/xp-setup.sh" "${setup_args[@]}"
+        return $?
+    fi
+    install_select_python || return $?
+    prefix=$("$brew_bin" --prefix "$package_formula") ||
+        install_failed "Could not locate the installed Xplanet formula."
+    [[ "$prefix" == /* ]] || install_failed "Homebrew returned a non-absolute Xplanet prefix."
+    installed="$prefix/bin/xplanet"
+    [[ -x "$installed" ]] || install_failed "Homebrew Xplanet binary is not executable at $installed."
+    print -- "Xplanet and Python installation steps finished. Continuing to setup."
+    XPLANET_INSTALLED_BIN="$installed" "$script_dir/xp-setup.sh" "${setup_args[@]}"
+}
+
+install_select_python() {
     if [[ "$install_defaults" == false && -t 0 && -t 1 ]]; then
         load_helpers python-runtime
         if (( ${+TOTALMARKER_PYTHON} )); then
@@ -63,28 +90,43 @@ install_xplanet() {
     else
         install_python
     fi
-    if [[ "${local_package:-v1}" == v2 ]]; then
-        prefix=$(HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" --prefix --installed "$package_formula") ||
-            install_failed 'Could not locate the installed xplanet2 keg.'
-        v2_homebrew_package_layout "$prefix" ||
-            install_failed 'The xplanet2 keg is missing its private renderer or presenter layout.'
-        [[ "$(build_option_json "$prefix/INSTALL_RECEIPT.json" source.tap)" == blogabe/xplanet &&
-           "$(build_option_json "$prefix/INSTALL_RECEIPT.json" source.path)" == */"${package_formula:t}.rb" ]] ||
-            install_failed 'The xplanet2 receipt does not match the selected formula.'
-        if [[ "$fresh_v2" == true ]]; then
-            v2_initialize_stock_policy || return $?
-        fi
-        XPLANET_V2_MANAGED_BIN="$prefix/bin/$package_binary" "$script_dir/xp-setup.sh" "${setup_args[@]}"
-        return $?
-    fi
-    prefix=$("$brew_bin" --prefix "$package_formula") ||
-        install_failed "Could not locate the installed Xplanet formula."
-    [[ "$prefix" == /* ]] || install_failed "Homebrew returned a non-absolute Xplanet prefix."
-    installed="$prefix/bin/xplanet"
-    [[ -x "$installed" ]] || install_failed "Homebrew Xplanet binary is not executable at $installed."
-    print -- "Xplanet and Python installation steps finished. Continuing to setup."
-    XPLANET_INSTALLED_BIN="$installed" "$script_dir/xp-setup.sh" "${setup_args[@]}"
 }
+
+# A valid Homebrew receipt does not mean the installed executable can read the
+# scenes this launcher uses. Exercise only the parser before setup creates any
+# configuration, selects Python or starts a job. Do not upgrade behind the user.
+install_v2_scene_preflight() (
+    local renderer=$1 formula=$2 scratch size choice=--homebrew-v2
+    [[ "$formula" != */xplanet2-cspice ]] || choice=--homebrew-v2-cspice
+    scratch=$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/xplanet-install-scene.XXXXXXXX") ||
+        install_failed 'Could not create a temporary compatibility scene.'
+    trap 'rm -rf -- "$scratch"' EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    trap 'exit 129' HUP
+    scratch=${scratch:A}
+    cat > "$scratch/compatibility.toml" <<'SCENE' ||
+schema_version = 1
+[target]
+body = "earth"
+[camera]
+projection = "orthographic"
+[clock]
+utc = "2026-11-25T12:00:00Z"
+[maps]
+solid_rgb = [40, 90, 120]
+[layers]
+optional_markers = ["markers/optional"]
+[output]
+width = 64
+height = 64
+SCENE
+        install_failed 'Could not write a temporary compatibility scene.'
+    if ! size=$("$renderer" --scene-size "$scratch/compatibility.toml" --project-root "$scratch") ||
+       [[ "$size" != 64x64 ]]; then
+        install_failed "The installed ${formula:t} cannot read scenes required by this launcher. No setup files or jobs were changed. Run 'brew update && brew upgrade $formula', then run './scripts/xplanet.sh install $choice' from this checkout."
+    fi
+)
 
 install_renderer() {
     local package_formula="${package_formula:-blogabe/xplanet/xplanet}"
@@ -96,7 +138,7 @@ install_renderer() {
     local prefix='' receipt='' formula_path='' formula_hash='' build_options_changed=false
     local -a build_options
     load_helpers build-options
-    prefix=$(HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" --prefix --installed "$package_formula" 2>/dev/null)
+    prefix=$(HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" --prefix --installed "$package_formula" 2>/dev/null) || prefix=''
     if [[ -n "$prefix" ]]; then
         [[ "$prefix" == /* && -f "$prefix/INSTALL_RECEIPT.json" ]] ||
             install_failed 'Existing Xplanet has no readable Homebrew receipt; use setup to keep it or review migration manually.'
