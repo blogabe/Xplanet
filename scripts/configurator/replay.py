@@ -33,6 +33,7 @@ def whole_number(value, maximum, message):
 @dataclass(frozen=True)
 class ReplayRange:
     start: datetime
+    end: datetime
     step: int
     count: int
 
@@ -48,7 +49,7 @@ class ReplayRange:
             raise ValueError(
                 "A replay supports up to 10,000 frames. Shorten the range or increase the interval."
             )
-        return cls(first, step, count)
+        return cls(first, last, step, count)
 
     def frame(self, number):
         if not 1 <= number <= self.count:

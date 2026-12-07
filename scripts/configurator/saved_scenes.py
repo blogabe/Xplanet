@@ -35,7 +35,12 @@ def _looks_like_scene(name, text):
         return name.lower().endswith(".scene.toml")
     if type(doc.get("schema_version")) is not int:
         return False
-    return "target" in doc or "camera" in doc or {"clock", "output"} <= doc.keys()
+    return (
+        "target" in doc
+        or "camera" in doc
+        or {"maps", "output"} <= doc.keys()
+        or {"clock", "output"} <= doc.keys()
+    )
 
 
 @contextmanager

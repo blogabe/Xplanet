@@ -108,6 +108,35 @@ class RendererDiscoveryTests(unittest.TestCase):
             self.assertEqual(discover_authored(self.root)[0], str(self.binary))
             self.assertNotEqual(discover(self.root)[0], str(self.binary))
 
+    def test_standalone_authored_editor_shares_bare_editor_v2_search(self):
+        from configurator.renderer_discovery import default_authored_context
+
+        v2 = "/opt/homebrew/bin/xplanet2"
+        with (
+            patch("configurator.renderer_discovery.shutil.which", return_value=None),
+            patch(
+                "configurator.renderer_discovery.executable",
+                side_effect=lambda path: str(path) == v2,
+            ),
+            patch("configurator.renderer_discovery.discover", side_effect=AssertionError("legacy")),
+        ):
+            self.assertEqual(discover_authored(self.root)[0], v2)
+            self.assertEqual(default_authored_context(self.root)[1], v2)
+
+    def test_standalone_authored_editor_refuses_implicit_legacy_binary(self):
+        with (
+            patch(
+                "configurator.renderer_discovery.shutil.which",
+                side_effect=lambda name: str(self.binary) if name == "xplanet" else None,
+            ),
+            patch("configurator.renderer_discovery.executable", return_value=False),
+        ):
+            value, note = discover_authored(self.root)
+            self.assertEqual(value, "")
+            self.assertIn("choose", note)
+            self.assertEqual(discover(self.root)[0], str(self.binary))
+            self.assertEqual(discover_authored(self.root, str(self.binary))[0], str(self.binary))
+
     def test_path_and_homebrew_fallbacks_without_package_manager_execution(self):
         with patch("totalmarker.renderer_discovery.shutil.which", return_value=str(self.binary)):
             self.assertEqual(discover(self.root)[0], str(self.binary))

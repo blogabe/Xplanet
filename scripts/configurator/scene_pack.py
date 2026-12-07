@@ -156,7 +156,7 @@ def _document_asset_limits(scene, scene_name):
     if (
         type(scene.get("schema_version")) is not int
         or scene["schema_version"] != 1
-        or not {"clock", "maps", "output"} <= set(scene)
+        or not {"maps", "output"} <= set(scene)
         or set(scene) - allowed
     ):
         raise ValueError("Use an authored renderer scene with schema_version 1.")
@@ -207,7 +207,8 @@ def _document_asset_limits(scene, scene_name):
                 ("font", "offset", "color_rgb", "size", "date_format"),
                 ("font", "offset", "color_rgb"),
             )
-    _fields(scene, "clock", ("utc", "seed"), ("utc",))
+    if "clock" in scene:
+        _fields(scene, "clock", ("utc", "seed"), ("utc",))
     maps = _fields(scene, "maps", ("day", "solid_rgb", "night", "cloud", "bump", "specular"))
     _fields(scene, "lighting", ("twilight_deg", "night_shade_percent"))
     layers = _fields(

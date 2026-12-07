@@ -64,6 +64,48 @@ class CueUI(unittest.IsolatedAsyncioTestCase):
             finally:
                 await app.session.close()
 
+    async def test_can_jump_to_the_same_chapter_after_stepping_frames(self):
+        from textual.widgets import Static
+
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            scene = root / "replay.scene.toml"
+            cue = "2024-04-08T18:17:18Z"
+            draft = DEFAULT_TOML_SOURCE + f'\n[[replay.chapters]]\nutc = "{cue}"\nlabel = "Peak"\n'
+            scene.write_text(draft)
+            app = SceneEditor(scene, draft, fake_renderer(root), project_root=root)
+            try:
+                async with app.run_test(size=(90, 34)) as pilot:
+                    await pilot.click("#replay")
+                    screen = app.screen
+                    screen.query_one("#replay-start", Input).value = "2024-04-08T18:00:00Z"
+                    end = screen.query_one("#replay-end", Input)
+                    end.value = "2024-04-08T18:10:00Z"
+                    chapter = screen.query_one("#replay-chapter", Select)
+                    chapter.value = cue
+                    await pilot.pause()
+                    status = screen.query_one("#replay-status", Static)
+                    self.assertIn("follows the replay end", str(status.content))
+                    self.assertIsNone(screen.worker)
+
+                    end.value = "2024-04-08T19:00:00Z"
+                    chapter.value = cue
+                    await pilot.pause()
+                    await screen.worker.wait()
+                    self.assertEqual(app.session.preview_snapshot.replay[0], cue)
+
+                    screen.query_one("#replay-preview", Button).press()
+                    await pilot.pause()
+                    await screen.worker.wait()
+                    self.assertEqual(app.session.preview_snapshot.replay[0], "2024-04-08T18:00:00Z")
+
+                    chapter.value = cue
+                    await pilot.pause()
+                    await screen.worker.wait()
+                    self.assertEqual(app.session.preview_snapshot.replay[0], cue)
+            finally:
+                await app.session.close()
+
     async def test_export_button_gets_explicit_new_destination_and_current_draft(self):
         from unittest.mock import AsyncMock, patch
 

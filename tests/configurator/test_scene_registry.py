@@ -106,6 +106,22 @@ class RegistryTests(unittest.TestCase):
             {"scenes/earth.scene.toml", "scenes/imported/scene.toml", "packs/earth.xplanet.zip"},
         )
 
+    def test_registry_and_packs_accept_native_8k_and_clockless_authored_scenes(self):
+        source = self.scenes / "live.scene.toml"
+        source.write_text(
+            "schema_version = 1\n[maps]\nsolid_rgb = [10, 20, 30]\n"
+            "[output]\nwidth = 7680\nheight = 4320\n"
+        )
+        archive = scene_pack.export_pack(source, self.packs / "live.xplanet.zip")
+        _, files = scene_pack.verify_pack(archive.read_bytes())
+        self.assertEqual(files["scene.toml"], source.read_bytes())
+        summary = registry.inspect(self.root)
+        self.assertEqual(summary["refused"], [])
+        self.assertEqual(len(summary["entries"]), 2)
+        for entry in summary["entries"]:
+            self.assertEqual(entry["dimensions"], [7680, 4320])
+            self.assertIsNone(entry["scene_utc"])
+
     def test_discovery_does_not_read_referenced_assets_receipts_or_neighbors(self):
         (self.root / "outside.scene.json").write_text("private source")
         (self.scenes / "plain.txt").write_text("private neighbor")

@@ -34,7 +34,8 @@ The JSON envelope has `schema: "xplanet.local-scene-registry"`,
 integer `version: 1`, a sort name, matching entries and structured
 refusals. Each entry has a case-preserving display name and a
 library-relative path, content-derived identity, body, projection,
-authored scene time when usable, and frame dimensions. A bundle
+authored scene time when usable, and frame dimensions up to native 8K.
+A scene with a live clock has no authored timestamp. A bundle
 copied to a different name gets a different logical path but the same
 content identity. A pack lists declared asset source, license and
 checksums from the manifest; its scene hash can link it to an

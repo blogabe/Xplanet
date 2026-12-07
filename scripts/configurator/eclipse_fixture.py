@@ -43,7 +43,7 @@ transparent = true
 CUES = (
     ("2024-04-08T15:40:00Z", "Before first global contact", "20", "-106"),
     ("2024-04-08T18:17:18Z", "Greatest eclipse (NASA cue)", "25.2867", "-104.1383"),
-    ("2024-04-08T18:40:00Z", "Shadow approaches Texas", "31.7367", "-97.3433"),
+    ("2024-04-08T18:40:00Z", "Shadow over central Texas", "31.7367", "-97.3433"),
     ("2024-04-08T19:00:00Z", "Shadow over central North America", "37.3450", "-89.7433"),
     ("2024-04-08T21:20:00Z", "After last global contact", "47", "-68"),
 )

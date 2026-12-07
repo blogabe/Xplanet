@@ -114,5 +114,9 @@ launcher before opening v2 packs with an installed Configurator.
   byte-for-byte; embedded comments or metadata may themselves be
   private. Review the scene, credits, assets and terms before sharing.
 
+These packs can carry fixed- or live-clock scenes. Live-clock scenes render
+for the time of use, not the time of packaging. Use a [replay bundle](replay-bundles.md)
+for authored replay cues and explicitly archived replay inputs.
+
 This workflow is independent of renderer binaries, default map
 distribution, Homebrew packaging and installation.
