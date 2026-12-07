@@ -77,4 +77,7 @@ retained in the live API, and SIGTERM with the theme default restored.
 The released Linux ARM64 2.1.0 renderer also produced two distinct
 1280×800 Earth frames matching the guest’s active display mode. A
 missing map kept frame two installed and SIGTERM restored the theme
-default. These API tests do not establish visual or Windows parity.
+default. Guest screenshots showed the Earth frame with the Plasma panel intact,
+then the original Debian theme wallpaper after stop. Windows is not
+covered by this result. The Debian image did not have zsh installed;
+the native trial invoked the Python entry point directly.
