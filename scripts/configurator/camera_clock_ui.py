@@ -5,9 +5,9 @@ from datetime import datetime, timezone
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
-from textual.widgets import Button, Input, Label, Select, Static
+from textual.widgets import Button, Checkbox, Input, Label, Select, Static
 
-from .camera_clock import Controls, PROJECTIONS, patch_controls
+from .camera_clock import Controls, PROJECTIONS, RADIUS_UNSUPPORTED, patch_controls
 from .resources import safe
 
 
@@ -41,6 +41,12 @@ class CameraClock(ModalScreen[str | None]):
                     allow_blank=False,
                     id="camera-projection",
                 )
+                if settings.has_radius:
+                    yield Checkbox(
+                        "Clear authored radius for this projection",
+                        disabled=settings.projection not in RADIUS_UNSUPPORTED,
+                        id="camera-clear-radius",
+                    )
                 yield Label("View latitude (°); blank uses the scene default")
                 yield Input(settings.latitude, id="camera-latitude")
                 yield Label("View longitude (°); east is positive")
@@ -64,7 +70,11 @@ class CameraClock(ModalScreen[str | None]):
                 yield Button("Preview changes", id="camera-clock-preview", variant="primary")
 
     def on_select_changed(self, event):
-        if event.select.id == "scene-clock":
+        if event.select.id == "camera-projection" and self.settings.has_radius:
+            clear = self.query_one("#camera-clear-radius", Checkbox)
+            clear.value = False
+            clear.disabled = event.value not in RADIUS_UNSUPPORTED
+        elif event.select.id == "scene-clock":
             utc = self.query_one("#camera-utc", Input)
             utc.disabled = event.value != "fixed"
             if not utc.disabled and not utc.value:
@@ -82,7 +92,11 @@ class CameraClock(ModalScreen[str | None]):
                 self.query_one("#camera-utc", Input).value.strip(),
             )
             try:
-                updated = patch_controls(self.source, edited)
+                clear_radius = (
+                    self.settings.has_radius
+                    and self.query_one("#camera-clear-radius", Checkbox).value
+                )
+                updated = patch_controls(self.source, edited, clear_radius=clear_radius)
             except ValueError as exc:
                 self.query_one("#camera-clock-error", Static).update(safe(exc))
                 self.query_one(VerticalScroll).scroll_end(animate=False)

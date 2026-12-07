@@ -316,10 +316,11 @@ class RuntimeHintTests(unittest.TestCase):
                     binary.write_text("#!/bin/sh\nexit 4\n")
                     binary.chmod(0o700)
                 output = self.launch()
-                self.assertIn("config --guide", output)
-                self.assertIn("Preserve .state/configurator/drafts", output)
-                self.assertIn("does not replace an existing environment", output)
-                self.assertNotIn("config --prepare", output)
+                self.assertIn("Nothing was replaced", output)
+                self.assertIn("mktemp -d .state/configurator/venv-backup.XXXXXXXX", output)
+                self.assertIn('mv .state/configurator/venv "$backup/venv" &&', output)
+                self.assertIn("./scripts/xplanet.sh config --prepare", output)
+                self.assertIn("preserves all other private state", output)
 
     def test_obstructed_or_linked_paths_do_not_suggest_preparation(self):
         for relative in (

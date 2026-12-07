@@ -10,7 +10,7 @@ import tomllib
 
 from .declarative import source_bytes
 
-# The authored projections advertised by xplanet2 2.1.5.
+# The projections accepted by the authored renderer.
 PROJECTIONS = (
     "globe",
     "ancient",
@@ -29,6 +29,8 @@ PROJECTIONS = (
     "rectangular",
     "tsc",
 )
+# Mirror SceneCamera::can_set_radius for the authored projection names.
+RADIUS_UNSUPPORTED = frozenset({"lambert", "mercator", "rectangular"})
 COORDINATES = ("latitude_deg", "longitude_deg")
 HEADER = re.compile(r"^[ \t]*\[(?P<name>camera|clock)\][ \t]*(?P<comment>#.*)?$")
 SCALAR = r"""(?:"[^"\\]*"|'[^']*'|[+-]?(?:[0-9][0-9.eE_+-]*|inf|nan))"""
@@ -42,6 +44,7 @@ class Controls:
     longitude: str
     live: bool
     utc: str
+    has_radius: bool = False
 
 
 def _document(text):
@@ -69,7 +72,13 @@ def _controls(doc):
         if val is not None and type(val) not in (int, float):
             raise ValueError("Correct the camera coordinates in the TOML first.")
         coordinates.append("" if val is None else str(val))
-    return Controls(projection, *coordinates, clock is None, "" if clock is None else clock["utc"])
+    return Controls(
+        projection,
+        *coordinates,
+        clock is None,
+        "" if clock is None else clock["utc"],
+        has_radius="radius_percent" in camera,
+    )
 
 
 def read_controls(text):
@@ -163,7 +172,7 @@ def _patch_table(lines, name, original, changes, newline, *, remove=False):
         lines[start + 1 : start + 1] = added
 
 
-def patch_controls(text, edited):
+def patch_controls(text, edited, *, clear_radius=False):
     """Preserve all bytes outside the selected scalar edits and clock table header."""
     doc = _document(text)
     old = _controls(doc)
@@ -176,6 +185,13 @@ def patch_controls(text, edited):
     changes = {}
     if edited.projection != old.projection:
         changes["projection"] = edited.projection
+    if edited.projection in RADIUS_UNSUPPORTED and old.has_radius:
+        if not clear_radius:
+            raise ValueError(
+                f"{edited.projection.title()} cannot use camera.radius_percent. "
+                "Choose another projection or explicitly clear the radius in this draft."
+            )
+        changes["radius_percent"] = None
     for key, val, prev, label, low, high in zip(
         COORDINATES,
         (edited.latitude, edited.longitude),

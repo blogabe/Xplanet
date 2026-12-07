@@ -1336,7 +1336,7 @@ class ManagementTests(Sandbox):
         code, output = self.terminal('2\n', pause_key=b'x', after_pause='q\n')
         self.assertEqual(code, 0, output)
         self.assertNotIn('Prepare the configurator now?', output)
-        self.assertIn('preserve recovery drafts', output)
+        self.assertNotIn('downloads pinned packages', output)
         self.assertEqual(before, self.snapshot())
 
     def test_initial_saved_health_runs_once_before_first_dashboard_and_not_navigation(self):

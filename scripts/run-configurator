@@ -71,13 +71,19 @@ if [ "$runtime_safe" != true ] || [ ! -x "$python_bin" ] || ! "$python_bin" -P -
     for runtime_dir in "$project_root/.state" "$project_root/.state/configurator"; do
         if [ -L "$runtime_dir" ] || { [ -e "$runtime_dir" ] && [ ! -d "$runtime_dir" ]; }; then preparation_safe=false; break; fi
     done
+    runtime_venv="$project_root/.state/configurator/venv"
+    if [ -L "$runtime_venv" ] || { [ -e "$runtime_venv" ] && [ ! -d "$runtime_venv" ]; }; then preparation_safe=false; fi
     runtime_marker="$project_root/.state/configurator/lock.sha256"
     if [ -L "$runtime_marker" ] || { [ -e "$runtime_marker" ] && [ ! -f "$runtime_marker" ]; }; then preparation_safe=false; fi
     if [ "$preparation_safe" != true ]; then
         printf '%s\n' 'Check the runtime paths before preparation; see scripts/xplanet.sh config --guide.' >&2
-    elif [ -e "$project_root/.state/configurator/venv" ] || [ -L "$project_root/.state/configurator/venv" ]; then
-        printf '%s\n' 'The existing environment needs attention. For rebuilding instructions: scripts/xplanet.sh config --guide' \
-            'Preserve .state/configurator/drafts; preparation does not replace an existing environment.' >&2
+    elif [ -d "$runtime_venv" ]; then
+        printf '%s\n' 'The existing Configurator environment is incomplete or stale. Nothing was replaced.' \
+            'Close any other Configurator or preparation process first. From this checkout, run:' \
+            '  backup=$(mktemp -d .state/configurator/venv-backup.XXXXXXXX) &&' \
+            '    mv .state/configurator/venv "$backup/venv" &&' \
+            '    ./scripts/xplanet.sh config --prepare' \
+            'Then run ./scripts/xplanet.sh config. This moves only the venv and preserves all other private state.' >&2
     elif [ "${XPLANET_CONFIGURATOR_OFFER_PREPARE:-}" != 1 ]; then
         printf '%s\n' 'Prepare the isolated environment: ./scripts/xplanet.sh config --prepare' \
             'Preparation downloads pinned dependencies from PyPI. Then run ./scripts/xplanet.sh config again.' \
