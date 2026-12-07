@@ -1003,38 +1003,68 @@ The published 2.2.0 standard and CSPICE formulas both install
 formula in the saved binding. The launcher does not unlink, uninstall,
 or replace that binding for you.
 
-To switch variants, first back up the checkout's personal configuration
-and stop its desktop. If you have a reviewed scene selected, note it
-and return to custom using its exact current selection ID before the
-switch. The new renderer needs a fresh review.
+To switch variants, first back up the checkout's personal configuration.
+Check the backup destination before making any changes:
 
-From that checkout, confirm the rollback path does not already exist
-before moving the binding. For example, to switch from standard to
-CSPICE on the 2.2.0 tap:
+```zsh
+test ! -e .state/xplanet/renderer.path.before-switch &&
+  test ! -L .state/xplanet/renderer.path.before-switch
+```
+
+If either check fails, preserve that backup and stop here. If a reviewed
+scene is selected, note it and return to custom using its exact current
+selection ID. The new renderer needs a fresh review.
+
+For example, on the 2.2.0 tap, to switch from standard to CSPICE, run the
+following from the checkout:
 
 ```zsh
 ./scripts/xplanet.sh stop &&
-  brew unlink blogabe/xplanet/xplanet2 &&
-  test ! -e .state/xplanet/renderer.path.before-switch &&
-  test ! -L .state/xplanet/renderer.path.before-switch &&
-  mv -n .state/xplanet/renderer.path .state/xplanet/renderer.path.before-switch &&
+  brew unlink blogabe/xplanet/xplanet2
+```
+
+Skip the unlink if the old formula is already unlinked. If the destination
+formula is already installed, update and link it before launcher setup.
+Launcher install deliberately keeps an existing keg; it does not upgrade
+or link it for you:
+
+```zsh
+brew update &&
+  brew upgrade blogabe/xplanet/xplanet2-cspice &&
+  brew link blogabe/xplanet/xplanet2-cspice
+```
+
+Skip those three commands if the destination formula is not yet installed.
+Stop if any command fails. Preserve the old binding, then let the launcher
+install or bind the selected formula:
+
+```zsh
+mv -n .state/xplanet/renderer.path .state/xplanet/renderer.path.before-switch &&
   test ! -e .state/xplanet/renderer.path &&
+  test ! -L .state/xplanet/renderer.path &&
   ./scripts/xplanet.sh install --homebrew-v2-cspice --defaults
 ```
 
-If there is no saved binding, omit the binding-move commands. If the
-old formula was never linked, you do not need to unlink it. Swap the
-formula names and use `--homebrew-v2 --defaults` when switching the
-other way. With a custom `[renderer].path` in `launcher.toml`, confirm
-it names the intended new renderer before setup: the launcher refuses
-to silently change this policy.
+If there is no saved binding, run just the install command. To switch in the
+other direction, reverse the formula names and use `--homebrew-v2 --defaults`.
+If you set a custom `[renderer].path` in `launcher.toml`, check that it
+names the intended renderer; setup does not silently change your policy.
 
-Verify the intended features with `xplanet2 -version`, verify the
-scene, and re-review a fixed scene before starting it. If installation
-fails, keep the desktop stopped, unlink the newly selected formula if
-linked, relink the previous one and restore the saved binding. Do not
-uninstall the old keg until the new setup is confirmed. Do not change
-the separate 1.6.2 `xplanet` formula.
+Verify the exact selected executable, rather than whichever binary happens
+to be on PATH:
+
+```zsh
+target_prefix=$(brew --prefix --installed blogabe/xplanet/xplanet2-cspice) &&
+  "$target_prefix/bin/xplanet2" -version &&
+  [[ "$(command -v xplanet2)" -ef "$target_prefix/bin/xplanet2" ]]
+```
+
+Confirm the expected release and the `CSPICE_N...` line when switching to a
+CSPICE build. Verify the scene and re-review any fixed selection before
+starting. On failure, keep the desktop stopped, unlink the new formula if
+linked, relink the previous one and restore the saved binding. Keep the old
+keg until the new setup is confirmed. Leave the separate 1.6.2 `xplanet`
+formula alone.
 
 The full-build release plan makes the canonical `xplanet2` formula
 include CSPICE. Until the tap actually publishes that update, use the
