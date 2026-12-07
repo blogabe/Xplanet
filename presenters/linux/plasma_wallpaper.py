@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 from dataclasses import dataclass
+from urllib.parse import unquote, urlsplit
 
 from gnome_wallpaper import Refusal
 
@@ -80,26 +81,56 @@ class Plasma:
     def __init__(self, qdbus: str):
         self.qdbus = qdbus
 
-    def evaluate(self, script: str) -> Picture:
+    def call(self, args: list[str]) -> str:
         try:
             proc = subprocess.run(
-                [self.qdbus, *ADDRESS, script],
+                [self.qdbus, *args],
                 capture_output=True, text=True, check=True, timeout=5,
             )
         except (OSError, subprocess.SubprocessError) as exc:
             raise Refusal("could not verify wallpaper state through Plasma D-Bus") from exc
-        return Picture.parse(proc.stdout)
+        return proc.stdout
+
+    def evaluate(self, script: str) -> Picture:
+        return Picture.parse(self.call([*ADDRESS, script]))
 
     def read(self) -> Picture:
         return self.evaluate(READ + PRINT)
 
+    def live_image(self) -> str:
+        result = self.call([*ADDRESS[:2], "org.kde.PlasmaShell.wallpaper", "0"])
+        images = re.findall(r"^Image:[ \t]*(.*)$", result, re.MULTILINE)
+        if len(images) != 1:
+            raise Refusal("Plasma did not report exactly one live wallpaper image")
+        return images[0]
+
     def replace(self, expected: Picture, candidate: Path) -> Picture:
         """Change just Image, and refuse a changed activity, desktop or picture."""
-        if expected.plugin != PICTURE or not expected.image:
-            raise Refusal("requires an explicitly selected static picture")
+        if expected.plugin != PICTURE:
+            raise Refusal("requires the static picture plugin")
         if not candidate.is_absolute() or not candidate.is_file():
             raise Refusal("wallpaper candidate must be an existing absolute file")
-        uri = candidate.as_uri()
+        return self._write(expected, candidate.as_uri())
+
+    def restore(self, expected: Picture, original: Picture) -> Picture:
+        if (original.activity, original.desktop, original.plugin) != (
+            expected.activity, expected.desktop, PICTURE
+        ) or expected.plugin != PICTURE:
+            raise Refusal("wallpaper restore target changed")
+        if original.image:
+            try:
+                url = urlsplit(original.image)
+                path = Path(unquote(url.path, errors="strict"))
+                if (url.scheme != "file" or url.netloc or url.query or url.fragment
+                        or not path.is_absolute() or not path.is_file()):
+                    raise ValueError
+            except (OSError, ValueError) as exc:
+                raise Refusal("original wallpaper is not an available local file") from exc
+        return self._write(expected, original.image)
+
+    def _write(self, expected: Picture, uri: str) -> Picture:
+        if self.live_image() != expected.image:
+            raise Refusal("live wallpaper differs from its stored value")
         original = json.dumps(expected.image)
         script = READ + f"""
 if (state.activity !== {json.dumps(expected.activity)} ||
@@ -109,7 +140,8 @@ d.writeConfig("Image", {json.dumps(uri)});
 state.image = d.readConfig("Image", "");
 """ + PRINT
         wanted = Picture(expected.activity, expected.desktop, PICTURE, uri)
-        if self.evaluate(script) != wanted or self.read() != wanted:
+        if (self.evaluate(script) != wanted or self.read() != wanted
+                or self.live_image() != wanted.image):
             raise Refusal("Plasma did not confirm the requested wallpaper")
         return wanted
 

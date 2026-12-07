@@ -16,15 +16,17 @@ does not print the source path or activity identifier.
 The initial native probe passed on Debian 13 ARM64, Plasma 6.3.6. The
 stock guest has a static picture with no explicit image override.
 Treat its empty image as a distinct state, not as an unreadable file
-or an explicit path. The internal guarded writer refuses that state
-until restoring the theme's default is proven. No native writes have
-been qualified.
+or an explicit path. The guest's native APIs accepted two picture
+changes, refused a stale prior image and returned to the theme default
+on restore. Plasma can retain an explicit empty Image key rather than
+removing the key; the effective setting and fill mode matched before
+and after. This is API evidence, not a visual or managed-loop pass.
 
 ## Before enabling writes or refresh
 
-- In the guest, prove actual visible apply and restore for both an
-  explicit picture and the theme default. Keep plugin, layout and
-  lock screen settings unchanged. Confirm against the live wallpaper
+- Prove actual visible apply and restore for an explicit picture and
+  the theme default. Keep plugin, layout and lock screen settings
+  unchanged. Confirm the managed helper against the live wallpaper
   API as well as the stored setting.
 - Give the refresh loop a private cache, bounded staged frames and
   a restore receipt. Check identity and prior wallpaper before each
