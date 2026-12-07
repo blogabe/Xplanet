@@ -455,10 +455,10 @@ def run(fs, settings, *, fetcher=None, now=None):
                 record.clear()
                 record.update(before)
                 record["attempted_at"] = now
-        if (satellite is None and outcome == "failed" and matching_pair and icons_valid
+        if (satellite is None and outcome == "failed" and valid_existing
                 and oldest is not None and now - oldest > options.max_age):
-            # A failed request (or cooldown) must not keep publishing expired
-            # orbits. Verify the saved pair before touching either file.
+            # A configuration change can prevent reusing the pair as fresh,
+            # but it does not erase ownership of its digest-verified files.
             survivors = _saved_members(existing_sat, existing_tle, selected_ids, options, now)
             satellite, tle = _pair_update(record, survivors, now, True)
             record["partial_ids"] = sorted(set(selected_ids or ()) - survivors.keys())

@@ -761,6 +761,23 @@ name_contains = "SOYUZ"
         self.assertEqual(self.read_state(settings)["products"]["norad"]["partial_ids"], [25544])
         self.assertIn(b"color=Red", self.fs.read(settings.labels))
 
+    def test_failed_refresh_with_new_renderer_still_withdraws_expired_saved_rows(self):
+        settings = self.options(
+            '[[norad.groups]]\nsource = "stations"\nname_contains = "SOYUZ"\n')
+        discovery = Response(200, {}, STATIONS_WITH_UNSUPPORTED_SOYUZ)
+        with patch("totalmarker.features.norad._renderer_supports_alpha5", return_value=False):
+            initial = run(self.fs, settings, fetcher=Fetcher(ScriptedTransport(
+                discovery, Response(200, {}, SAMPLE))), now=EPOCH + 10)
+        self.assertEqual(initial.count, 1)
+        with patch("totalmarker.features.norad._renderer_supports_alpha5", return_value=True):
+            failed = run(self.fs, settings, fetcher=Fetcher(ScriptedTransport(
+                DownloadError("HTTPS request failed"))), now=EPOCH + settings.norad.max_age + 1)
+        self.assertEqual((failed.outcome, failed.count, failed.successful_at),
+                         ("failed", 0, initial.successful_at))
+        self.assertIn("expired NORAD elements withdrawn", failed.message)
+        self.assertEqual(self.fs.read(settings.norad.satellite), b"")
+        self.assertEqual(self.fs.read(settings.norad.satellite + ".tle"), b"")
+
     def test_disabled_and_unsupported_catalog(self):
         settings = self.toml_config()
         self.assertEqual(run(self.fs, settings).outcome, "disabled")

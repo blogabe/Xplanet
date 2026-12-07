@@ -139,8 +139,15 @@ def _combine(parts):
             (b"".join(part[1] for part in ordered) or b"\n"))
 
 
+def _part_facts(parts):
+    facts = [part[2] for part in parts.values()]
+    return (min((part["source_at"] for part in facts), default=None),
+            min((part["valid_until_at"] for part in facts), default=None),
+            sum(part["count"] for part in facts))
+
+
 def _published_parts(record, marker, arc):
-    """Recover agency bodies from digest-verified, identically styled outputs."""
+    """Recover the saved agency bodies from a digest-verified marker and arc pair."""
     providers = record.get("providers")
     if providers is None:
         return None
@@ -179,6 +186,35 @@ def _refresh_providers(client, previous, options, now):
     return parts, failures
 
 
+def _retire_after_failed_snapshot(record, published, deadline, grace, now):
+    """Retire expired owned rows even when a style change needs a full fetch."""
+    if published is not None:
+        remaining = {provider: part for provider, part in published.items()
+                     if now <= part[2]["valid_until_at"] + grace}
+        retired = published.keys() - remaining.keys()
+        if not retired:
+            return None, None
+        oldest, valid_until, count = _part_facts(remaining)
+        record.update(providers={provider: part[2] for provider, part in remaining.items()},
+                      source_at=oldest, source_valid_until_at=valid_until, count=count,
+                      provider_failures=sorted(set(record.get("provider_failures", ())) | retired))
+    elif deadline is not None and now > deadline + grace and record.get("count", 0):
+        # Legacy aggregate files have no usable agency bounds.
+        remaining = {}
+        record.pop("providers", None)
+        record["count"] = 0
+    else:
+        return None, None
+    marker_body, arc_body = _combine(remaining)
+    body_hash = hashlib.sha256(marker_body + b"\0" + arc_body).hexdigest()
+    if body_hash == record.get("body_sha256"):
+        return None, None
+    marker, arc = render_marker(marker_body, now), render_arc(arc_body, now)
+    record.update(marker_sha256=hashlib.sha256(marker).hexdigest(),
+                  arc_sha256=hashlib.sha256(arc).hexdigest(), body_sha256=body_hash,
+                  installed_at=now)
+    return marker, arc
+
 
 def run(fs, settings, *, fetcher=None, now=None):
     options = settings.storm
@@ -211,8 +247,9 @@ def run(fs, settings, *, fetcher=None, now=None):
         if not cached:
             before_attempt = copy.deepcopy(record)
             capture = _SourceCapture(attempt)
+            published = _published_parts(record, existing_marker, existing_arc) if valid_existing else None
             try:
-                previous = _published_parts(record, existing_marker, existing_arc) if matching else None
+                previous = published if matching else None
                 failures = {}
                 if previous is None:
                     # Do not claim worldwide coverage before the first full
@@ -231,10 +268,7 @@ def run(fs, settings, *, fetcher=None, now=None):
                 else:
                     parts, failures = _refresh_providers(capture, previous, options, now)
                     marker_body, arc_body = _combine(parts)
-                    facts = [part[2] for part in parts.values()]
-                    source_at = min((part["source_at"] for part in facts), default=None)
-                    valid_until = min((part["valid_until_at"] for part in facts), default=None)
-                    count = sum(part["count"] for part in facts)
+                    source_at, valid_until, count = _part_facts(parts)
                 body_hash = hashlib.sha256(marker_body + b"\0" + arc_body).hexdigest()
                 if not valid_existing or record.get("body_sha256") != body_hash:
                     marker, arc = render_marker(marker_body, now), render_arc(arc_body, now)
@@ -271,16 +305,11 @@ def run(fs, settings, *, fetcher=None, now=None):
                 record.clear()
                 record.update(before_attempt)
                 capture.save(fs, settings, now)
-        if (outcome == "failed" and marker is None and valid_existing and deadline is not None
-                and "providers" not in record and now > deadline + 2 * options.warning
-                and record.get("count", 0)):
-            # Pre-upgrade aggregate files lack independently owned agency
-            # partitions; retire the full legacy pair at the recorded cutoff.
-            marker, arc = render_marker(b"", now), render_arc(b"", now)
-            record.update(marker_sha256=hashlib.sha256(marker).hexdigest(),
-                          arc_sha256=hashlib.sha256(arc).hexdigest(), count=0,
-                          body_sha256=hashlib.sha256(b"\0").hexdigest())
-            message += "; expired storm tracks withdrawn"
+                if valid_existing:
+                    marker, arc = _retire_after_failed_snapshot(
+                        record, published, deadline, 2 * options.warning, now)
+                    if marker is not None:
+                        message += "; expired storm tracks withdrawn"
         if outcome != "failed" and (marker is not None or valid_existing):
             record["successful_at"] = now
         finish(record, now, outcome, message, attempt)
