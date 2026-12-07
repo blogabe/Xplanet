@@ -421,7 +421,7 @@ height = 96
         with self.assertRaisesRegex(ValueError, "collide"):
             self._export()
         self.document["maps"] = {"day": TEXTURE}
-        for field in ("arcs", "satellites", "markers"):
+        for field in ("arcs", "satellites", "markers", "optional_markers"):
             self.document["layers"] = {field: ["legacy/file"]}
             self._save()
             with self.assertRaisesRegex(ValueError, "native marker"):

@@ -116,7 +116,11 @@ class RegistryTests(unittest.TestCase):
         (nested / "scene.json").write_bytes(
             scene(
                 maps={"day": "maps/personal.png"},
-                layers={"markers": ["markers/user"], "arcs": ["arcs/user"]},
+                layers={
+                    "markers": ["markers/user"],
+                    "optional_markers": ["markers/santa"],
+                    "arcs": ["arcs/user"],
+                },
             )
         )
         (nested / scene_pack.RECEIPT).write_text("private receipt")
@@ -135,6 +139,7 @@ class RegistryTests(unittest.TestCase):
         entry = result["entries"][0]
         self.assertEqual(entry["asset_count"], 1)
         self.assertEqual(entry["native_reference_counts"]["markers"], 1)
+        self.assertEqual(entry["native_reference_counts"]["optional_markers"], 1)
         self.assertEqual(entry["native_reference_counts"]["arcs"], 1)
         self.assertFalse(entry["packable_reference_subset"])
         self.assertNotIn("private", json.dumps(result))
