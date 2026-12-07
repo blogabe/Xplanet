@@ -335,7 +335,11 @@ class ManagementTests(Sandbox):
         keg = self.base / 'xp2-keg'
         (keg / 'bin').mkdir(parents=True)
         (keg / 'libexec/bin').mkdir(parents=True)
-        self.write_script(keg / 'libexec/bin/xplanet2', 'exit 0\n')
+        self.write_script(keg / 'libexec/bin/xplanet2',
+                          '[ "$1" = --scene-size ] || exit 19\n'
+                          'grep -q "^optional_markers" "$2" || exit 19\n'
+                          'echo renderer-preflight >> "$TRACE"\n'
+                          'echo 64x64\n')
         self.write_script(keg / 'libexec/bin/xplanet-desktop', 'exit 0\n')
         (keg / 'bin/xplanet2').symlink_to('../libexec/bin/xplanet2')
         (keg / 'INSTALL_RECEIPT.json').write_text(
@@ -363,7 +367,8 @@ class ManagementTests(Sandbox):
             'brew tap blogabe/xplanet', 'brew trust --formula blogabe/xplanet/xplanet2',
             'brew --prefix --installed blogabe/xplanet/xplanet2',
             'brew info --json=v2 --formula blogabe/xplanet/xplanet2',
-            'brew install python', 'brew --prefix --installed blogabe/xplanet/xplanet2',
+            'brew --prefix --installed blogabe/xplanet/xplanet2',
+            'renderer-preflight', 'brew install python',
             'setup-defaults', 'setup'])
         self.assertIn('scene = "stock"', (config / 'launcher.toml').read_text())
         for name in ('xp.def', 'xp.conf'):
