@@ -115,6 +115,24 @@ if not os.environ.get("NO_INSTALLER"):
                                           "https://github.com/blogabe/Xplanet.git", str(self.home / ".xplanet")])
         self.assertEqual(list(self.downloads.iterdir()), [])
 
+    def test_public_one_line_cspice_bootstrap_returns_installer_failure(self):
+        url = "https://raw.githubusercontent.com/blogabe/Xplanet/main/scripts/xplanet.sh"
+        script = "s=$(curl -fsSL " + url + ") && eval \"$s\""
+        result = subprocess.run(
+            ["/bin/zsh", "-c", script, "--", "bootstrap", "--homebrew-v2-cspice"],
+            cwd=self.base, env={**self.env, "INSTALL_EXIT": "1"}, input="interactive answer\n",
+            text=True, capture_output=True, timeout=10,
+        )
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual((self.home / "install-command").read_text(), "install\n")
+        self.assertEqual((self.home / "install-options").read_text(), "--homebrew-v2-cspice\n")
+        self.assertEqual((self.home / "install-answer").read_text(), "interactive answer\n")
+        calls = self.calls()
+        self.assertEqual(calls[0], ["curl", "-fsSL", url])
+        self.assertTrue(any(c[0] == "curl" and c[-1].endswith("/xp-bootstrap.sh") for c in calls))
+        self.assertFalse(any(c[0] == "brew" for c in calls))
+        self.assertEqual(list(self.downloads.iterdir()), [])
+
     def test_real_local_clone_checks_out_requested_branch_and_configures_upstream(self):
         real_git = shutil.which("git")
         origin = self.base / "origin"
