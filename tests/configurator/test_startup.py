@@ -23,10 +23,10 @@ class StartupTests(unittest.TestCase):
         self.renderer.touch()
         self.renderer.chmod(0o700)
 
-    def context(self, mode, scene=None):
+    def context(self, mode, scene=None, stderr=""):
         (self.root / "config/launcher.toml").touch()
         result = subprocess.CompletedProcess(
-            [], 0, f"{self.renderer}\n{mode}\n" + (f"{scene}\n" if scene else ""), ""
+            [], 0, f"{self.renderer}\n{mode}\n" + (f"{scene}\n" if scene else ""), stderr
         )
         return patch("configurator.renderer_discovery.subprocess.run", return_value=result)
 
@@ -48,12 +48,16 @@ class StartupTests(unittest.TestCase):
 
     def test_recovery_is_explicit_and_keeps_the_configured_renderer(self):
         scene = self.root / "config/xplanet.toml"
-        with self.context("recovery", scene):
+        with self.context(
+            "recovery", scene, "xplanet recovery: The renderer or the reviewed scene changed.\n"
+        ):
             draft, renderer, note = default_authored_context(self.root)
         self.assertEqual((draft, renderer), (scene, str(self.renderer)))
         self.assertIn("left in place", note)
+        self.assertIn("The renderer or the reviewed scene changed.", note)
         self.assertIn("not the selected scene", note)
         self.assertIn("--project-root", note)
+        self.assertIn("config --show-toml-selection", note)
 
     def test_context_timeout_handles_partial_stderr(self):
         (self.root / "config/launcher.toml").touch()

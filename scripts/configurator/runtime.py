@@ -56,7 +56,7 @@ def prepare(root):
         raise ValueError(
             "Configurator environment already exists. Nothing was replaced. "
             "Run ./scripts/xplanet.sh config for the recovery commands. "
-            "Preserve .state/configurator/drafts and all other private state."
+            "Preserve .state/configurator/drafts (if present from 1.x), saved scene files, and all other private state."
         )
     print(f"Creating an isolated configurator environment using {sys.executable}.", flush=True)
     print(f"Downloading pinned dependencies from PyPI into {environment}.", flush=True)

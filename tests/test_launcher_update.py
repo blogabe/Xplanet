@@ -312,6 +312,29 @@ fi
         self.assertEqual([path.read_bytes() for path in stable_keg], stable_bytes)
         self.assertEqual((self.root / "new.txt").read_text(), "upstream\n")
 
+    def test_retired_recipe_stops_update_without_replacing_the_keg(self):
+        self.prepare_managed_v2("xplanet2-cspice")
+        binding = self.root / ".state/xplanet/renderer.path"
+        binding.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        binding.write_text(str(self.prefix / "bin/xplanet2") + "\n")
+        binding.chmod(0o600)
+        old_binding = binding.read_bytes()
+        (self.tap / "xplanet2.rb").touch()
+        (self.tap / "xplanet2-cspice.rb").unlink()
+        brew = self.fake_bin / "brew"
+        brew.write_text(brew.read_text().replace(
+            'elif args == ["--prefix", "--installed", "blogabe/xplanet/xplanet2-cspice"]:\n    print(prefix)',
+            'elif args == ["--prefix", "--installed", "blogabe/xplanet/xplanet2-cspice"]:\n    sys.exit(1)',
+        ))
+        old = self.git(self.root, "rev-parse", "HEAD")
+        self.publish("new.txt", "upstream\n")
+        result = self.update("--keep-options")
+        self.assertEqual(binding.read_bytes(), old_binding)
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("xplanet2-cspice is retired", result.stderr)
+        self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), old)
+        self.assertFalse(any(call[0] in ("install", "reinstall") for call in self.brew_calls()))
+
     def test_bare_update_uses_bound_cspice_formula(self):
         self.prepare_managed_v2("xplanet2-cspice")
         binding = self.root / ".state/xplanet/renderer.path"

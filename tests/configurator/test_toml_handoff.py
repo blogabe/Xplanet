@@ -213,7 +213,12 @@ class NativeTomlHandoffTests(unittest.TestCase):
         self.assertIn("Recorded scene (not verified): config/candidate.toml", inspection)
         self.assertEqual(
             self.call("--v2-configurator-context").splitlines(),
-            [str(self.binary), "recovery", str(self.custom)],
+            [
+                str(self.binary),
+                "recovery",
+                str(self.custom),
+                "xplanet recovery: The renderer or the reviewed scene changed.",
+            ],
         )
         self.assertEqual(self.selector.read_bytes(), self.receipt.read_bytes())
         self.assertIn("Stale TOML Configurator review", self.choose(self.receipt, first, status=2))
@@ -244,7 +249,9 @@ class NativeTomlHandoffTests(unittest.TestCase):
         lock = self.root / ".state/xplanet/toml-selection.lock.d"
         lock.mkdir(mode=0o700)
         identity = lock.stat().st_ino
-        self.assertIn("--show-toml-selection", self.choose(self.receipt, "custom", status=2))
+        refusal = self.choose(self.receipt, "custom", status=2)
+        self.assertIn("--show-toml-selection", refusal)
+        self.assertIn("docs/configurator/declarative-scenes.md", refusal)
         self.assertEqual(lock.stat().st_ino, identity)
         self.assertFalse(self.selector.exists())
         self.assertIn("Desktop selection: custom", self.call("config", "--show-toml-selection"))
@@ -268,7 +275,12 @@ class NativeTomlHandoffTests(unittest.TestCase):
                 status=2,
             ),
         )
-        self.assertIn("legacy Configurator", self.call("render", status=2))
+        for command in (("render",), ("start",), ("--v2-configurator-context",)):
+            error = self.call(*command, status=2)
+            self.assertIn("config --show-selection", error)
+            self.assertIn("config --use-legacy --expect-selected CURRENT_ID", error)
+        self.assertTrue(old.is_symlink())
+        self.assertFalse(self.selector.exists())
 
     def test_bad_receipt_never_falls_back_to_custom_scene(self):
         self.selector.write_bytes(b"not JSON")

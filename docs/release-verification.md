@@ -14,19 +14,19 @@ with no personal configuration. Do not run these checks on a working desktop.
    to the recorded commit. Download every named release asset anonymously and
    check it against `SHA256SUMS`. GitHub's generated source snapshot is not the
    assembled source archive.
-2. **Check what the packages actually contain.** Verify both formula pins and
-   the exact renderer/presenter versions. Check packaged notices, data hashes,
+2. **Check what the packages actually contain.** Verify the tap's formula pin
+   and the exact renderer/presenter versions. Check packaged notices, data hashes,
    source/build instructions and any declared native dependency floor. Run the
    stock Earth scene and an authored scene without a project-local palette or
-   font. Verify the resolved helper and installed data directory. Test the
-   standard and CSPICE profiles separately; they install the same command.
-3. **Test Apple-silicon Homebrew.** Use the default prefix and test fresh
-   installs of `blogabe/xplanet/xplanet2` and
-   `blogabe/xplanet/xplanet2-cspice` in separate clean states. Run `brew test`
-   for each. Repeat an upgrade from the previous version without auto-cleanup
-   and check that the intended variant is still active and the prior keg is
-   intact. An unpublished rehearsal may use an isolated tap and a local source
-   URL for the exact pinned archive. Repeat the download check after
+   font. Verify the resolved helper and installed data directory. Check the
+   shipped CSPICE support with a real SPK input.
+3. **Test Apple-silicon Homebrew.** Use the default prefix and test a fresh
+   install of `blogabe/xplanet/xplanet2`, including `brew test`.
+   Test updates from both historical 2.2.0 formula names without auto-cleanup:
+   the canonical upgrade and the explicit switch from the retired formula.
+   Confirm the new binding and keep the previous keg intact. An unpublished
+   rehearsal may use an isolated tap and a local source URL for the exact
+   pinned archive. Repeat the download check after
    publication. The Homebrew formulas require macOS 15 or later on Apple silicon;
    use a separate portable install for any Intel runtime qualification.
 4. **Test the managed desktop.** With the exact paired launcher, use a
@@ -37,8 +37,9 @@ with no personal configuration. Do not run these checks on a working desktop.
    Include a marker font that only mattered at a real display canvas. Record
    the incumbent process, last visible frame and failure status when a
    replacement fails. Check centered fit and label readability at high
-   backing scale. Test the explicit `--legacy-1.6` fallback without changing
-   either keg.
+   backing scale. Verify that a clean v2 checkout ships no legacy setup
+   templates and refuses a fresh legacy install before invoking Homebrew.
+   Verify rollback from a separate, configured 1.6.2 checkout.
 5. **Run each advertised binary on its own target.** Check version and
    architecture, a bare invocation and an authored render. Record installed
    stock checks and whether the loader and OS accept the binary as downloaded.
@@ -46,6 +47,44 @@ with no personal configuration. Do not run these checks on a working desktop.
    language runtime, OS minimum, download warnings and managed desktop status
    are separate claims. Windows and Linux rendering does not imply that the
    launcher manages those desktops.
+
+### Pending 2.2.1 checks
+
+This is a plan, not a qualification record. Do not bump or tag until the
+release is authorized. Do not publish CSPICE-linked binaries while the
+export and redistribution review is unresolved.
+
+- Freeze the exact renderer/launcher pair, bump the renderer manifest and
+  lockfile, and run both paired workflows with the exact SHAs. Update
+  `tests/ci-renderer-revision` and `packaging/ci-launcher-revision` without
+  rebuilding or retagging a qualified artifact just to refresh downstream CI.
+  Keep the historical 2.2.0 replay check until a real, checksum-verified
+  2.2.1 asset exists. Add the new published-pair check only then.
+- Rehearse using a disposable Apple-silicon guest and an isolated tap
+  pinned to the exact candidate source archive. Start each case with the
+  public 2.2.0 keg, a fixed UTC scene already Reviewed and Applied, and
+  automatic keg cleanup off. Test standard `xplanet2` → canonical
+  `xplanet2`; separately test existing `xplanet2-cspice` → canonical
+  `xplanet2` by the documented switch. Verify the chosen binary and binding,
+  that a stale receipt is refused without stopping the incumbent, and
+  that recovery, re-review, Apply, and restart succeed. If a branch
+  requires clearing selection before upgrading, verify that refusal and
+  the documented clear/import/review sequence; do not bypass the guard
+  to report a passing upgrade. Record the prior keg and what remains
+  available for rollback. Exercise the retained-keg rollback before claiming
+  it works. Repeat the public download/pin check after publish.
+- Keep tap #50 draft until the verified release archive is available.
+  Land its version, URL, SHA-256 and post-release instructions together.
+  Record exact tested and published pins, feature sets, checksums, and
+  any untested combinations; do not reuse the old 2.2.0 record.
+
+Release-note draft: 2.2.1 uses one Homebrew formula, `xplanet2`, with CSPICE.
+Existing `xplanet2-cspice` users switch once; keep the old keg for rollback.
+After replacing the renderer, reopen Configurator,
+review and Apply the intended scene again before restarting the desktop.
+Old 2.0.x review receipts are not reusable. If a selected scene goes
+stale, restart refuses rather than stopping the current wallpaper.
+Live custom scenes do not have an Applied receipt to renew.
 
 ### Qualification record
 

@@ -325,7 +325,7 @@ class ManagementTests(Sandbox):
         code, output = self.terminal('1\nn\nq\n')
         self.assertEqual(code, 0, output)
         self.assertIn('Fresh checkout: use the standard blogabe/xplanet/xplanet2 package.', output)
-        self.assertIn('--homebrew-v2-cspice', output)
+        self.assertIn('xplanet2 includes CSPICE', output)
         self.assertEqual(self.calls(), [])
         self.assertEqual(self.snapshot(), before)
 

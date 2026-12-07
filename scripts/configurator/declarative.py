@@ -20,7 +20,7 @@ from .workspace import Workspace, renderer_path
 
 SOURCE_LIMIT = 1024 * 1024
 DIAGNOSTIC_LIMIT = 512 * 1024
-# Match the 2.1 renderer's surface envelope, while bounding each preview's
+# Match the renderer's surface envelope, while bounding each preview's
 # capture and compressed/decoded streams independently.
 PNG_LIMIT = 128 * 1024 * 1024
 PREVIEW_PIXELS = 7680 * 4320

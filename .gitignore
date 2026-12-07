@@ -1,4 +1,5 @@
 *
+!/.mailmap
 !/.gitignore
 !/.gitattributes
 !/README.md
@@ -49,8 +50,6 @@
 !/config/
 !/config/totalmarker.example.toml
 !/config/earth.example
-!/config/xp.conf.example
-!/config/xp.def.example
 # Scene-studio configurator and its focused documentation.
 !/scripts/run-configurator
 !/scripts/configurator/

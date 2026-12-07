@@ -493,8 +493,12 @@ for (( index=1; index<=${#personal_names}; index++ )); do
     example="$project_root/$personal_examples[index]"
     entry="$project_root/$personal_names[index]"
     if ! entry_exists "$entry"; then
-        [[ -f "$example" && ! -L "$example" ]] ||
+        if [[ ! -f "$example" || -L "$example" ]]; then
+            if [[ "$personal_names[index]" == config/xp.conf || "$personal_names[index]" == config/xp.def ]]; then
+                fail "$personal_names[index] is missing; restore your own configuration in a separate 1.6.2 checkout, or use v2 TOML setup."
+            fi
             fail "$personal_names[index] is missing; restore the shipped $personal_examples[index] before setup"
+        fi
         missing_personal+=("$index")
     else
         [[ -f "$entry" && ! -L "$entry" ]] ||
@@ -516,7 +520,7 @@ else
         definition="$project_root/config/xp.def.example"
         [[ "$(grep -c '^XPLANET_BIN=' "$definition")" == 1 &&
            "$(grep -c '^XPLANET_BIN=$' "$definition")" == 1 ]] ||
-            fail "config/xp.def.example needs one blank XPLANET_BIN= line; restore the shipped example"
+            fail "config/xp.def.example needs one blank XPLANET_BIN= line; review your local legacy template"
     fi
     map_count=0
     stock_maps=false

@@ -117,11 +117,10 @@ may be incomplete and does not establish provider conventions by itself.
 
 ## First-install bootstrap
 
-Bootstrap accepts `--homebrew-v2`, `--homebrew-v2-cspice` or `--legacy-1.6`
-before the install options. Without an explicit choice, it uses the installed
-CSPICE keg if that is the only Xplanet 2 formula. If both are installed, it
-keeps the one linked by Homebrew, or asks for an explicit choice if neither
-owns `xplanet2`. A clean machine still defaults to standard Xplanet 2.
+Bootstrap defaults to `xplanet2`. The `--homebrew-v2-cspice` option
+applies only to the historical 2.2.0 tap. For 2.2.1 use `xplanet2`, and
+follow [the explicit switch](management.md#switch-homebrew-variants) if
+the old keg is bound. Use a separate legacy checkout for 1.6.2.
 
 `xplanet.sh bootstrap` downloads `xp-bootstrap.sh`, which requires Homebrew and
 Git, reserves `~/.xplanet`, clones the repository, and invokes the checkout's
@@ -171,7 +170,7 @@ launcher's interpreter selection. No global `PATH` change is required.
 For renderer build/support troubleshooting, run `./scripts/xplanet.sh diagnostics`
 explicitly, or choose an absolute `--renderer` before setup. This records bounded
 self-reported capabilities, not original compiler flags; setup/start do not probe
-automatically. See [support evidence and limits](configurator/diagnostics.md#renderer-support-outside-the-studio).
+automatically. See [support evidence and limits](configurator/diagnostics.md#renderer-support-outside-the-editor).
 
 ## Setup checks and testing
 

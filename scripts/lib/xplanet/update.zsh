@@ -287,10 +287,10 @@ guard_update_scene_selection() {
     local selector="$project_root/config/desktop.scene"
     local toml_selector="$project_root/config/desktop-v2.scene"
     if [[ -e "$toml_selector" || -L "$toml_selector" ]]; then
-        fail "a TOML Configurator scene is selected. Use 'config --show-toml-selection' and explicitly clear it with --use-custom-toml before a managed rebuild; then re-review. The selection and renderer were not changed."
+        fail "a TOML Configurator scene is selected. Use 'config --show-toml-selection' and then 'config --use-custom-toml --expect-selected CURRENT_ID' with the displayed ID before a managed rebuild; then re-review. The selection and renderer were not changed."
     fi
     if [[ -e "$selector" || -L "$selector" ]]; then
-        fail "a Configurator scene is selected and may be bound to the renderer Homebrew is about to replace. Use 'config --show-selection' and explicitly return to the custom configuration before updating; re-review and select the scene again after rebuilding. The selection and renderer were not changed."
+        fail "a Configurator scene is selected and may be bound to the renderer Homebrew is about to replace. Use 'config --show-selection' then 'config --use-legacy --expect-selected CURRENT_ID' with the displayed ID before updating. For v2, review and Apply your TOML scene after rebuilding. The selection and renderer were not changed."
     fi
 }
 
@@ -337,6 +337,11 @@ update_tap_formula() {
     "$brew_bin" update || fail "Homebrew could not update its taps; the launcher checkout was not advanced"
     tap_root=$(HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" --repository blogabe/xplanet) ||
         fail "the blogabe/xplanet tap is unavailable"
+    if [[ "$package_formula" == blogabe/xplanet/xplanet2-cspice && "$tap_root" == /* &&
+          -f "$tap_root/xplanet2.rb" && ! -e "$tap_root/xplanet2-cspice.rb" &&
+          ! -e "$tap_root/Formula/xplanet2-cspice.rb" && ! -e "$tap_root/HomebrewFormula/xplanet2-cspice.rb" ]]; then
+        fail "xplanet2-cspice is retired on this tap. Follow Switch Homebrew variants in docs/management.md to use xplanet2. No renderer or launcher checkout was changed."
+    fi
     prefix=$(HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" --prefix --installed "$package_formula") ||
         fail "the tap's Xplanet formula is not installed; use install"
     formula_path=$(HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" formula "$package_formula") ||

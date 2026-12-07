@@ -10,6 +10,9 @@ from .build_options_support import INSTALL_BREW_FIXTURE
 from .support import copy_launcher, PROJECT, Sandbox, wait_for_prompt
 
 
+LEGACY_FIXTURES = PROJECT / "tests/fixtures/legacy-setup"
+
+
 class LauncherInstallTests(Sandbox):
     def prepare_managed_v2_install(self, formula_name="xplanet2"):
         (self.config / "launcher.toml").write_text("# v2\n")
@@ -106,6 +109,15 @@ esac
         self.assertFalse((self.config / "xp.def").exists())
         self.assertFalse((self.config / "xp.conf").exists())
         self.assertIn("brew trust --formula blogabe/xplanet/xplanet2", self.trace.read_text())
+
+    def test_retired_cspice_option_points_to_explicit_switch(self):
+        self.prepare_managed_v2_install("xplanet2-cspice")
+        (self.v2_prefix / "xplanet2-cspice.rb").unlink()
+        result = self.run_install_v2("--homebrew-v2-cspice")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("Switch Homebrew variants", result.stderr)
+        self.assertNotIn("trust --formula", self.trace.read_text())
+        self.assertNotIn("build-from-source", self.trace.read_text())
 
     def test_managed_v2_cspice_uses_its_own_formula_without_touching_stable(self):
         self.prepare_managed_v2_install("xplanet2-cspice")
@@ -209,12 +221,12 @@ esac
 
     def test_install_fills_blank_public_definition_without_touching_example(self):
         self.prepare_real_setup()
-        template = (PROJECT / "config/xp.def.example").read_bytes()
+        template = (LEGACY_FIXTURES / "xp.def").read_bytes()
         self.definition.write_bytes(template)
         result = self.run_install("y\ny\nq\n")
         self.assertEqual(result.returncode, 3, result.stderr)
         self.assert_definition_binary(self.prefix / "bin/xplanet")
-        self.assertEqual((PROJECT / "config/xp.def.example").read_bytes(), template)
+        self.assertEqual((LEGACY_FIXTURES / "xp.def").read_bytes(), template)
         self.assertEqual(self.calls(), self.expected_brew_calls())
 
     def test_config_parent_swap_at_replace_prompt_stops_before_write(self):
@@ -255,6 +267,7 @@ esac
         self.trace = self.base / "trace"
         self.config = self.root / "config"
         self.config.mkdir()
+        (self.config / "xp.conf").write_text("[earth]\n")
         self.definition = self.config / "xp.def"
         self.definition.write_text(
             f"XPLANET_BIN={shlex.quote(str(self.prefix / 'bin/xplanet'))}\n"
@@ -289,7 +302,7 @@ esac
         }
 
     def personal_definition(self, binary):
-        return (PROJECT / "config/xp.def.example").read_text().replace(
+        return (LEGACY_FIXTURES / "xp.def").read_text().replace(
             "XPLANET_BIN=\n", "XPLANET_BIN=" + shlex.quote(str(binary)) + "\n")
 
     def assert_definition_binary(self, expected):
@@ -304,7 +317,8 @@ esac
         for name in ("xp.def", "xp.conf", "totalmarker", "earth"):
             example = ("config/totalmarker.example.toml" if name == "totalmarker"
                        else f"config/{name}.example")
-            shutil.copy2(PROJECT / example, self.root / example)
+            source = LEGACY_FIXTURES / name if name in ("xp.def", "xp.conf") else PROJECT / example
+            shutil.copy2(source, self.root / example)
         scripts = self.root / "scripts"
         shutil.copy2(PROJECT / "scripts/xp-setup.sh", scripts / "xp-setup.sh")
         runner = scripts / "run-totalmarker"
@@ -376,18 +390,19 @@ esac
         self.assertEqual(normalize(self.definition.read_text()), normalize(original))
         self.assertEqual(self.calls(), self.expected_brew_calls())
 
-    def test_confirmed_setup_requires_shipped_example_when_no_file_is_restored(self):
+    def test_legacy_install_without_local_template_stops_before_homebrew(self):
         self.prepare_real_setup()
         self.definition.unlink()
         (self.config / "xp.def.example").unlink()
         result = self.run_install("y\n", legacy=True)
         self.assertEqual(result.returncode, 2)
-        self.assertIn("config/xp.def.example", result.stderr)
-        self.assertEqual(self.calls(), self.expected_brew_calls())
+        self.assertIn("config/xp.def", result.stderr)
+        self.assertIn("separate 1.6.2 checkout", result.stderr)
+        self.assertEqual(self.calls(), [])
 
     def test_missing_config_is_deferred_to_confirmed_setup(self):
         self.definition.unlink()
-        shutil.copy2(PROJECT / "config/xp.def.example", self.config / "xp.def.example")
+        shutil.copy2(LEGACY_FIXTURES / "xp.def", self.config / "xp.def.example")
         result = self.run_install("n\n", legacy=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse(self.definition.exists())  # The setup fixture is a stub.
@@ -395,10 +410,12 @@ esac
 
     def test_install_to_real_setup_bootstraps_only_after_confirmation(self):
         self.definition.unlink()
+        (self.config / "xp.conf").unlink()
         for name in ("xp.def", "xp.conf", "totalmarker", "earth"):
             example = ("config/totalmarker.example.toml" if name == "totalmarker"
                        else f"config/{name}.example")
-            shutil.copy2(PROJECT / example, self.root / example)
+            source = LEGACY_FIXTURES / name if name in ("xp.def", "xp.conf") else PROJECT / example
+            shutil.copy2(source, self.root / example)
         scripts = self.root / "scripts"
         shutil.copy2(PROJECT / "scripts/xp-setup.sh", scripts / "xp-setup.sh")
         runner = scripts / "run-totalmarker"

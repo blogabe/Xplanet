@@ -430,12 +430,11 @@ Usage: scripts/xplanet.sh install [--defaults | --keep-options | FORMULA OPTIONS
        scripts/xplanet.sh update --homebrew-v2 [--keep-options]
 
 A fresh install selects xplanet2. An existing 1.6.2 setup is not migrated.
---legacy-1.6    Explicitly choose the retained legacy install path.
+--legacy-1.6    Use only in a separately configured legacy checkout.
 --homebrew-v2   Explicitly manage the separate xplanet2 keg.
 --homebrew-v2-cspice
-                Select the separate xplanet2-cspice recipe for install or update.
-                Use the same choice on update. Both provide xplanet2.
-                Requires v2 TOML configuration; the stable keg stays untouched.
+                Historical 2.2.0 tap only. From 2.2.1 use xplanet2;
+                see docs/management.md to switch an existing old keg.
 
 Interactive: review preselected features; Space toggles, Enter continues.
 Fresh installs show Xplanet capabilities with sensible defaults. PNG is required

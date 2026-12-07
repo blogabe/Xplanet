@@ -41,19 +41,32 @@ if (( ${#package} == 0 )) && [[ $# == 0 || "$1" == --defaults ]]; then
     if cspice_prefix=$(HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" --prefix --installed blogabe/xplanet/xplanet2-cspice 2>/dev/null); then
         [[ "$cspice_prefix" == /* && -x "$cspice_prefix/bin/xplanet2" ]] ||
             fail "the installed xplanet2-cspice keg has no executable; repair it or select a formula explicitly"
-        package=(--homebrew-v2-cspice)
-        if standard_prefix=$(HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" --prefix --installed blogabe/xplanet/xplanet2 2>/dev/null); then
+        tap_root=$(HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" --repository blogabe/xplanet 2>/dev/null) || tap_root=''
+        if [[ "$tap_root" == /* && -f "$tap_root/xplanet2.rb" &&
+              ! -e "$tap_root/xplanet2-cspice.rb" && ! -e "$tap_root/Formula/xplanet2-cspice.rb" &&
+              ! -e "$tap_root/HomebrewFormula/xplanet2-cspice.rb" ]]; then
             brew_prefix=$(HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" --prefix) ||
-                fail "could not identify the linked renderer; select --homebrew-v2 or --homebrew-v2-cspice"
-            [[ "$brew_prefix" == /* && "$standard_prefix" == /* ]] ||
-                fail "could not identify the linked renderer; select --homebrew-v2 or --homebrew-v2-cspice"
-            linked="$brew_prefix/bin/xplanet2"
-            if [[ "$linked" -ef "$cspice_prefix/bin/xplanet2" ]]; then
-                :
-            elif [[ "$linked" -ef "$standard_prefix/bin/xplanet2" ]]; then
-                package=(--homebrew-v2)
-            else
-                fail "both Xplanet 2 formulas are installed but neither is linked; select --homebrew-v2 or --homebrew-v2-cspice"
+                fail "could not identify the linked renderer"
+            [[ "$brew_prefix" == /* ]] || fail "invalid Homebrew prefix"
+            if [[ "$brew_prefix/bin/xplanet2" -ef "$cspice_prefix/bin/xplanet2" ]]; then
+                fail "xplanet2-cspice is retired. Follow Switch Homebrew variants in the Xplanet management guide before bootstrapping with xplanet2."
+            fi
+            package=(--homebrew-v2)
+        else
+            package=(--homebrew-v2-cspice)
+            if standard_prefix=$(HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" --prefix --installed blogabe/xplanet/xplanet2 2>/dev/null); then
+                brew_prefix=$(HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" --prefix) ||
+                    fail "could not identify the linked renderer; select --homebrew-v2 or --homebrew-v2-cspice"
+                [[ "$brew_prefix" == /* && "$standard_prefix" == /* ]] ||
+                    fail "could not identify the linked renderer; select --homebrew-v2 or --homebrew-v2-cspice"
+                linked="$brew_prefix/bin/xplanet2"
+                if [[ "$linked" -ef "$cspice_prefix/bin/xplanet2" ]]; then
+                    :
+                elif [[ "$linked" -ef "$standard_prefix/bin/xplanet2" ]]; then
+                    package=(--homebrew-v2)
+                else
+                    fail "both Xplanet 2 formulas are installed but neither is linked; select --homebrew-v2 or --homebrew-v2-cspice"
+                fi
             fi
         fi
     fi

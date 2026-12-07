@@ -110,13 +110,26 @@ def default_authored_context(root, explicit=None):
         if scene.suffix != ".toml" or not scene.is_absolute() or not scene.is_relative_to(root):
             raise ValueError("The configured TOML scene is not inside this checkout.")
         if mode == "recovery":
+            reason = next(
+                (
+                    line.removeprefix("xplanet recovery: ")
+                    for line in (result.stderr or "").splitlines()
+                    if line.startswith("xplanet recovery: ")
+                    and line.isprintable()
+                    and len(line) <= 160
+                ),
+                "",
+            )
             note = (
                 "Desktop selection could not be verified and was left in place. "
                 "Desktop startup is blocked until you review and Apply again, or explicitly "
                 "return to custom settings. This is a recovery draft, not the selected scene. "
+                "Inspect the saved receipt with config --show-toml-selection. "
                 "Open your scene with Saved scenes, or reopen with "
                 'config --scene FILE --project-root "$PWD".'
             )
+            if reason:
+                note = reason + " " + note
         elif mode == "reactive":
             note = "Editing the base TOML; preview does not evaluate the reactive policy."
         else:

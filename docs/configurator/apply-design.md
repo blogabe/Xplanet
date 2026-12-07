@@ -84,13 +84,10 @@ paths and frozen observation metadata; review before sharing. Nothing is uploade
 
 ## Restore and failures
 
-Within the dialog, **Review previous selection** then **Confirm previous selection**
-restores only the preceding reference, and only if the current selector still
-matches the completed change. It does not restore assets, custom configuration files, schedules
-or producer state. A prior revision must still validate. This single undo receipt
-lasts for the dialog session; there is no automatic crash-replay journal.
-
-Outside that session, explicitly select a retained revision or return to legacy:
+The 1.x Studio dialog is no longer available in v2. For a retained legacy
+checkout, use the guarded CLI to select a retained revision or return to its
+custom configuration. This changes the selector only; it does not restore
+assets, configuration files, schedules, or producer state:
 
 ```sh
 ./scripts/xplanet.sh config --select-revision PREVIOUS_ID --expect-selected CURRENT_ID

@@ -517,7 +517,7 @@ wallpaper cache entries. The managed desktop no longer uses those setters.
 For suspected build/support problems, use `scripts/xplanet.sh diagnostics` explicitly;
 `diagnostics --show` reads the last evidence without running Xplanet. Before setup,
 `diagnostics --renderer /absolute/path/to/xplanet` inspects a deliberate local choice.
-See [renderer support evidence and limits](configurator/diagnostics.md#renderer-support-outside-the-studio).
+See [renderer support evidence and limits](configurator/diagnostics.md#renderer-support-outside-the-editor).
 Management's binary line is historical evidence, not a current/running build check.
 Setup and normal start do not automatically run this diagnostic. Saved TotalMarker
 health describes data sources, not compiled renderer capabilities.
@@ -748,7 +748,7 @@ history is less useful for development and historical comparisons.
 - Configurator unavailable: run `scripts/xplanet.sh config --prepare` to prepare
   a missing environment directly. For an existing environment that is no longer
   ready, follow the [Configurator guide](configurator/user-guide.md)
-  to rebuild it without losing drafts. Updates never install UI dependencies.
+  to replace only the UI environment. Keep saved scenes and any historical drafts. Updates never install UI dependencies.
 - Missing or changed selected revision: use `config --show-toml-selection`, reopen the saved scene explicitly
   and review/select it again. There is no silent fallback.
 - Accepted start without a visible desktop: check `logs/xplanet-error.log`.
@@ -839,8 +839,8 @@ the same install options and forwards them to the cloned checkout. Noninteractiv
 legacy install without an explicit choice stops before building. On Xplanet 2,
 `--defaults` selects the fixed recipe and prepares missing files without prompts
 or launching any jobs. Run `setup` separately to review automation. Legacy
-installation and explicit legacy build flags retain guided setup and its
-confirmation before changing an existing renderer definition.
+build flags are for a separate 1.6.2 checkout and retain guided confirmation
+before changing its renderer definition.
 
 
 An installation with an older launcher still runs that launcher's updater the
@@ -868,13 +868,12 @@ rebuilt renderer before the desktop restarts or starts. Other unknown flags requ
 
 If a Configurator scene is selected, an update that needs a rebuild stops
 before moving the launcher or replacing the renderer. A reviewed scene binds
-the old executable path and hash; it is not silently rebound. Use
-`./scripts/xplanet.sh config --show-selection` to get the current revision ID,
-then explicitly return to custom configuration with
-`./scripts/xplanet.sh config --use-legacy --expect-selected CURRENT_ID`.
-Run `update`, re-review and select the saved scene with the new renderer,
-then explicitly restart. The saved scene is not deleted.
-See [Apply and guarded recovery](configurator/apply-design.md#restore-and-failures).
+the old executable path and hash; it is not silently rebound. For v2, use
+`./scripts/xplanet.sh config --show-toml-selection` to get the current ID,
+then run `./scripts/xplanet.sh config --use-custom-toml --expect-selected CURRENT_ID`.
+Run `update`, re-review and Apply the saved scene with the new renderer,
+then explicitly restart. The saved scene is not deleted. For a leftover
+1.x selector, see [migration and rollback](launcher-config-migration.md).
 
 A direct Homebrew upgrade or reinstall can remove the executable that the
 running fileless helper uses. For a custom configuration, run
@@ -972,36 +971,27 @@ install the standard Xplanet 2 package:
 ./scripts/xplanet.sh install --defaults
 ```
 
-For JPL CSPICE support, choose the alternate formula instead:
+The 2.2.1 `xplanet2` formula includes CSPICE and prepares the bundled Earth
+scene. Supply your own SPICE kernels for scenes that use them. Run
+`./scripts/xplanet.sh start` explicitly when ready. This leaves the 1.6.2
+`xplanet` command and presenter alone.
 
-```zsh
-./scripts/xplanet.sh install --homebrew-v2-cspice --defaults
-```
-
-Both install the `xplanet2` command and prepare the bundled Earth scene.
-Run `./scripts/xplanet.sh start` explicitly when ready. CSPICE adds support for SPICE kernels you supply, for example
-to use spacecraft ephemerides. The formulas are alternatives; neither
-takes over the 1.6.2 `xplanet` command or its presenter. The launcher
-pairs `xplanet2` with the presenter and data from the same private keg.
-
-Once setup has saved the Homebrew binding, use
-`./scripts/xplanet.sh update --keep-options` to retain that variant.
-An unverified binding requires an explicit formula choice; it will
-not fall back to PATH or change variants. The `--homebrew-v2` and
-`--homebrew-v2-cspice` flags select the two formulas explicitly.
+After setup, `./scripts/xplanet.sh update --keep-options` keeps your
+build choices. The historical `--homebrew-v2-cspice` option is for the
+2.2.0 tap only; switch the old installation once as described below.
 
 Existing 1.6.2 configurations are not migrated by install or update.
 Use the [one-time migration](launcher-config-migration.md) to review a
-TOML replacement. Keep the 1.6.2 keg and a legacy checkout for rollback;
-`./scripts/xplanet.sh install --legacy-1.6 --defaults` explicitly
-selects the legacy install in an unconverted checkout.
+TOML replacement. The v2 checkout no longer ships setup templates for
+`xp.conf` or `xp.def`. Keep the 1.6.2 keg and a separate legacy checkout
+with its own configuration for rollback.
 
 ### Switch Homebrew variants
 
-The published 2.2.0 standard and CSPICE formulas both install
-`xplanet2`. They cannot both be linked. An ordinary update keeps the
-formula in the saved binding. The launcher does not unlink, uninstall,
-or replace that binding for you.
+Starting with 2.2.1, `xplanet2-cspice` is no longer a tap formula.
+Switch to `xplanet2` once the 2.2.1 tap is live. Keep the installed
+2.2.0 keg for rollback; the launcher does not unlink it or replace its
+saved binding automatically.
 
 To switch variants, first back up the checkout's personal configuration.
 Check the backup destination before making any changes:
@@ -1015,12 +1005,11 @@ If either check fails, preserve that backup and stop here. If a reviewed
 scene is selected, note it and return to custom using its exact current
 selection ID. The new renderer needs a fresh review.
 
-For example, on the 2.2.0 tap, to switch from standard to CSPICE, run the
-following from the checkout:
+From the checkout:
 
 ```zsh
 ./scripts/xplanet.sh stop &&
-  brew unlink blogabe/xplanet/xplanet2
+  brew unlink xplanet2-cspice
 ```
 
 Skip the unlink if the old formula is already unlinked. If the destination
@@ -1030,8 +1019,8 @@ or link it for you:
 
 ```zsh
 brew update &&
-  brew upgrade blogabe/xplanet/xplanet2-cspice &&
-  brew link blogabe/xplanet/xplanet2-cspice
+  HOMEBREW_NO_INSTALL_CLEANUP=1 brew upgrade blogabe/xplanet/xplanet2 &&
+  brew link blogabe/xplanet/xplanet2
 ```
 
 Skip those three commands if the destination formula is not yet installed.
@@ -1042,11 +1031,10 @@ install or bind the selected formula:
 mv -n .state/xplanet/renderer.path .state/xplanet/renderer.path.before-switch &&
   test ! -e .state/xplanet/renderer.path &&
   test ! -L .state/xplanet/renderer.path &&
-  ./scripts/xplanet.sh install --homebrew-v2-cspice --defaults
+  HOMEBREW_NO_INSTALL_CLEANUP=1 ./scripts/xplanet.sh install --homebrew-v2 --defaults
 ```
 
-If there is no saved binding, run just the install command. To switch in the
-other direction, reverse the formula names and use `--homebrew-v2 --defaults`.
+If there is no saved binding, run just the install command.
 If you set a custom `[renderer].path` in `launcher.toml`, check that it
 names the intended renderer; setup does not silently change your policy.
 
@@ -1054,22 +1042,42 @@ Verify the exact selected executable, rather than whichever binary happens
 to be on PATH:
 
 ```zsh
-target_prefix=$(brew --prefix --installed blogabe/xplanet/xplanet2-cspice) &&
+target_prefix=$(brew --prefix --installed blogabe/xplanet/xplanet2) &&
   "$target_prefix/bin/xplanet2" -version &&
   [[ "$(command -v xplanet2)" -ef "$target_prefix/bin/xplanet2" ]]
 ```
 
-Confirm the expected release and the `CSPICE_N...` line when switching to a
-CSPICE build. Verify the scene and re-review any fixed selection before
+Confirm 2.2.1 and the `CSPICE_N...` line. Verify the scene and re-review any fixed selection before
 starting. On failure, keep the desktop stopped, unlink the new formula if
 linked, relink the previous one and restore the saved binding. Keep the old
 keg until the new setup is confirmed. Leave the separate 1.6.2 `xplanet`
 formula alone.
 
-The full-build release plan makes the canonical `xplanet2` formula
-include CSPICE. Until the tap actually publishes that update, use the
-2.2.0 variant above for SPICE. A move from the old CSPICE keg to the
-canonical one follows the same explicit switch and re-review procedure.
+Rollback uses the retained installed keg, not a fresh install of the
+retired formula. Do not run Homebrew cleanup until the switch is verified.
+
+### Roll back a 2.x Homebrew update
+
+Before changing the renderer, keep the prior launcher commit, personal
+TOMLs, renderer binding, and the versioned path of the installed keg.
+Use `HOMEBREW_NO_INSTALL_CLEANUP=1` for the upgrade. Do not rely on the
+moving Homebrew `opt` symlink as a backup of a specific version.
+
+If you need to roll back, stop the new desktop and use a separate checkout
+of the saved launcher commit with copies of the prior settings. In that
+checkout's `config/launcher.toml`, set `[renderer].path` to the absolute
+versioned path of the old keg's executable, not the `opt` symlink. The
+renderer and presenter must come from the same retained keg. Leave a
+stale review receipt out of that checkout and review the intended scene
+again. Preview there before starting the desktop.
+
+For a switch from the retired `xplanet2-cspice` keg, you can instead unlink
+the new `xplanet2` and relink the retained old keg with
+`brew link xplanet2-cspice`, then restore the saved binding and use the
+prior launcher. Do not force-overwrite links or treat this as a fresh
+install of the old formula. If the prior keg or its dependencies are
+gone, stop and recover from a saved package; don't assume this rollback
+will work.
 
 ### Select a reviewed TOML desktop scene (Xplanet 2)
 

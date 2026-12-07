@@ -35,8 +35,7 @@ def excluded_name(name):
 
 def check_source_paths(entries):
     """Keep personal config, development history and runtime outputs out."""
-    allowed_config = {"config/earth.example", "config/xp.conf.example",
-                      "config/xp.def.example", "config/totalmarker.example.toml",
+    allowed_config = {"config/earth.example", "config/totalmarker.example.toml",
                       "config/xplanet.example.toml", "config/launcher.example.toml"}
     runtime = ("images/", "markers/", "arcs/", "satellites/", "logs/", ".state/", "output/")
     for name, metadata in entries.items():
@@ -77,7 +76,7 @@ def index_text(root):
             raise RuntimeError('Unmerged index entry: '+name)
         rows[name]=metadata.decode()
         path=PurePosixPath(name)
-        if name == MANAGED_DESKTOP_TEMPLATE or path.suffix.lower() in TEXT_SUFFIXES or path.name in {'LICENSE','.gitignore','.gitattributes','run-totalmarker','run-configurator','import-satellite-icons'}:
+        if name == MANAGED_DESKTOP_TEMPLATE or path.suffix.lower() in TEXT_SUFFIXES or path.name in {'LICENSE','.gitignore','.gitattributes','.mailmap','run-totalmarker','run-configurator','import-satellite-icons'}:
             text.append((name,identity))
         elif not name.startswith(('maps/','assets/')):
             binary.append((name,identity))

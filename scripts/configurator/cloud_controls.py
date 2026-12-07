@@ -40,7 +40,7 @@ CLOUD_GAMMA = CloudControl(
     0.1,
     5,
     1,
-    " (studio range)",
+    " (editor range)",
     "Cloud brightness gamma; no cloud map is enabled or inferred.",
 )
 CLOUD_THRESHOLD = CloudControl(

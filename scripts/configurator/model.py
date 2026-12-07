@@ -194,7 +194,7 @@ def utc_date(value):
         raise ValueError("The fixed UTC date/time is not a valid calendar instant.") from exc
     if not 1800 <= result.year <= 2200:
         raise ValueError(
-            "This studio slice supports fixed UTC years 1800–2200; astronomical accuracy is not certified."
+            "This editor supports fixed UTC years 1800–2200; astronomical accuracy is not certified."
         )
     return result
 
@@ -844,7 +844,7 @@ class View:
                 Issue(
                     "info",
                     "relief",
-                    "Relief exaggeration affects shading, not camera altitude or certified terrain geometry; scale 0.1–5 is a studio range.",
+                    "Relief exaggeration affects shading, not camera altitude or certified terrain geometry; scale 0.1–5 is a editor range.",
                 )
             )
         if self.target == "earth" and (self.clouds == "snapshot2011"):
@@ -920,7 +920,7 @@ class View:
                     Issue(
                         "warning",
                         "utc",
-                        "Pluto/Charon fixed-time studio policy is 1800–2099, conservatively inside the built-in Pluto series window. This is an input guard, not an accuracy guarantee.",
+                        "Pluto/Charon fixed-time editor policy is 1800–2099, conservatively inside the built-in Pluto series window. This is an input guard, not an accuracy guarantee.",
                     )
                 )
                 if self.time_mode == "fixed" and date.year >= 2100:
@@ -928,7 +928,7 @@ class View:
                         Issue(
                             "blocking",
                             "utc",
-                            "Pluto/Charon geometry requires fixed UTC before 2100 in this studio. Choose 1800–2099 or another target/viewpoint.",
+                            "Pluto/Charon geometry requires fixed UTC before 2100 in this editor. Choose 1800–2099 or another target/viewpoint.",
                         )
                     )
             if self.time_mode == "fixed" and self.uses_orbits():

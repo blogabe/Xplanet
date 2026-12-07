@@ -65,7 +65,12 @@ def require_mode(root):
     if not any(os.path.lexists(root / name) for name in MODES):
         raise ValueError("This checkout has not opted into v2 TOML scenes.")
     if os.path.lexists(root / "config/desktop.scene"):
-        raise ValueError("Clear the legacy Configurator selection before selecting a TOML scene.")
+        raise ValueError(
+            "Clear the legacy Configurator selection (config/desktop.scene) first. "
+            "Run ./scripts/xplanet.sh config --show-selection, then "
+            "./scripts/xplanet.sh config --use-legacy --expect-selected CURRENT_ID "
+            "with the displayed ID. If inspection fails, see docs/launcher-config-migration.md."
+        )
 
 
 def read_record(raw):
@@ -181,7 +186,7 @@ def switch(root, raw, expected):
         raise ValueError(
             "Another TOML selection may be in progress. Run "
             f"{INSPECT_SELECTION}. If no Apply or selection command is running, "
-            "see the Configurator guide for recovering an empty stale lock."
+            "see docs/configurator/declarative-scenes.md (selection lock recovery)."
         ) from exc
     identity = lock.lstat()
     publication_started = False

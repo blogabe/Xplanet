@@ -29,6 +29,7 @@ install_formula_path() {
         print -r -- "$candidate"
         return 0
     done
+    return 1
 }
 
 install_xplanet() {
@@ -48,6 +49,17 @@ install_xplanet() {
         package_binary=xplanet2
     elif v2_desktop_requested; then
         fail "this checkout uses v2 TOML; explicitly select --homebrew-v2 or use setup for a custom renderer"
+    fi
+    if [[ "$package_binary" == xplanet ]]; then
+        # v2 no longer includes legacy templates. Stop before touching Homebrew
+        # unless this checkout already has a usable legacy config or template.
+        local legacy legacy_path
+        for legacy in xp.def xp.conf; do
+            legacy_path="$project_root/config/$legacy"
+            [[ -e "$legacy_path" || -L "$legacy_path" ]] || legacy_path="$legacy_path.example"
+            [[ -f "$legacy_path" && ! -L "$legacy_path" ]] ||
+                fail "config/$legacy is missing or not a regular file. To install 1.6.2, use a separate 1.6.2 checkout with its own configuration. For v2, use a clean checkout or follow docs/launcher-config-migration.md."
+        done
     fi
     brew_bin=$(command -v brew) || fail "Homebrew is required for install"
     [[ "$brew_bin" == /* && -x "$brew_bin" ]] || fail "Homebrew must be an executable on PATH"
@@ -147,6 +159,10 @@ install_renderer() {
     local package_formula="${package_formula:-blogabe/xplanet/xplanet}"
     local formula_file="${package_formula:t}.rb"
     install_brew tap blogabe/xplanet || install_failed "Could not add the Xplanet tap."
+    if [[ "$package_formula" == blogabe/xplanet/xplanet2-cspice ]] &&
+       ! install_formula_path "$formula_file" >/dev/null; then
+        install_failed 'The old xplanet2-cspice recipe is unavailable. On the full-profile tap use xplanet2; see Switch Homebrew variants in docs/management.md.'
+    fi
     # The build menu loads the formula before install can grant item trust.
     install_brew trust --formula "$package_formula" ||
         install_failed "Could not trust the Xplanet formula; this Homebrew may not support 'brew trust --formula'."

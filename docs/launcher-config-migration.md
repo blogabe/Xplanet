@@ -116,7 +116,8 @@ start until you clear it deliberately. Keep a backup. Use
 selection ID, then run
 `./scripts/xplanet.sh config --use-legacy --expect-selected CURRENT_ID`,
 substituting that exact ID. These commands do not open the retired Studio
-or change the running desktop. If the old file is invalid and cannot be
-inspected, archive only that file under a new name outside `config/`,
+or change the running desktop. If the old file cannot be inspected, for
+example because the referenced revision is missing, archive only that file
+under a new name outside `config/`,
 then reopen Configurator and review the TOML. Do not clear a valid
 `config/desktop-v2.scene` when recovering an old 1.x selection.
