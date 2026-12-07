@@ -36,6 +36,8 @@ command; use a renderer with `--replay-frame` support. The ordinary
 **Preview** button still follows the scene's live or fixed clock.
 Replaying the clock does not retrieve historical maps, clouds, or markers;
 use recorded assets when the scene needs them.
+See the [eclipse replay](eclipse-replay.md) for editable cues and the
+[portable bundle](replay-bundles.md) for offline assets.
 
 **Replay → Voyager 1** opens a separate offline mission atlas with Play,
 Pause, chapter jumps, a seek bar, and an ecliptic height profile. It runs

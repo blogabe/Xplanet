@@ -15,7 +15,8 @@ from textual.widgets.option_list import Option
 from .camera_clock import read_controls
 from .camera_clock_ui import CameraClock
 from .declarative import SceneSession, copy_name, open_preview, read_scene, source_bytes
-from .replay_ui import ReplayTimeline
+from .replay_ui import ExportDestination, ReplayTimeline
+from .cue_ui import CueEditor
 from .resources import safe
 from .saved_scenes import list_saved_scenes, open_saved_scene
 from .scene_gallery import GALLERY, gallery_draft
@@ -215,7 +216,7 @@ class SceneEditor(App):
         self.query_one("#scene-report", Static).update(safe(details))
 
     def start_operation(self, mode):
-        if isinstance(self.screen, ReplayTimeline):
+        if isinstance(self.screen, (ReplayTimeline, CueEditor, ExportDestination)):
             return
         if self.active_worker is not None and not self.active_worker.is_finished:
             self.status("Wait for the current operation or cancel it with Ctrl-C.")
@@ -329,15 +330,27 @@ class SceneEditor(App):
             initial = ""
         self.push_screen(
             ReplayTimeline(self.session, original, initial, mission_root=self.launcher_root),
-            self.finish_replay,
+            lambda outcome: self.finish_replay(original, outcome),
         )
 
-    def finish_replay(self, rendered):
-        if rendered:
+    def finish_replay(self, original, outcome):
+        if outcome is None:
+            return
+        changed = outcome.source != original
+        if changed:
+            if self.current_text() != original:
+                self.status("Draft changed. Reopen Replay to edit cues.")
+                return
+            self.query_one("#scene-source", TextArea).load_text(outcome.source)
+        if outcome.rendered:
             preview = self.session.preview_snapshot
             self.query_one("#open-png", Button).disabled = False
             instant, _ = preview.replay
-            self.status(f"Replay preview retained at {instant}.", str(preview.path))
+            matches = hashlib.sha256(source_bytes(outcome.source)).hexdigest() == preview.digest
+            warning = "" if matches else " Image is for the earlier draft."
+            self.status(f"Replay preview retained at {instant}.{warning}", str(preview.path))
+        elif changed:
+            self.status("Replay cues added to the draft. Nothing saved or applied.")
 
     def action_camera_clock(self):
         if self.active_worker is not None and not self.active_worker.is_finished:
@@ -470,6 +483,9 @@ class SceneEditor(App):
         self.start_operation("preview")
 
     def action_cancel_scene(self):
+        if isinstance(self.screen, (CueEditor, ExportDestination)):
+            self.screen.dismiss(None)
+            return
         if isinstance(self.screen, ReplayTimeline):
             self.screen.cancel_replay()
             return
@@ -479,6 +495,9 @@ class SceneEditor(App):
             self.status("Use Ctrl-Q or Exit to leave the editor.")
 
     def action_close_scene(self):
+        if isinstance(self.screen, (CueEditor, ExportDestination)):
+            self.screen.dismiss(None)
+            return
         if isinstance(self.screen, ReplayTimeline):
             self.screen.action_close_replay()
             return
