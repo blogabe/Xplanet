@@ -86,3 +86,48 @@ def discover(root, explicit=None):
         if executable(candidate):
             return str(candidate), 'Renderer discovered at a standard Homebrew path; no package manager was run.'
     return '', 'No local Xplanet found. Use setup/install or choose its executable explicitly.'
+
+
+def discover_norad_renderer(root):
+    """Use a saved native binding, falling back only when it is absent.
+
+    This mirrors the launcher's private binding checks: invalid binding
+    data must not select a different executable for the capability probe.
+    """
+    root = Path(root)
+    flags = os.O_RDONLY | os.O_NOFOLLOW
+    try:
+        fd = os.open(root, flags | os.O_DIRECTORY)
+    except OSError:
+        return ""
+    try:
+        for name in (".state", "xplanet"):
+            try:
+                child = os.open(name, flags | os.O_DIRECTORY, dir_fd=fd)
+            except FileNotFoundError:
+                return discover(root)[0]
+            os.close(fd)
+            fd = child
+            info = os.fstat(fd)
+            if info.st_uid != os.geteuid() or info.st_mode & 0o022:
+                return ""
+        try:
+            binding = os.open("renderer.path", flags | os.O_NONBLOCK, dir_fd=fd)
+        except FileNotFoundError:
+            return discover(root)[0]
+        with os.fdopen(binding, "rb") as stream:
+            info = os.fstat(stream.fileno())
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                    or stat.S_IMODE(info.st_mode) != 0o600 or info.st_size > 4096):
+                return ""
+            raw = stream.read(4097)
+        if len(raw) != info.st_size or not raw.endswith(b"\n"):
+            return ""
+        if any(byte < 32 or byte == 127 for byte in raw[:-1]):
+            return ""
+        path = os.fsdecode(raw[:-1])
+        return path if executable(path) else ""
+    except OSError:
+        return ""
+    finally:
+        os.close(fd)

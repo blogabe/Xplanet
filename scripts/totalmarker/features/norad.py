@@ -15,7 +15,7 @@ from ..http import Fetcher
 from ..labels import read_labels, refresh_all
 from ..state import PairPublisher, json_bytes, load_state, recover_pending, validate_state
 from .norad_omm import ALPHA5_MAX, catalog_field, checksum, omm_to_tle
-from ..renderer_discovery import discover
+from ..renderer_discovery import discover_norad_renderer
 
 
 CELESTRAK = "https://celestrak.org/NORAD/elements/gp.php?CATNR={id}&FORMAT=TLE"
@@ -34,7 +34,7 @@ class Result:
 
 
 def _renderer_supports_alpha5(fs):
-    renderer, _ = discover(fs.root)
+    renderer = discover_norad_renderer(fs.root)
     if not renderer:
         return False
     try:
