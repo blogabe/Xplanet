@@ -151,6 +151,12 @@ is `1b5dfb1b27d1e26db6db02656ee3ae0b5e2b56591b901d199cea95a38b80e5e8`.
   after explicit clearance of the inherited radius. A scratch setup
   downloaded the pinned runtime from PyPI and recovered from interrupted
   preparation and a stale dependency lock without losing private state.
+  In a disposable macOS 27.2.1 guest the staged standard renderer and
+  presenter displayed a reviewed fixed scene, accepted a restart, then
+  refused a stale review without replacing the last good frame. Stop
+  removed both test job slots and the original wallpaper was visible
+  again. A subsequent editor-only change (`3809f392f621f067ea15c84e10eb488442a7bb27`) prevented stacked
+  discard confirmations; both UI shards passed again with 17 cases.
 - **Debian 13.8 ARM64:** with published archive SHA-256
   `6316b649f05884ccf51ee2d293041642ea6a5a63afbb4689d9a4bf85ce79e1e8`,
   fresh pinned runtime setup, real terminal F6/F5/Ctrl-Q, import and replay
@@ -164,9 +170,10 @@ is `1b5dfb1b27d1e26db6db02656ee3ae0b5e2b56591b901d199cea95a38b80e5e8`.
   gallery renders in a native Intel guest. No Homebrew or managed desktop
   support is implied.
 
-Live Apple-silicon desktop verification and real Homebrew reinstall
-with an existing selection are separate from these checks. No Windows
-Configurator qualification is claimed.
+The native desktop trial used the staged renderer, not a new Homebrew
+install or reinstall with an existing selection. A real Homebrew
+upgrade with an existing selection and the full manual test inventory
+were not rerun. No Windows Configurator qualification is claimed.
 
 ## Legacy 1.6 verification reference
 
