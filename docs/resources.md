@@ -35,6 +35,8 @@ The Xplanet 1.3.1 package inspected for this guide includes these resource famil
 | `ephemeris/` | README for external JPL files | No JPL binary ephemeris is included in the reviewed package. |
 | `scattering/` | `earthRayleigh` recipe and README | The recipe is not a generated lookup-table set. Tables must exist for a scene using them. |
 
+The table describes the reviewed legacy package. Xplanet 2.1 does not bundle the Yale Bright Star Catalogue, legacy Dolan constellation linework, or either of the old subpoint icons. Only the two installed sky examples need local datasets; the otherwise self-contained planetary gallery does not use those files.
+
 This is an inventory of the reviewed package, not a promise about every Xplanet
 build or package revision. With a Homebrew installation, inspect that package's
 current data without changing it:

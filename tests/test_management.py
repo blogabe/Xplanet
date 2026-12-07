@@ -52,7 +52,9 @@ class ManagementTests(Sandbox):
         self.write_script(self.bin / 'launchctl',
                           '[ "$1" = print ] || exit 9\n'
                           '[ "$JOB_RESULT" = 0 ] || exit "$JOB_RESULT"\n'
-                          'case "$JOB_TABLE" in *local.xplanet.desktop*) printf \'%s\\n\' "$JOB_TABLE";; *) exit 113;; esac\n')
+                          'slot="${2##*/}"\n'
+                          'case "$JOB_TABLE" in "$slot"|"$slot"[[:space:]]*) '
+                          'printf \'%s\\n\' "$JOB_TABLE";; *) exit 113;; esac\n')
         self.write_script(self.bin / 'brew',
                           'case "$1" in --prefix) exit 1;; esac\n'
                           'echo "brew $*" >> "$TRACE"\n')
@@ -342,14 +344,16 @@ class ManagementTests(Sandbox):
         self.write_script(self.bin / 'brew',
                           'echo "brew $*" >> "$TRACE"\n'
                           'case "$*" in\n'
-                          '  "tap blogabe/xplanet"|"trust --formula blogabe/xplanet/xplanet2") exit 0;;\n'
+                          '  "tap blogabe/xplanet"|"trust --formula blogabe/xplanet/xplanet2"|"install python") exit 0;;\n'
                           '  "--prefix --installed blogabe/xplanet/xplanet2") echo "$FIXTURE_KEG";;\n'
                           '  "info --json=v2 --formula blogabe/xplanet/xplanet2")\n'
                           '    echo \'{"formulae":[{"full_name":"blogabe/xplanet/xplanet2","options":[]}]}\';;\n'
                           '  *) exit 19;;\nesac\n')
         self.write_script(self.scripts / 'xp-setup.sh',
-                          '[ "$XPLANET_V2_MANAGED_BIN" = "$FIXTURE_KEG/bin/xplanet2" ] || exit 17\n'
-                          'echo setup >> "$TRACE"\n')
+                          'if [ "$1" = --defaults ]; then\n'
+                          '  [ "$XPLANET_V2_MANAGED_BIN" = "$FIXTURE_KEG/bin/xplanet2" ] || exit 17\n'
+                          '  echo setup-defaults >> "$TRACE"\n'
+                          'else echo setup >> "$TRACE"; fi\n')
         legacy = (self.bin / 'xplanet').read_bytes()
         code, output = self.terminal('1\ny\nn\n ')
         self.assertEqual(code, 0, output)
@@ -359,7 +363,8 @@ class ManagementTests(Sandbox):
             'brew tap blogabe/xplanet', 'brew trust --formula blogabe/xplanet/xplanet2',
             'brew --prefix --installed blogabe/xplanet/xplanet2',
             'brew info --json=v2 --formula blogabe/xplanet/xplanet2',
-            'brew --prefix --installed blogabe/xplanet/xplanet2', 'setup'])
+            'brew install python', 'brew --prefix --installed blogabe/xplanet/xplanet2',
+            'setup-defaults', 'setup'])
         self.assertIn('scene = "stock"', (config / 'launcher.toml').read_text())
         for name in ('xp.def', 'xp.conf'):
             self.assertFalse((config / name).exists())
@@ -506,6 +511,7 @@ class ManagementTests(Sandbox):
             ('0', 'PID Status Label', '0', 'not running', 'not registered'),
             ('1', 'local.xplanet.desktop', '0', 'not running', 'registered'),
             ('1', 'local.xplanet.desktop\n\tstate = running', '0', 'running', 'registered (running)'),
+            ('1', 'local.xplanet.desktop.alt\n\tstate = running', '0', 'running', 'registered (running)'),
             ('2', '', '3', 'unknown', 'unknown'),
         ]:
             self.env.update(PROCESS_RESULT=process, JOB_TABLE=jobs, JOB_RESULT=result)
@@ -776,7 +782,7 @@ class ManagementTests(Sandbox):
         code, output = self.terminal('8\x1b[A\x1b[B2\nq')
         self.assertEqual(code, 0)
         self.assertEqual(output.count('Xplanet management'), 2)
-        self.assertEqual(probes.read_text().splitlines(), ['jobs'] * 2)
+        self.assertEqual(probes.read_text().splitlines(), ['jobs'] * 4)
         self.assertIn('\x1b7\x1b8\x1b[16A\r\x1b[K', output)
         self.assertIn('Configurator cancelled; desktop settings unchanged.', output)
         # Relative row offsets stay correct with a longer header/result above.
@@ -796,7 +802,7 @@ class ManagementTests(Sandbox):
         self.write_script(self.bin / 'launchctl', 'echo jobs >> "$PROBES"; exit 0\n')
         code, output = self.terminal('q\n')
         self.assertEqual(code, 0)
-        self.assertEqual(probes.read_text().splitlines(), ['jobs'])
+        self.assertEqual(probes.read_text().splitlines(), ['jobs'] * 2)
         self.assertEqual(output.count('Xplanet management'), 1)
         self.assertIn('Compact terminal: numbered input',output)
         self.assertRegex(output,r'Running scene +\[\?\] Not identified')

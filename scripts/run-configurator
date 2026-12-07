@@ -7,7 +7,8 @@ export PYTHONDONTWRITEBYTECODE=1
 export PYTHONNOUSERSITE=1
 case "${1:-}" in
     --help|-h)
-        printf '%s\n' 'Usage: scripts/xplanet.sh config [--view /absolute/scene.conf-or-directory] [--renderer /absolute/path/to/xplanet]' \
+        printf '%s\n' 'Usage: scripts/xplanet.sh config [--renderer /absolute/path/to/xplanet2]' \
+            '       scripts/xplanet.sh config --legacy-1.6 [--view /absolute/scene.conf-or-directory] [--renderer /absolute/path/to/xplanet]' \
             '       scripts/xplanet.sh config --scene SCENE.toml|SCENE.json [--renderer BINARY] [--project-root DIR]' \
             '       scripts/xplanet.sh config --review-scene SOURCE_SCENE --candidate CANDIDATE_SCENE --renderer BINARY' \
             '       scripts/xplanet.sh config --preview-pack PACK.zip --renderer BINARY --destination NEW.png' \
@@ -25,7 +26,7 @@ case "${1:-}" in
             'Export/check are review-only; explicit selection never starts/restarts the desktop or changes jobs.' \
             'Prepare explicitly downloads pinned Textual dependencies into an isolated project venv.' \
             'Open a stock/saved scene; preview, save a new copy, or keep a private recovery draft.' \
-            'In the editor: Help / F1. Full manual: scripts/xplanet.sh config --guide' \
+            'In the 1.x studio: Help / F1. Full manual: scripts/xplanet.sh config --guide' \
             'Guide: docs/configurator/user-guide.md; detailed reference: docs/configurator/reference.md' \
             'Ctrl-C cancels active work first; Ctrl-D/Ctrl-Q requests a protected exit.'
         exit 0 ;;

@@ -93,7 +93,7 @@
 -17.53 -149.57 "Papeete"                        timezone=Pacific/Tahiti         # French Polynesia
 -31.97  115.82 "Perth %H:%M %Z"                 timezone=Australia/Perth        # Australia
  -9.5   147.17 "Port Moresby"                   timezone=Pacific/Port_Moresby   # Papua New Guinea
- 39.00  125.78 "P'yongyang"                     timezone=Asia/Pyonyang          # North Korea
+ 39.00  125.78 "P'yongyang"                     timezone=Asia/Pyongyang          # North Korea
  -0.23  -78.50 "Quito"                          timezone=America/Guayaquil      # Ecuador
  -8.10  -34.88 "Recife %H:%M %Z"                timezone=America/Recife         # Brazil
  64.15  -21.97 "Reykjavik"                      timezone=Atlantic/Reykjavik     # Iceland

@@ -1,5 +1,6 @@
 // Derived from Xplanet's GPL-2.0-or-later desktop helper.
 import Foundation
+import Darwin
 
 struct Failure: Error, CustomStringConvertible {
     let description: String
@@ -11,12 +12,19 @@ struct Canvas: Hashable, Sendable {
     let height: Int
     var argument: String { "\(width)x\(height)" }
     var pixels: Int { width * height }
+    static let nativeRenderPixelLimit = 7680 * 4320
+    static let legacyPNGBudgetPixelLimit = 24_000_000
+    var oneShotPNGByteLimit: Int {
+        // Keep the old bound for existing canvas sizes. UHD RGB needs up to
+        // about 95 MiB uncompressed, plus PNG framing and compression overhead.
+        (pixels > Self.legacyPNGBudgetPixelLimit ? 128 : 64) * 1024 * 1024
+    }
 
     // Oversized backing is allowed only when composing a separately
     // bounded render onto it. A 36 MP composition cap admits 8K while
     // the display plan still caps retained distinct canvases at 48 MP.
     init(width: Int, height: Int, forComposition: Bool = false) throws {
-        let pixelLimit = forComposition ? 36_000_000 : 24_000_000
+        let pixelLimit = forComposition ? 36_000_000 : Self.nativeRenderPixelLimit
         guard width > 0, height > 0, width <= 32768, height <= 32768,
               width <= pixelLimit / height else { throw Failure("unsupported display pixel dimensions") }
         self.width = width
@@ -28,9 +36,10 @@ struct Canvas: Hashable, Sendable {
     // the display window full size. Explicit placement still uses backing pixels.
     static func desktop(backingWidth: Int, backingHeight: Int,
                         logicalWidth: Int, logicalHeight: Int,
-                        placed: Bool) throws -> Canvas {
+                        placed: Bool, nativeUHD: Bool = false) throws -> Canvas {
         if let native = try? Canvas(width: backingWidth, height: backingHeight,
-                                    forComposition: placed) {
+                                    forComposition: placed),
+           placed || nativeUHD || native.pixels <= legacyPNGBudgetPixelLimit {
             return native
         }
         guard !placed, backingWidth > 0, backingHeight > 0,
@@ -38,7 +47,11 @@ struct Canvas: Hashable, Sendable {
               logicalWidth > 0, logicalHeight > 0,
               logicalWidth <= backingWidth, logicalHeight <= backingHeight
         else { throw Failure("unsupported display pixel dimensions") }
-        return try Canvas(width: logicalWidth, height: logicalHeight)
+        let fallback = try Canvas(width: logicalWidth, height: logicalHeight)
+        guard nativeUHD || fallback.pixels <= legacyPNGBudgetPixelLimit else {
+            throw Failure("unsupported display pixel dimensions")
+        }
+        return fallback
     }
 
     init(argument: String, forComposition: Bool = false) throws {
@@ -50,10 +63,57 @@ struct Canvas: Hashable, Sendable {
     }
 }
 
+/// Fitted source dimensions and label scale are resolved per display.
+struct CenteredFit: Hashable, Sendable {
+    let source: Canvas
+    let x: Int
+    let y: Int
+    let labelScaleMilli: Int
+
+    init(aspect: Canvas, canvas: Canvas, logicalWidth: Int, logicalHeight: Int) throws {
+        guard logicalWidth > 0, logicalHeight > 0 else {
+            throw Failure("centered fit requires valid display points")
+        }
+        let width: Int
+        let height: Int
+        if canvas.width * aspect.height >= canvas.height * aspect.width {
+            height = canvas.height
+            width = max(1, height * aspect.width / aspect.height)
+        } else {
+            width = canvas.width
+            height = max(1, width * aspect.height / aspect.width)
+        }
+        source = try Canvas(width: width, height: height)
+        x = (canvas.width - width) / 2
+        y = (canvas.height - height) / 2
+        // The fitted surface occupies the same fraction of the output raster
+        // and the display's logical rectangle, so those fractions cancel.
+        let scale = min(Double(canvas.width) / Double(logicalWidth),
+                        Double(canvas.height) / Double(logicalHeight))
+        labelScaleMilli = Int((scale * 1000).rounded())
+        guard (125...8000).contains(labelScaleMilli) else {
+            throw Failure("unsupported display label scale")
+        }
+    }
+
+    var placementArgument: String { "\(source.argument)+\(x)+\(y)" }
+}
+
+struct DisplayFrameKey: Hashable, Sendable {
+    let canvas: Canvas
+    let fit: CenteredFit?
+}
+
 struct DisplayTarget: Equatable {
     // Stable physical/logical display UUID, not a changing screen array index.
     let id: String
-    let canvas: Canvas
+    let key: DisplayFrameKey
+    var canvas: Canvas { key.canvas }
+
+    init(id: String, canvas: Canvas, fit: CenteredFit? = nil) {
+        self.id = id
+        key = DisplayFrameKey(canvas: canvas, fit: fit)
+    }
 }
 
 struct DisplayPlan {
@@ -62,12 +122,13 @@ struct DisplayPlan {
     struct Render: Equatable, Sendable {
         let serial: UInt64
         let epoch: UInt64
-        let canvas: Canvas
+        let key: DisplayFrameKey
         let ids: [String]
+        var canvas: Canvas { key.canvas }
     }
 
     private struct Group {
-        let canvas: Canvas
+        let key: DisplayFrameKey
         var ids: [String]
     }
 
@@ -82,7 +143,7 @@ struct DisplayPlan {
     var isAwake: Bool { sleepSources.isEmpty }
 
     // At most eight windows and 48M pixels of distinct last-good frames.
-    // Identical canvases share the same scene render and decoded CGImage.
+    // Identical output geometry and annotation scale share one decoded frame.
     // For a mode change, transient old and replacement frames can coexist.
     static let displayLimit = 8
     static let pixelLimit = 48_000_000
@@ -90,15 +151,15 @@ struct DisplayPlan {
     @discardableResult
     mutating func reconcile(_ inventory: [DisplayTarget]) -> Bool {
         var ids = Set<String>()
-        var canvases = Set<Canvas>()
+        var canvases = Set<DisplayFrameKey>()
         var pixels = 0
         var proposed: [DisplayTarget] = []
         for target in inventory {
             if proposed.count == Self.displayLimit { break }
             guard ids.insert(target.id).inserted else { continue }
-            if !canvases.contains(target.canvas) {
+            if !canvases.contains(target.key) {
                 guard target.canvas.pixels <= Self.pixelLimit - pixels else { continue }
-                canvases.insert(target.canvas)
+                canvases.insert(target.key)
                 pixels += target.canvas.pixels
             }
             proposed.append(target)
@@ -143,16 +204,16 @@ struct DisplayPlan {
             dirty = false
             passes += 1
             for target in targets {
-                if let i = queue.firstIndex(where: { $0.canvas == target.canvas }) {
+                if let i = queue.firstIndex(where: { $0.key == target.key }) {
                     queue[i].ids.append(target.id)
                 } else {
-                    queue.append(Group(canvas: target.canvas, ids: [target.id]))
+                    queue.append(Group(key: target.key, ids: [target.id]))
                 }
             }
         }
         let group = queue.removeFirst()
         serial &+= 1
-        let ticket = Render(serial: serial, epoch: epoch, canvas: group.canvas, ids: group.ids)
+        let ticket = Render(serial: serial, epoch: epoch, key: group.key, ids: group.ids)
         active = ticket
         return ticket
     }
@@ -164,4 +225,69 @@ struct DisplayPlan {
         active = nil
         return isAwake && ticket.epoch == epoch
     }
+}
+
+/// A new layer may publish only a complete, current display batch.
+/// Retain one frame per policy-budgeted distinct key. Never combine passes,
+/// even if the surviving keys after a failed render happen to match.
+struct FirstDisplayBatch<Value> {
+    private var epoch: UInt64?
+    private var pass: Int?
+    private var failed = false
+    private var frames: [DisplayFrameKey: Value] = [:]
+
+    mutating func invalidate() {
+        epoch = nil
+        pass = nil
+        failed = false
+        frames.removeAll()
+    }
+
+    private mutating func begin(_ ticket: DisplayPlan.Render, pass: Int) {
+        if epoch != ticket.epoch || self.pass != pass {
+            invalidate()
+            epoch = ticket.epoch
+            self.pass = pass
+        }
+    }
+
+    mutating func reject(_ ticket: DisplayPlan.Render, pass: Int) {
+        begin(ticket, pass: pass)
+        failed = true
+        frames.removeAll()
+    }
+
+    mutating func stage(_ frame: Value, _ ticket: DisplayPlan.Render, pass: Int,
+                        expected: Set<DisplayFrameKey>) -> [DisplayFrameKey: Value]? {
+        begin(ticket, pass: pass)
+        guard !failed, expected.contains(ticket.key) else { return nil }
+        frames[ticket.key] = frame
+        guard frames.count == expected.count, Set(frames.keys) == expected else { return nil }
+        let batch = frames
+        invalidate()
+        return batch
+    }
+}
+
+func desktopStatusURL(_ path: String?) -> URL? {
+    guard let path, path.hasPrefix("/"), path.utf8.count < 4096 else { return nil }
+    let url = URL(fileURLWithPath: path)
+    guard ["local.xplanet.desktop.status.plist", "local.xplanet.desktop.alt.status.plist"]
+        .contains(url.lastPathComponent) else { return nil }
+    let directory = url.deletingLastPathComponent()
+    let capacity = confstr(_CS_DARWIN_USER_TEMP_DIR, nil, 0)
+    guard capacity > 1, capacity < 4096 else { return nil }
+    var configuredPath = [CChar](repeating: 0, count: capacity)
+    guard confstr(_CS_DARWIN_USER_TEMP_DIR, &configuredPath, capacity) == capacity else { return nil }
+    let bytes = configuredPath.dropLast().map { UInt8(bitPattern: $0) }
+    guard let configured = String(bytes: bytes, encoding: .utf8),
+          let canonical = realpath(configured, nil) else { return nil }
+    defer { free(canonical) }
+    // Foundation may preserve /var even after resolving symlinks.
+    // The launcher sends the POSIX-canonical directory (/private/var).
+    guard String(cString: canonical) == directory.path else { return nil }
+    var details = stat()
+    guard lstat(directory.path, &details) == 0, details.st_uid == geteuid(),
+          details.st_mode & (S_IFMT | 0o777) == (S_IFDIR | 0o700) else { return nil }
+    return url
 }

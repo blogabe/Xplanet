@@ -242,14 +242,16 @@ class StormPromotionTests(Sandbox):
         settings = self.config("StormCheckIntervalSeconds=0\n")
         first = run(self.fs, settings, fetcher=formation_fetcher(), now=EARLIER_AT)
         self.assertEqual(first.outcome, "changed")
-        saved = (self.fs.read(settings.storm.marker), self.fs.read(settings.storm.arc))
         bad = (CAPTURE / "jtwc-abio-advisory.txt").read_bytes().replace(
             b"SEE PARA.", b"SEE UNKNOWN PARA.")
         result = run(self.fs, settings, fetcher=CapturedFetcher(advisory=bad), now=NOW)
         self.assertEqual(result.outcome, "failed")
         self.assertEqual(result.successful_at, EARLIER_AT)
-        self.assertEqual((self.fs.read(settings.storm.marker), self.fs.read(settings.storm.arc)),
-                         saved)
+        # NHC independently reports no active systems. Keep the old JTWC
+        # storm rather than accepting the ambiguous promotion text.
+        marker = self.fs.read(settings.storm.marker)
+        self.assertNotIn(b"Trudy", marker)
+        self.assertIn(b"Invest 93S", marker)
         row = next(line for line in self.fs.read(settings.labels).decode().splitlines()
                    if "Storm Information" in line)
         self.assertIn("color=Red", row)

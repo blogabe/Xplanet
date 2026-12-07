@@ -77,24 +77,34 @@ management_screen_close() {
 }
 
 management_desktop_facts() {
-    local result job_info
+    local answer result slot
+    local -a jobs=()
     management_process='unknown'
     management_job='unknown'
-    # The long-lived helper belongs to this launchd job. The renderer is
-    # expected to exit between frames; unrelated processes prove nothing.
+    # Lockless and read-only for the menu: a transient pair is a handoff,
+    # not two unrelated renderer processes.
     if command -v launchctl >/dev/null; then
-        job_info=$(launchctl print "gui/$EUID/local.xplanet.desktop" 2>/dev/null)
-        result=$?
-        case "$result" in
-            0) if [[ $'\n'"$job_info"$'\n' == *$'\n\tstate = running\n'* ]]; then
-                   management_job='registered (running)'
-                   management_process=running
-               else
-                   management_job=registered
-                   management_process='not running'
-               fi ;;
-            113) management_job='not registered'; management_process='not running' ;;
-        esac
+        for slot in local.xplanet.desktop local.xplanet.desktop.alt; do
+            answer=$(launchctl print "gui/$EUID/$slot" 2>/dev/null)
+            result=$?
+            case "$result" in
+                0) jobs+=("$answer") ;;
+                113) ;;
+                *) return 0 ;;
+            esac
+        done
+        if (( ${#jobs} > 1 )); then
+            management_job='handoff in progress or interrupted'
+        elif (( ${#jobs} == 0 )); then
+            management_job='not registered'
+            management_process='not running'
+        elif [[ $'\n'"${jobs[1]}"$'\n' == *$'\n\tstate = running\n'* ]]; then
+            management_job='registered (running)'
+            management_process=running
+        else
+            management_job=registered
+            management_process='not running'
+        fi
     fi
 }
 

@@ -148,6 +148,7 @@ v2_load_policy() {
     V2_REACTIVE=''
     V2_WATCH=''
     V2_PLACEMENT=''
+    V2_FIT=''
     V2_TRANSPORT=one-shot
     EARTH_MAP_PRE=stock
     local -A seen
@@ -172,6 +173,7 @@ v2_load_policy() {
             transport) V2_TRANSPORT="$value" ;;
             monthly_set) EARTH_MAP_PRE="$value" ;;
             placement) V2_PLACEMENT="$value" ;;
+            fit) V2_FIT="$value" ;;
             renderer) XPLANET_BIN="$value" ;;
             watch)
                 watch_path="$project_root/$value"
@@ -187,6 +189,8 @@ v2_load_policy() {
     [[ -n "$V2_SCENE" && ( "$V2_LIVE" == true || "$V2_LIVE" == false ) &&
        "$V2_TRANSPORT" == (one-shot|warm-png|warm-rgbx) ]] ||
         fail "incomplete native launcher policy result"
+    [[ -z "$V2_FIT" || ( "$V2_FIT" == contain && -z "$V2_PLACEMENT" && -z "$V2_REACTIVE" ) ]] ||
+        fail "invalid centered-fit native launcher policy result"
     v2_executable_path "$XPLANET_BIN" ||
         fail "the renderer configured in launcher.toml is not executable"
     [[ -z "$managed" || "${XPLANET_BIN:A}" == "${managed:A}" ]] ||
@@ -237,6 +241,7 @@ v2_desktop_command() {
             fail "native TOML receipt did not return a real checkout scene"
         V2_REACTIVE=''
         V2_SCENE_ROOT="$project_root"
+        V2_REVIEW_ROOT="$project_root"
         desktop_args=(--scene "$V2_SCENE" --project-root "$V2_SCENE_ROOT")
     elif [[ -n "$V2_REACTIVE" ]]; then
         [[ -f "$V2_REACTIVE" && ! -L "$V2_REACTIVE" && "${V2_REACTIVE:A}" == "$V2_REACTIVE" ]] ||

@@ -167,7 +167,7 @@ final class DesktopTransport: @unchecked Sendable {
     func render(canvas: Canvas, preferred: Canvas?, cancellation: Cancellation, recordHash: Bool) throws -> Frame {
         dispatchPrecondition(condition: .onQueue(queue))
         if let format = negotiatedFormat, preferred == canvas,
-           format == .pngRGB8 || canvas.width * canvas.height <= 16 * 1024 * 1024 {
+           canvas.pixels <= (format == .pngRGB8 ? Canvas.legacyPNGBudgetPixelLimit : 16 * 1024 * 1024) {
             if warmCanvas != canvas {
                 warm?.close()
                 warm = WarmFrameTransport(configuration: config, canvas: canvas, format: format)

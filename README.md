@@ -69,8 +69,11 @@ you want to use JPL SPICE kernels. The two formulas are alternatives and
 both install `xplanet2`. Existing 1.6.2 setups stay on 1.6.2 until you
 [migrate their configuration](docs/launcher-config-migration.md).
 See [install and upgrade](docs/management.md#homebrew-install-and-upgrade).
-After setup, run `./scripts/xplanet.sh start` if you skipped its start offer,
-then `./scripts/xplanet.sh health` to inspect saved source status.
+On Xplanet 2, `--defaults` installs and prepares missing files without prompts.
+It does not fetch live feeds, register jobs or start the desktop. When ready,
+run `./scripts/xplanet.sh start`, or run `./scripts/xplanet.sh setup` to review
+automation. Guided setup for the stock scene offers only desktop startup at
+login, since the stock scene displays no managed live feeds.
 The live desktop needs a compatible Xplanet package. It does not replace your
 system wallpaper, so stopping it reveals your original one. See
 [desktop setup](docs/management.md#fileless-desktop).
@@ -87,20 +90,27 @@ scene are separate requirements. See [resources and prerequisites](docs/resource
 for lookup rules, optional data and the limits of packaged examples.
 
 The default Xplanet 2 scene uses the Earth texture from the installed
-package. To customize it, start with `config/xplanet.example.toml`. For
-example, add this to `config/launcher.toml` to select the included
-`world.topo` set:
+package. To use the checkout's monthly `world.topo` imagery, select an authored
+scene first; the installed stock scene cannot use project map links.
 
-```toml
-[maps]
-monthly_set = "world.topo"
-```
+1. Copy `config/xplanet.example.toml` to `config/xplanet.toml` if you don't
+   have a scene yet. In its existing `[maps]` section replace the
+   `solid_rgb` line with `day = "images/earth.png"`.
+2. In `config/launcher.toml`, set `scene = "config/xplanet.toml"` in
+   `[desktop]`. Keep `live = true` and add the following section:
 
-Use `images/earth.png` as `[maps].day` in your scene. The `earth`
-command updates the link to the current
-month’s map. The optional `earth-map` launchd job runs it on the first
-day of each month. See [Xplanet 2 configuration](docs/launcher-config-migration.md)
-for examples and legacy settings.
+   ```toml
+   [maps]
+   monthly_set = "world.topo"
+   ```
+
+3. Run `./scripts/xplanet.sh earth` to update the link, then
+   `./scripts/xplanet.sh restart` to show the scene. In guided setup, the
+   optional automation group includes the monthly job when this set is
+   configured.
+
+See [Xplanet 2 configuration](docs/launcher-config-migration.md) for other
+examples and legacy settings.
 
 See [asset credits and source records](docs/asset-credits.md) for map provenance
 and third-party terms.
@@ -117,7 +127,7 @@ shell environment.
 
 Run `./scripts/xplanet.sh --help` for the current command list. Commands work from
 any directory. Bare `./scripts/xplanet.sh` opens [terminal management](docs/management.md);
-`config` opens the separate scene studio: reopen a saved view, preview,
+`config` opens the Xplanet 2 scene editor: reopen a TOML scene, preview,
 save a new copy or cancel; explicitly select a reviewed scene separately from restart. See [Configurator](docs/configurator/README.md)
 for its explicit isolated-runtime preparation and current limits. Management also offers
 [TotalMarker interpreter selection](docs/python-runtime.md): Homebrew is recommended,
@@ -129,7 +139,7 @@ with uv-managed Python available as an explicit choice. Guided setup also offers
 | `bootstrap` | Clone into a new `~/.xplanet`, then run install (Homebrew required) |
 | `install` | Install Xplanet and Python, then run setup |
 | `setup [--dry-run\|--check]` | Prepare or inspect this installation |
-| `config [--prepare]` | Open the scene studio; explicitly prepare its isolated UI if needed |
+| `config [--prepare]` | Open the TOML editor; use `--legacy-1.6` for the old studio |
 | `update` | Fast-forward Git, then reinstall Xplanet if the tap formula changed |
 | `start` / `stop` / `restart` | Start, stop, or restart the desktop display |
 | `cleanup [--dry-run]` | Preview or manually remove old Xplanet wallpaper cache files |

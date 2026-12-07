@@ -134,7 +134,8 @@ class FormationAlertTests(Sandbox):
         self.assertEqual(failed.outcome, "failed")
         self.assertIn("conflicting same-time position", failed.message)
         self.assertEqual((self.fs.read(settings.storm.marker), self.fs.read(settings.storm.arc),
-                          self.fs.read(settings.labels)), saved)
+                          self.fs.read(settings.labels)),
+                         (*saved[:2], saved[2].replace(b"color=Green", b"color=Red")))
         different_suffix = formation_fetcher()
         path = JTWC + "sh9327web.txt"
         different_suffix.payloads[path] = (different_suffix.payloads[path]
@@ -144,7 +145,8 @@ class FormationAlertTests(Sandbox):
         self.assertEqual(failed.outcome, "failed")
         self.assertIn("has a different advisory invest code", failed.message)
         self.assertEqual((self.fs.read(settings.storm.marker), self.fs.read(settings.storm.arc),
-                          self.fs.read(settings.labels)), saved)
+                          self.fs.read(settings.labels)),
+                         (*saved[:2], saved[2].replace(b"color=Green", b"color=Red")))
         older_advisory = formation_fetcher()
         older_advisory.payloads[path] = older_advisory.payloads[path].replace(
             b"WTXS21 PGTW 192000", b"WTXS21 PGTW 200000")
@@ -160,7 +162,8 @@ class FormationAlertTests(Sandbox):
         self.assertEqual(failed.outcome, "failed")
         self.assertIn("has no active advisory invest", failed.message)
         self.assertEqual((self.fs.read(settings.storm.marker), self.fs.read(settings.storm.arc),
-                          self.fs.read(settings.labels)), saved)
+                          self.fs.read(settings.labels)),
+                         (*saved[:2], saved[2].replace(b"color=Green", b"color=Red")))
         bad_advisory = (LIVE / "jtwc-abpw-advisory.txt").read_bytes().replace(
             b"PACIFIC OCEANS/200600Z", b"INDIAN OCEAN/200600Z")
         with self.assertRaises(FeedError):
@@ -249,11 +252,13 @@ class TracklessFormationAlertTests(Sandbox):
             with self.subTest(failure=failure):
                 failed = run(self.fs, settings, fetcher=packet, now=at)
                 self.assertEqual(failed.outcome, 'failed')
-                self.assertEqual([self.fs.read(path) for path in paths[:2]], previous[:2])
-                if failure != 'stale':
-                    self.assertEqual(self.fs.read(settings.labels), previous[2])
+                if failure == "stale":
+                    self.assertEqual(failed.count, 0)
+                    self.assertTrue(all(len(self.fs.read(path).splitlines()) <= 4
+                                        for path in paths[:2]))
                 else:
-                    self.assertIn(b'color=Red', self.fs.read(settings.labels))
+                    self.assertEqual([self.fs.read(path) for path in paths[:2]], previous[:2])
+                self.assertIn(b"color=Red", self.fs.read(settings.labels))
 
 
 if __name__ == "__main__":

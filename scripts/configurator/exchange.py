@@ -19,6 +19,8 @@ from .workspace import open_view, renderer_path
 
 LIMIT = 20 * 1024 * 1024
 PREVIEW_LIMIT = 16 * 1024 * 1024
+PREVIEW_MAX_SIDE = 4096
+PREVIEW_MAX_PIXELS = 8_388_608
 MAX_FILES = 14
 PORTABLE_ROOT = "/xplanet-exchange/assets"
 PORTABLE_RENDERER = "/xplanet-exchange/renderer"
@@ -69,8 +71,8 @@ def preview_bytes(raw):
     return normalize_png(
         raw,
         byte_limit=PREVIEW_LIMIT,
-        dimension=4096,
-        pixels_limit=8_388_608,
+        dimension=PREVIEW_MAX_SIDE,
+        pixels_limit=PREVIEW_MAX_PIXELS,
         decode_limit=40 * 1024 * 1024,
     )
 

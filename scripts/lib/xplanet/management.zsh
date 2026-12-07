@@ -49,6 +49,7 @@ management_prerequisites() {
         fi
         management_section "Configuration, data and schedules"
         "$script_dir/xplanet.sh" install --homebrew-v2 --defaults || return $?
+        "$script_dir/xplanet.sh" setup || return $?
         management_setup_finished
         return $?
     fi

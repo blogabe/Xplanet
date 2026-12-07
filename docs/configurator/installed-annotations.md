@@ -3,7 +3,7 @@
 The studio can explicitly import four small datasets from a locally installed
 Xplanet resource directory. This reads existing files, never downloads data,
 changes the package, rewrites a working configuration or selects/restarts a desktop.
-Normal star rendering and the renderer's existing BSC catalogue remain unchanged.
+The 2.1 stock background uses procedural stars. The Yale Bright Star Catalogue and legacy constellation linework are not bundled. Supply a local authorized resource tree if you need these optional annotations; a missing dataset prevents only its selected import.
 
 ## Use a layer
 

@@ -1,4 +1,4 @@
-"""An opt-in Textual editor for declarative scenes, not a legacy view converter."""
+"""The Xplanet 2 scene editor, independent of legacy view files."""
 
 import asyncio
 import hashlib

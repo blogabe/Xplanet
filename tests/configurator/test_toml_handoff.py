@@ -88,7 +88,7 @@ def fixture_renderer(path):
     if real:
         shutil.copy2(real, path)
     else:
-        path.write_text(FAKE)
+        path.write_text(FAKE.replace("#!/usr/bin/env python3", "#!" + sys.executable, 1))
         path.chmod(0o755)
 
 

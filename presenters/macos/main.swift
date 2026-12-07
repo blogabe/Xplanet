@@ -3,18 +3,64 @@ import AppKit
 import ColorSync
 import Darwin
 
+/// A bounded snapshot, not a log or a second source of launchd ownership.
+private struct DesktopFrameReport: Encodable {
+    let schema = 1
+    let pid = getpid()
+    let renderer: String
+    let token: String?
+    let scene: String?
+    var phase = "starting"
+    var canvas: String?
+    var attempted: String?
+    var presented: String?
+    var issue: String?
+
+    init(_ configuration: Configuration) {
+        renderer = Self.safe(configuration.renderer.path)
+        token = ProcessInfo.processInfo.environment["XPLANET_V2_HANDOFF_TOKEN"]
+            .map { String($0.prefix(36)) }
+        scene = configuration.renderArgs.enumerated().first {
+            $0.element == "--scene" || $0.element == "--reactive"
+        }.flatMap { row in
+            guard row.offset + 1 < configuration.renderArgs.count else { return nil }
+            return Self.safe(configuration.renderArgs[row.offset + 1])
+        }
+    }
+
+    static func safe(_ value: String) -> String {
+        String(value.prefix(1024).unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) })
+    }
+
+    func publish(to url: URL) throws {
+        let bytes = try PropertyListEncoder().encode(self)
+        guard bytes.count <= 64 * 1024 else { throw Failure("oversized desktop report") }
+        let directory = url.deletingLastPathComponent()
+        let temporary = directory.appendingPathComponent(".xplanet-desktop-\(UUID().uuidString).tmp")
+        let descriptor = open(temporary.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
+        guard descriptor >= 0 else { throw Failure("cannot create temporary desktop report") }
+        defer { try? FileManager.default.removeItem(at: temporary) }
+        let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        try file.write(contentsOf: bytes)
+        try file.close()
+        guard rename(temporary.path, url.path) == 0 else { throw Failure("cannot publish desktop report") }
+    }
+}
+
 @MainActor
 final class Layer: NSObject, NSApplicationDelegate {
     private struct Screen {
         let id: String
         let screen: NSScreen
-        let canvas: Canvas
+        let target: DisplayTarget
+        var canvas: Canvas { target.canvas }
     }
 
     @MainActor
     private final class Surface {
         let view = NSImageView()
         let window: NSWindow
+        var readyKey: DisplayFrameKey?
 
         @MainActor
         init(_ screen: NSScreen) {
@@ -50,12 +96,19 @@ final class Layer: NSObject, NSApplicationDelegate {
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
     private var signals: [DispatchSourceSignal] = []
     private var successfulFrames = 0
-    private var failures: [Canvas: String] = [:]
+    private var failures: [DisplayFrameKey: String] = [:]
     private var lastInventoryWarnings: [String] = []
     private var finished = false
+    private let statusURL: URL?
+    private var status: DesktopFrameReport
+    private var warnedStatus = false
+    private var firstBatch: FirstDisplayBatch<Frame>? = FirstDisplayBatch()
+    private var firstBatchAssets: [String: FileIdentity]?
 
     init(_ configuration: Configuration) {
         self.configuration = configuration
+        status = DesktopFrameReport(configuration)
+        statusURL = desktopStatusURL(ProcessInfo.processInfo.environment["XPLANET_V2_STATUS_PATH"])
         let queue = DispatchQueue(label: "org.xplanet.desktop.render", qos: .utility)
         worker = queue
         let setting = ProcessInfo.processInfo.environment["XPLANET_V2_WARM"]
@@ -95,7 +148,37 @@ final class Layer: NSObject, NSApplicationDelegate {
         }
         RunLoop.main.add(refreshTimer, forMode: .common)
         timer = refreshTimer
+        publishStatus()
         refresh()
+    }
+
+    private func publishStatus() {
+        guard let statusURL else { return }
+        do { try status.publish(to: statusURL); warnedStatus = false }
+        catch {
+            if !warnedStatus { note("desktop status could not be recorded") }
+            warnedStatus = true
+        }
+    }
+
+    private func recordStatus(issue: String?) {
+        let now = ISO8601DateFormatter().string(from: Date())
+        status.attempted = now
+        if let issue {
+            status.issue = DesktopFrameReport.safe(issue)
+        } else {
+            status.presented = now
+            if failures.isEmpty { status.issue = nil }
+        }
+        status.canvas = plan.targets.map { $0.key.fit?.source.argument ?? configuration.placement?.source.argument
+            ?? $0.canvas.argument }.joined(separator: ", ")
+        let active = !plan.targets.isEmpty && plan.targets.allSatisfy { surfaces[$0.id]?.readyKey == $0.key }
+        if !failures.isEmpty {
+            status.phase = status.presented == nil ? "waiting for a good frame" : "holding a good frame"
+        } else {
+            status.phase = active ? "displaying" : "starting"
+        }
+        publishStatus()
     }
 
     private func observe(_ center: NotificationCenter, _ name: Notification.Name, _ event: Event) {
@@ -123,6 +206,8 @@ final class Layer: NSObject, NSApplicationDelegate {
     }
 
     private func cancelAndSuspend() {
+        firstBatch?.invalidate()
+        firstBatchAssets = nil
         rebuild?.cancel()
         rebuild = nil
         renderCancellation?.request()
@@ -142,8 +227,9 @@ final class Layer: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func currentScreens() -> ([Screen], [String]) {
-        let screens = NSScreen.screens.compactMap { screen -> (CGDirectDisplayID, NSScreen)? in
+    private static func currentScreens(for configuration: Configuration) -> ([Screen], [String], Int) {
+        let inventory = NSScreen.screens
+        let screens = inventory.compactMap { screen -> (CGDirectDisplayID, NSScreen)? in
             let key = NSDeviceDescriptionKey("NSScreenNumber")
             guard let number = screen.deviceDescription[key] as? NSNumber else { return nil }
             return (number.uint32Value, screen)
@@ -155,16 +241,20 @@ final class Layer: NSObject, NSApplicationDelegate {
         var working: [(Bool, Screen)] = []
         var warnings: [String] = []
         var ids = Set<String>()
+        var rejected = inventory.count - screens.count
+        if rejected > 0 { warnings.append("skipping a display without a Core Graphics ID") }
         for (displayID, screen) in screens {
             let mirrorSource = CGDisplayMirrorsDisplay(displayID)
             if mirrorSource != kCGNullDirectDisplay && displayIDs.contains(mirrorSource) { continue }
             guard let uuid = CGDisplayCreateUUIDFromDisplayID(displayID)?.takeRetainedValue(),
                   let uuidString = CFUUIDCreateString(nil, uuid) else {
+                rejected += 1
                 warnings.append("skipping a display without a stable identity")
                 continue
             }
             let id = uuidString as String
             guard ids.insert(id).inserted else {
+                rejected += 1
                 warnings.append("skipping a duplicate display identity")
                 continue
             }
@@ -180,27 +270,137 @@ final class Layer: NSObject, NSApplicationDelegate {
                   (1...32768).contains(logicalWidth), (1...32768).contains(logicalHeight),
                   let canvas = try? Canvas.desktop(backingWidth: Int(width), backingHeight: Int(height),
                                                    logicalWidth: Int(logicalWidth), logicalHeight: Int(logicalHeight),
-                                                   placed: configuration.placement != nil) else {
+                                                   placed: configuration.placement != nil,
+                                                   nativeUHD: configuration.centerFitAspect != nil) else {
+                rejected += 1
                 warnings.append("skipping a display with unsupported backing size \(width)×\(height)")
                 continue
             }
             if canvas.width != Int(width) || canvas.height != Int(height) {
                 warnings.append("backing size \(Int(width))×\(Int(height)) exceeds the render budget; filling display with \(canvas.argument)")
             }
-            working.append((displayID == primary, Screen(id: id, screen: screen, canvas: canvas)))
+            let fit: CenteredFit?
+            if let aspect = configuration.centerFitAspect {
+                do {
+                    fit = try CenteredFit(aspect: aspect, canvas: canvas,
+                                          logicalWidth: Int(logicalWidth), logicalHeight: Int(logicalHeight))
+                } catch {
+                    rejected += 1
+                    warnings.append("skipping centered fit for a display: \(error)")
+                    continue
+                }
+            } else {
+                fit = nil
+            }
+            let target = DisplayTarget(id: id, canvas: canvas, fit: fit)
+            working.append((displayID == primary, Screen(id: id, screen: screen, target: target)))
         }
         let ordered = working.sorted {
             if $0.0 != $1.0 { return $0.0 }
             return $0.1.id < $1.1.id
         }.map(\.1)
-        return (ordered, warnings)
+        return (ordered, warnings, rejected)
+    }
+
+    /// Uses exactly the live display planner and renderer arguments, but never
+    /// creates a window. A full-scene failure must be detected before the
+    /// launcher can stop the current layer.
+    static func checkFirstPass(_ configuration: Configuration) throws {
+        let (inventory, warnings, rejected) = currentScreens(for: configuration)
+        for warning in warnings { note(warning) }
+        var plan = DisplayPlan()
+        plan.reconcile(inventory.map(\.target))
+        guard rejected == 0, !plan.targets.isEmpty, plan.targets.count == inventory.count else {
+            throw Failure("cannot preflight every active display within the desktop budget")
+        }
+        let queue = DispatchQueue(label: "org.xplanet.desktop.preflight")
+        let setting = ProcessInfo.processInfo.environment["XPLANET_V2_WARM"]
+        let format: WarmPixelFormat? = setting == "1" ? .pngRGB8 : (setting == "raw" ? .rawRGBX8 : nil)
+        let transport = DesktopTransport(configuration, queue: queue, format: format)
+        let cancellation = Cancellation()
+        let timer = DispatchSource.makeTimerSource(queue: .global(qos: .userInitiated))
+        timer.schedule(deadline: .now() + configuration.timeout)
+        timer.setEventHandler { cancellation.request() }
+        timer.resume()
+        for sig in [SIGTERM, SIGINT, SIGHUP] { signal(sig, SIG_IGN) }
+        let signals = [SIGTERM, SIGINT, SIGHUP].map { sig in
+            let source = DispatchSource.makeSignalSource(signal: sig, queue: .global(qos: .userInitiated))
+            source.setEventHandler { cancellation.request() }
+            source.resume()
+            return source
+        }
+        defer {
+            timer.cancel()
+            for source in signals { source.cancel() }
+            queue.sync { transport.close() }
+        }
+        let preferred = plan.targets.first?.canvas
+        while let ticket = plan.next(attemptLimit: 1) {
+            do {
+                _ = try queue.sync {
+                    try frame(for: ticket, configuration: configuration, transport: transport,
+                              preferred: preferred, cancellation: cancellation, recordHash: false)
+                }
+                if cancellation.isRequested { throw Failure("first-pass budget elapsed or interrupted") }
+            } catch {
+                throw Failure("desktop preflight failed for \(ticket.canvas.argument): \(error)")
+            }
+            _ = plan.complete(ticket)
+        }
+        try configuration.checkReviewUnchanged()
+        let (final, _, finalRejected) = currentScreens(for: configuration)
+        guard finalRejected == 0, final.map(\.target) == inventory.map(\.target) else {
+            throw Failure("display geometry changed during preflight; retry when the displays are stable")
+        }
+    }
+
+    nonisolated private static func frame(for ticket: DisplayPlan.Render, configuration: Configuration,
+                                          transport: DesktopTransport, preferred: Canvas?,
+                                          cancellation: Cancellation, recordHash: Bool) throws -> Frame {
+        try configuration.verifyReview(cancellation: cancellation)
+        let frame: Frame
+        if let fit = ticket.key.fit {
+            frame = try configuration.renderFitted(fit, on: ticket.canvas,
+                                                   cancellation: cancellation, recordHash: recordHash)
+        } else {
+            let placement = configuration.placement
+            let rendered = try transport.render(canvas: placement?.source ?? ticket.canvas,
+                                                preferred: placement?.source ?? preferred,
+                                                cancellation: cancellation, recordHash: recordHash)
+            frame = try placement.map { try rendered.positioned($0, on: ticket.canvas) } ?? rendered
+        }
+        try configuration.checkReviewUnchanged()
+        return frame
     }
 
     private func reconcileScreens() {
-        let (inventory, warnings) = currentScreens()
-        if plan.reconcile(inventory.map { DisplayTarget(id: $0.id, canvas: $0.canvas) }) {
+        let (inventory, warnings, rejected) = Self.currentScreens(for: configuration)
+        if status.token != nil {
+            // A managed replacement's ready flag covers the real topology.
+            // Withhold the whole batch if any target would be omitted.
+            var probe = DisplayPlan()
+            probe.reconcile(inventory.map(\.target))
+            if rejected != 0 || probe.targets.count != inventory.count || inventory.isEmpty {
+                plan.reconcile([])
+                renderCancellation?.request()
+                firstBatch = FirstDisplayBatch()
+                firstBatchAssets = nil
+                status.phase = status.presented == nil ? "waiting for a good frame" : "holding a good frame"
+                status.issue = "not all active displays fit within the presenter budget"
+                publishStatus()
+                return
+            }
+        }
+        if plan.reconcile(inventory.map(\.target)) {
+            if status.token != nil {
+                firstBatch = FirstDisplayBatch()
+                status.phase = "starting"
+                publishStatus()
+            }
+            firstBatch?.invalidate()
+            firstBatchAssets = nil
             renderCancellation?.request()
-            let remaining = Set(plan.targets.map(\.canvas))
+            let remaining = Set(plan.targets.map(\.key))
             failures = failures.filter { remaining.contains($0.key) }
         }
         let included = Set(plan.targets.map(\.id))
@@ -236,7 +436,7 @@ final class Layer: NSObject, NSApplicationDelegate {
             return
         }
         guard !finished, plan.isAwake, rebuild == nil, plan.active == nil else { return }
-        let speed = tracksMotion ? plan.targets.first.map { RectangularEarthMotion.pixelsPerSecond(canvas: configuration.placement?.source ?? $0.canvas) } : nil
+        let speed = tracksMotion ? plan.targets.first.map { RectangularEarthMotion.pixelsPerSecond(canvas: configuration.placement?.source ?? $0.key.fit?.source ?? $0.canvas) } : nil
         guard policy.due(at: ProcessInfo.processInfo.systemUptime, awake: true, rendering: false,
                          motionPixelsPerSecond: speed, assets: watch?.snapshot() ?? [:]) else { return }
         refresh()
@@ -260,19 +460,16 @@ final class Layer: NSObject, NSApplicationDelegate {
         }
         let cancellation = Cancellation()
         renderCancellation = cancellation
-        let preferred = plan.targets.first?.canvas
+        let preferred = plan.targets.first?.key
         let transport = self.transport
-        let placement = configuration.placement
         let recordHash = configuration.attempts > 0
-        let assetSnapshot: [String: FileIdentity]? = ticket.canvas == preferred && refreshPolicy != nil
+        let assetSnapshot: [String: FileIdentity]? = ticket.key == preferred && refreshPolicy != nil
             ? (watch?.snapshot() ?? [:]) : nil
+        let configuration = self.configuration
         worker.async {
             let result = Result {
-                let frame = try transport.render(canvas: placement?.source ?? ticket.canvas,
-                                                 preferred: placement?.source ?? preferred,
-                                                 cancellation: cancellation, recordHash: recordHash)
-                if let placement { return try frame.positioned(placement, on: ticket.canvas) }
-                return frame
+                try Self.frame(for: ticket, configuration: configuration, transport: transport,
+                               preferred: preferred?.canvas, cancellation: cancellation, recordHash: recordHash)
             }
             DispatchQueue.main.async { self.renderComplete(ticket, result, assetSnapshot: assetSnapshot) }
         }
@@ -287,42 +484,73 @@ final class Layer: NSObject, NSApplicationDelegate {
         let canPresent = plan.complete(ticket)
         renderCancellation = nil
         if canPresent {
-            switch result {
+            let checked = result.flatMap { frame in
+                Result {
+                    try configuration.checkReviewUnchanged()
+                    return frame
+                }
+            }
+            switch checked {
             case .success(let frame):
-                failures.removeValue(forKey: ticket.canvas)
-                let image = NSImage(cgImage: frame.image, size: .zero)
-                for id in ticket.ids {
-                    guard let current = screens[id], current.canvas == ticket.canvas else { continue }
-                    let surface = surfaces[id] ?? Surface(current.screen)
-                    surfaces[id] = surface
-                    surface.view.image = image
-                    if surface.window.frame != current.screen.frame {
-                        surface.window.setFrame(current.screen.frame, display: true)
+                failures.removeValue(forKey: ticket.key)
+                if firstBatch != nil {
+                    if let assetSnapshot { firstBatchAssets = assetSnapshot }
+                    let expected = Set(plan.targets.map(\.key))
+                    if let batch = firstBatch?.stage(frame, ticket, pass: plan.passes, expected: expected) {
+                        // Publish in one main-actor callback, only after every
+                        // distinct target has a frame in the same pass.
+                        for target in plan.targets {
+                            if let frame = batch[target.key] { publish(frame, key: target.key, ids: [target.id]) }
+                        }
+                        recordStatus(issue: nil)
+                        if let assets = firstBatchAssets {
+                            refreshPolicy?.displayed(at: ProcessInfo.processInfo.systemUptime, assets: assets)
+                        }
+                        firstBatch = nil
+                        firstBatchAssets = nil
                     }
-                    surface.window.orderBack(nil)
-                    if configuration.attempts > 0 {
-                        let backing = surface.view.convertToBacking(surface.view.bounds)
-                        let renderCanvas = configuration.placement?.source ?? ticket.canvas
-                        note("view backing \(backing.width)×\(backing.height); renderer \(renderCanvas.argument)")
+                } else {
+                    publish(frame, key: ticket.key, ids: ticket.ids)
+                    recordStatus(issue: nil)
+                    if let assetSnapshot {
+                        refreshPolicy?.displayed(at: ProcessInfo.processInfo.systemUptime, assets: assetSnapshot)
                     }
-                    successfulFrames += 1
-                }
-                if let assetSnapshot {
-                    refreshPolicy?.displayed(at: ProcessInfo.processInfo.systemUptime, assets: assetSnapshot)
-                }
-                if let hash = frame.hash {
-                    note("presented \(plan.passes) \(hash)")
                 }
             case .failure(let error):
+                firstBatch?.reject(ticket, pass: plan.passes)
+                firstBatchAssets = nil
                 let failure = String(describing: error)
-                if failures[ticket.canvas] != failure || configuration.attempts > 0 {
+                if failures[ticket.key] != failure || configuration.attempts > 0 {
                     note("rejected \(plan.passes): \(failure) [\(ticket.canvas.argument)]")
                 }
-                failures[ticket.canvas] = failure
+                failures[ticket.key] = failure
+                recordStatus(issue: "\(failure) [\(ticket.canvas.argument)]")
                 if assetSnapshot != nil { refreshPolicy?.failed(at: ProcessInfo.processInfo.systemUptime) }
             }
         }
         launchNext()
+    }
+
+    private func publish(_ frame: Frame, key: DisplayFrameKey, ids: [String]) {
+        let image = NSImage(cgImage: frame.image, size: .zero)
+        for id in ids {
+            guard let current = screens[id], current.target.key == key else { continue }
+            let surface = surfaces[id] ?? Surface(current.screen)
+            surfaces[id] = surface
+            surface.view.image = image
+            if surface.window.frame != current.screen.frame {
+                surface.window.setFrame(current.screen.frame, display: true)
+            }
+            surface.window.orderBack(nil)
+            surface.readyKey = key
+            if configuration.attempts > 0 {
+                let backing = surface.view.convertToBacking(surface.view.bounds)
+                let renderCanvas = configuration.placement?.source ?? key.fit?.source ?? key.canvas
+                note("view backing \(backing.width)×\(backing.height); renderer \(renderCanvas.argument)")
+            }
+            successfulFrames += 1
+        }
+        if let hash = frame.hash { note("presented \(plan.passes) \(hash)") }
     }
 
     private func scheduleFinish() {
@@ -375,6 +603,24 @@ do {
         print("Warm frame transport: 1")
         print("Asset refresh watch: 1")
         print("Desktop placement: 1")
+        print("Desktop centered fit: 1")
+        print("Desktop native preflight: 1")
+        print("Desktop ready generation: 1")
+    } else if arguments.first == "--check-desktop" {
+        arguments.removeFirst()
+        try MainActor.assumeIsolated { try Layer.checkFirstPass(Configuration(arguments)) }
+    } else if arguments.first == "--check-centered-fit" {
+        guard arguments.count > 4 else { throw Failure(Configuration.usage) }
+        let canvas = try Canvas(argument: arguments[1])
+        let logical = try Canvas(argument: arguments[2])
+        let output = arguments[3]
+        arguments.removeFirst(4)
+        let config = try Configuration(arguments)
+        guard let aspect = config.centerFitAspect else { throw Failure("desktop centered fit is not set") }
+        let fit = try CenteredFit(aspect: aspect, canvas: canvas, logicalWidth: logical.width, logicalHeight: logical.height)
+        try config.renderFitted(fit, on: canvas, cancellation: Cancellation(), recordHash: false)
+            .writePNG(to: URL(fileURLWithPath: output))
+        print("\(fit.placementArgument) labels \(fit.labelScaleMilli)")
     } else if arguments.first == "--check-placement" {
         guard arguments.count > 4 else { throw Failure(Configuration.usage) }
         let mode = arguments[1]
@@ -414,7 +660,11 @@ do {
         // Offline transport/decoder check; doesn't open a window or contact the wallpaper agent.
         let canvas = try Canvas(argument: arguments[1])
         arguments.removeFirst(2)
-        let frame = try Configuration(arguments).render(canvas: canvas, cancellation: Cancellation(), recordHash: true)
+        let configuration = try Configuration(arguments)
+        let cancellation = Cancellation()
+        try configuration.verifyReview(cancellation: cancellation)
+        let frame = try configuration.render(canvas: canvas, cancellation: cancellation, recordHash: true)
+        try configuration.checkReviewUnchanged()
         print(frame.hash ?? "")
     } else {
         try MainActor.assumeIsolated {

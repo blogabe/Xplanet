@@ -83,6 +83,17 @@ class SetupTests(Sandbox):
         self.assertFalse((self.root / "images/earth.png").exists())
         self.assertEqual(self._inspect(scripts, env, "--check").returncode, 0)
 
+    def test_defaults_prepares_without_prompts_or_refreshes(self):
+        scripts, env, products = self._shell_fixture()
+        result = self._inspect(scripts, env, "--defaults", input="")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("No feeds were refreshed, jobs registered or desktop started", result.stdout)
+        self.assertNotIn("[y/N]", result.stdout)
+        self.assertFalse(products.exists())
+        self.assertFalse((self.root / "scripts/launchd").exists())
+        self.assertTrue((self.root / "config/totalmarker.toml").is_file())
+        self.assertEqual(self._inspect(scripts, env, "--check").returncode, 0)
+
     def test_config_parent_swap_at_first_prompt_stops_before_copy(self):
         scripts, env, _ = self._shell_fixture()
         process = subprocess.Popen([str(scripts / "xp-setup.sh")], cwd=PROJECT,
@@ -1283,6 +1294,8 @@ color = "0xE196CE"
 
     def test_missing_totalmarker_module_is_not_an_optional_refresh_warning(self):
         scripts, env, _ = self._shell_fixture()
+        # Setup also resolves an unoverridden interpreter for scheduled jobs.
+        env["PATH"] = f"{Path(sys.executable).parent}:/usr/bin:/bin"
         shutil.copy2(PROJECT / "scripts/run-totalmarker", scripts / "run-totalmarker")
         package = scripts / "totalmarker"
         package.mkdir()
@@ -1301,6 +1314,8 @@ color = "0xE196CE"
 
     def test_actual_cli_config_and_storage_errors_remain_core_failures(self):
         scripts, env, _ = self._shell_fixture()
+        # Setup also resolves an unoverridden interpreter for scheduled jobs.
+        env["PATH"] = f"{Path(sys.executable).parent}:/usr/bin:/bin"
         shutil.copy2(PROJECT / "scripts/run-totalmarker", scripts / "run-totalmarker")
         shutil.copytree(PROJECT / "scripts/totalmarker", scripts / "totalmarker")
         cases = (

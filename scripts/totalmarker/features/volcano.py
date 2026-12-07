@@ -16,6 +16,8 @@ from ..volcano_weekly import (WEEKLY_URL, join_coordinates,
                               load_coordinate_catalogue, parse_weekly_html)
 from .clouds import modified_time
 
+WEEKLY_MAX_AGE = 14 * 86400
+
 
 @dataclass(frozen=True)
 class Result:
@@ -46,7 +48,7 @@ def _validate_weekly_coverage(coverage_end_at, now):
         raise FeedError("GVP weekly reporting period is missing")
     if coverage_end_at > now + 3600:
         raise FeedError("GVP weekly reporting period is future-dated")
-    if now - coverage_end_at > 14 * 86400:
+    if now - coverage_end_at > WEEKLY_MAX_AGE:
         raise FeedError("GVP weekly reporting period is stale")
 
 
@@ -199,6 +201,14 @@ def run(fs, settings, *, fetcher=None, now=None):
                     break
             if not refreshed:
                 outcome, message, marker = "failed", "; ".join(errors), None
+        cutoff = record.get("coverage_end_at")
+        if (outcome == "failed" and valid_existing and record.get("count", 0)
+                and cutoff is not None and now > cutoff + WEEKLY_MAX_AGE + 2 * options.warning):
+            empty_body = render_body([], options)
+            marker = render_marker(empty_body, now)
+            record.update(marker_sha256=hashlib.sha256(marker).hexdigest(),
+                          body_sha256=hashlib.sha256(empty_body).hexdigest(), count=0)
+            message += "; expired volcano markers withdrawn"
         if outcome != "failed" and (marker is not None or valid_existing):
             record["successful_at"] = now
         finish(record, now, outcome, message, attempt)

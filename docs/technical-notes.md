@@ -15,14 +15,34 @@ and volcano intervals leave a small margin below their launchd periods so
 minor start-time jitter does not skip a whole cycle. Existing personal intervals
 are preserved; strict interval comparisons are unchanged.
 
-Storm data combines NHC Atlantic/East/Central Pacific coverage with JTWC Northwest Pacific, North Indian, and Southern Hemisphere coverage. JTWC significant-weather advisories also supply invest positions; an invest without an issued forecast gets no invented forecast arc. Missing, stale, or unrecognized required coverage fails the complete snapshot instead of publishing an apparently empty world map. `markers/storm` and `arcs/storm` are published as a pair.
+Storm data combines NHC Atlantic/East/Central Pacific coverage with JTWC Northwest Pacific, North Indian, and Southern Hemisphere coverage. JTWC significant-weather advisories also supply invest positions; an invest without an issued forecast gets no invented forecast arc. Before its first publication (or after a style or source change), TotalMarker
+requires complete validated worldwide coverage. After that, an agency can
+refresh independently of a failing peer. A failed agency retains only its
+last verified rows through its original source cutoff plus twice the storm
+label warning interval. Those rows are withdrawn on the next check after
+that deadline. Mixed or incomplete coverage is reported as failed, does not
+advance the last complete success time and uses a red label.
+`markers/storm` and `arcs/storm` are published as a pair.
 
 A JTWC ABPW bulletin explicitly marked REISSUED may have a WMO header up to one
 hour before the body's start, but only when that exact header time also appears
 as the matching reissue in JTWC's RSS. This does not extend the body's expiry or
 turn that later body start into a newer invest fix.
 
-NORAD and eclipse are disabled by default. NORAD supports at most 16 selected IDs. It requests CelesTrak TLE for IDs up to 99999. If the project renderer reports Alpha-5 support, it requests CelesTrak OMM JSON for IDs 100000–339999 and converts the orbital elements to Alpha-5 TLE for Xplanet. Selectors and diagnostics retain the real numeric IDs. Unsupported IDs are skipped with a warning when supported selections remain; an all-unsupported selection fails without replacing last-good files. Display requires a separate Xplanet `satellite_file` setting. Eclipse handles NASA central total, annular, and hybrid paths, not partial-only events; its marker and arc settings must also be enabled in Xplanet. The volcano weekly-HTML option uses a static coordinate catalogue only to locate volcanoes named in the weekly report; that catalogue does not determine activity. CAP and weekly HTML must identify one seven-day reporting period. Coverage ends at midnight UTC after its final day; reports more than 14 days past that cutoff, or more than one hour in the future, retain the last good markers without advancing the successful-refresh time. CAP uses headline coverage dates, not the alert sent time. Missing, malformed or conflicting CAP periods fail the refresh. This also applies to cached output and HTTP 304 responses.
+USGS quake freshness uses the feed generation time, not an event's age or
+the last successful check. Default tolerance is twice the check interval
+(at least five minutes), with up to one minute of remote clock skew. An old
+feed, a missing timestamp, or an unverified HTTP 304 cannot renew the saved
+data. Labels flag an outdated feed even if the last check was recent. A
+failed refresh retains verified ordinary and cluster layers for a short
+outage, then clears their rows after their own generation age exceeds both
+the feed tolerance and twice the quake label warning interval. A new valid
+feed restores them normally.
+
+NORAD and eclipse are disabled by default. NORAD supports at most 16 selected IDs. It requests CelesTrak TLE for IDs up to 99999. If the project renderer reports Alpha-5 support, it requests CelesTrak OMM JSON for IDs 100000–339999 and converts the orbital elements to Alpha-5 TLE for Xplanet. Selectors and diagnostics retain the real numeric IDs. Unsupported IDs are skipped with a warning when supported selections remain; an all-unsupported selection fails without replacing last-good files. Display requires a separate Xplanet `satellite_file` setting. Eclipse handles NASA central total, annular, and hybrid paths, not partial-only events; its marker and arc settings must also be enabled in Xplanet. The volcano weekly-HTML option uses a static coordinate catalogue only to locate volcanoes named in the weekly report; that catalogue does not determine activity. CAP and weekly HTML must identify one seven-day reporting period. Coverage ends at midnight UTC after its final day; reports more than 14 days past that cutoff, or more than one hour in the future, do not advance the successful-refresh time. The last verified layer is held
+briefly, flagged red when its saved report becomes stale, and cleared on a
+failed refresh once that cutoff is more than twice the volcano label warning
+interval past. CAP uses headline coverage dates, not the alert sent time. Missing, malformed or conflicting CAP periods fail the refresh. This also applies to cached output and HTTP 304 responses.
 
 Each normal refresh creates one fetch client. Its total network budget starts with
 the first request: four times the configured socket timeout, with a 60-second

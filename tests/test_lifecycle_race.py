@@ -24,6 +24,8 @@ def log(step):
  with trace.open('a') as out:out.write(json.dumps([actor,args[0],step])+'\\n')
 log('begin')
 if args[0] in ('list','print'):
+ # This legacy fixture owns only the primary slot.
+ if args[0]=='print' and args[1].endswith('/local.xplanet.desktop.alt'):raise SystemExit(113)
  if jobs.exists():print_job(jobs)
  raise SystemExit(0 if jobs.exists() else 3)
 if args[0]=='bootout':
@@ -193,7 +195,7 @@ def save_job(job,path,actor='A'):
     def test_start_does_not_kickstart_a_job_from_another_checkout(self):
         with (self.root/'config/xp.def').open('a') as definition:
             definition.write('EARTH_MAP_PRE=absent/map\n')
-        self.script(self.bin/'launchctl','[ "$1" = print ] && { printf "%s\\n" "program = /bin/zsh" "working directory = /another checkout" "arguments = {" "/bin/zsh" "/another checkout/scripts/lib/xplanet/desktop.zsh" "}"; exit 0; }; printf unexpected > "$TRACE"; exit 9\n')
+        self.script(self.bin/'launchctl','[ "$2" != "gui/$(id -u)/local.xplanet.desktop.alt" ] || exit 113\n[ "$1" = print ] && { printf "%s\\n" "program = /bin/zsh" "working directory = /another checkout" "arguments = {" "/bin/zsh" "/another checkout/scripts/lib/xplanet/desktop.zsh" "}"; exit 0; }; printf unexpected > "$TRACE"; exit 9\n')
         child=self.invoke(self.entry,'start','A')
         out,err=child.communicate(timeout=5)
         self.assertEqual(child.returncode,2,(out,err))
@@ -282,6 +284,7 @@ with trace.open('a') as out:out.write(json.dumps(args)+'\n')
 pending=job.with_suffix('.pending')
 if args[0]=='list':raise SystemExit(0 if os.environ.get('WRONG_DOMAIN') or job.exists() else 3)
 if args[0]=='print':
+ if args[1].endswith('/local.xplanet.desktop.alt'):raise SystemExit(113)
  if pending.exists() and not os.environ.get('STUCK_REMOVAL'):
   remaining=int(pending.read_text())
   if remaining:pending.write_text(str(remaining-1))
@@ -348,6 +351,7 @@ raise SystemExit(4)
 from pathlib import Path
 args=sys.argv[1:]; job=Path(os.environ['JOBS']); pending=job.with_suffix('.pending')
 if args[0] in ('list','print'):
+ if args[0]=='print' and args[1].endswith('/local.xplanet.desktop.alt'):raise SystemExit(113)
  if pending.exists():
   n=int(pending.read_text())
   if n:pending.write_text(str(n-1))

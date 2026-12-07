@@ -61,6 +61,10 @@ xplanet2 --validate --scene /absolute/imported-earth/scene.toml
 
 Running this check is a separate explicit action. Neither the pack
 inspection nor import claims that the rendered frame matches an image.
+Pack previews are limited to 4,096 pixels per side, 8,388,608 pixels total
+and 16 MiB encoded. This limit does not restrict the scene you can pack:
+import a larger scene and open it in the Xplanet 2 editor to preview at its
+authored size.
 
 ## Supported versions and limits
 

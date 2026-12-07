@@ -68,6 +68,35 @@ class DesktopAgentTests(unittest.TestCase):
         self.assertFalse(any(line.startswith(('bootstrap ', 'kickstart ', 'bootout '))
                              for line in self.calls()), self.calls())
 
+    def test_desktop_health_binds_latest_frame_to_owned_running_pid(self):
+        report = self.bin / "lifecycle-runtime/local.xplanet.desktop.status.plist"
+        def run():
+            return subprocess.run([str(self.fixture.wrapper), "health", "--desktop"],
+                                  cwd=self.base, env=self.fixture.environment,
+                                  text=True, capture_output=True, timeout=10)
+        self.assertIn("Desktop: not registered", run().stdout)
+        self.install()
+        self.register(self.plist, _extra_print="\tpid = 902")
+        self.assertIn("no bounded frame report", run().stderr)
+        record = {"schema": 1, "pid": 903, "phase": "displaying",
+                  "renderer": "/fixture/renderer", "scene": "/fixture/scene",
+                  "canvas": "3840x1620", "presented": "2026-12-06T20:00:00Z"}
+        report.write_bytes(plistlib.dumps(record))
+        report.chmod(0o600)
+        self.assertIn("waiting for a current frame report", run().stderr)
+        record["pid"] = 902
+        report.write_bytes(plistlib.dumps(record))
+        current = run()
+        self.assertEqual(current.returncode, 0, current.stderr)
+        self.assertIn("Last good frame (UTC): 2026-12-06T20:00:00Z", current.stdout)
+        record.update(phase="holding a good frame", issue="missing marker font")
+        report.write_bytes(plistlib.dumps(record))
+        failed = run()
+        self.assertEqual(failed.returncode, 1, failed.stdout)
+        self.assertIn("Latest failure: missing marker font", failed.stdout)
+        self.assertIn("Last good frame (UTC): 2026-12-06T20:00:00Z", failed.stdout)
+        self.assert_not_started_or_stopped()
+
     def test_start_stop_start_is_idempotent_and_has_no_login_or_respawn_trigger(self):
         self.success('start')
         original = self.snapshot(self.plist)

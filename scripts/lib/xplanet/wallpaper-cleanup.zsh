@@ -6,7 +6,7 @@ Usage: xplanet.sh cleanup [--dry-run|--help]
 Preview and interactively remove old, positively identified Xplanet PNG and BMP
 wallpaper cache files. Your Photos entries and active frames are not removed.
 Run cleanup in Terminal after stopping Xplanet, or use
-restart --cleanup to confirm first, then stop, clean and start.
+restart --cleanup to confirm first, then replace the display and clean.
 --dry-run only reports candidates and does not require Xplanet to stop.
 Plain restart never cleans wallpaper files. Do not run through launchd or sudo.
 HELP
@@ -23,7 +23,10 @@ wallpaper_cleanup_require_terminal() {
 }
 
 wallpaper_cleanup_assert_stopped() {
-    local listing
+    local listing desktop_label
+    desktop_find_loaded_slot ||
+        fail "stop both managed desktop slots before cleanup"
+    desktop_label=$REPLY
     desktop_agent_paths read
     launchctl print "$desktop_domain" >/dev/null 2>&1 ||
         fail "cannot verify the current GUI launchd session"

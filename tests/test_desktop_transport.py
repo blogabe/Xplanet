@@ -6,6 +6,7 @@ import plistlib
 import shutil
 import subprocess
 import sys
+import time
 import unittest
 
 from .support import prepare_fixture
@@ -29,14 +30,17 @@ class DesktopTransportTests(unittest.TestCase):
             "'watch': os.environ.get('XPLANET_V2_REFRESH_WATCH'), "
             "'motion': os.environ.get('XPLANET_V2_REFRESH_MOTION'), "
             "'placement': os.environ.get('XPLANET_V2_PLACEMENT'), "
+            "'fit': os.environ.get('XPLANET_V2_CENTER_FIT'), "
             "'definition_entry': os.environ.get('XPLANET_DESKTOP_TRANSPORT')}) + '\\n')\n"
             "if sys.argv[1:] == ['--capabilities']:\n"
             "    print(os.environ.get('MOCK_HELPER_CAPABILITIES', ''))\n"
             "    sys.exit(int(os.environ.get('MOCK_CAPABILITY_EXIT', '0')))\n"
+            "if sys.argv[1:2] == ['--check-desktop']:\n"
+            "    sys.exit(int(os.environ.get('MOCK_NATIVE_PREFLIGHT_EXIT', '0')))\n"
         )
         self.helper.chmod(0o700)
         self.fixture.environment["MOCK_HELPER_LOG"] = str(self.log)
-        self.fixture.environment["MOCK_HELPER_CAPABILITIES"] = "Warm frame transport: 1"
+        self.fixture.environment["MOCK_HELPER_CAPABILITIES"] = "Warm frame transport: 1\nDesktop native preflight: 1\nDesktop ready generation: 1"
 
     def write_mode(self, value, *, direct_export=False):
         text = self.original + f"XPLANET_DESKTOP_TRANSPORT={value}\n"
@@ -69,7 +73,7 @@ class DesktopTransportTests(unittest.TestCase):
                 self.log.unlink(missing_ok=True)
                 result = self.foreground(
                     XPLANET_V2_WARM="raw", XPLANET_DESKTOP_TRANSPORT="warm-rgbx",
-                    XPLANET_V2_PLACEMENT="160x80+1+2",
+                    XPLANET_V2_PLACEMENT="160x80+1+2", XPLANET_V2_CENTER_FIT="160x80",
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
                 (launch,) = self.records()
@@ -86,6 +90,7 @@ class DesktopTransportTests(unittest.TestCase):
                 )
                 self.assertIsNone(launch["mode"])
                 self.assertIsNone(launch["placement"])
+                self.assertIsNone(launch["fit"])
                 self.assertIsNone(launch["definition_entry"])
 
     def test_valid_local_settings_use_exactly_the_adjacent_helpers_protocol(self):
@@ -221,6 +226,9 @@ class DesktopTransportTests(unittest.TestCase):
 
     def prepare_v2(self, rows=None):
         self.package = self.fixture.desktop_bin / "xplanet2"
+        # Isolate fixtures from a real Homebrew xplanet2 on the test host.
+        # Unbound policy discovery prefers fixed package paths over PATH.
+        self.fixture.environment["XPLANET_V2_MANAGED_BIN"] = str(self.package)
         self.v2_calls = self.fixture.base / "v2.jsonl"
         self.fixture.environment["MOCK_V2_CALLS"] = str(self.v2_calls)
         self.fixture.environment["MOCK_V2_ROWS"] = rows or (
@@ -297,7 +305,7 @@ class DesktopTransportTests(unittest.TestCase):
         # Even a caller with the default launchd PATH resolves the same
         # complete executable path. The desktop fixture isn't a real GUI.
         self.log.unlink()
-        result = self.foreground(PATH="/usr/bin:/bin:/usr/sbin:/sbin")
+        result = self.foreground(PATH="/usr/bin:/bin:/usr/sbin:/sbin", XPLANET_V2_MANAGED_BIN="")
         self.assertEqual(result.returncode, 0, result.stderr)
         probe, launch = self.records()
         self.assertEqual(probe["args"], ["--capabilities"])
@@ -328,17 +336,156 @@ class DesktopTransportTests(unittest.TestCase):
         prior = tuple((path.read_bytes(), path.stat().st_ino) for path in (job, plist, binding))
         self.v2_calls.unlink()
 
-        refused = self.invoke_with_args("restart", MOCK_V2_RENDER_EXIT="17")
+        for capabilities, status, reason in (
+            ("Desktop native preflight: 10", None, "cannot preflight native displays"),
+            ("Desktop native preflight: 1", "17", "did not render at native display sizes"),
+        ):
+            with self.subTest(capabilities=capabilities):
+                self.log.unlink(missing_ok=True)
+                self.v2_calls.unlink(missing_ok=True)
+                refused = self.invoke_with_args(
+                    "restart", MOCK_HELPER_CAPABILITIES=capabilities,
+                    MOCK_NATIVE_PREFLIGHT_EXIT=status or "0",
+                )
+                self.assertEqual(refused.returncode, 2, refused.stderr)
+                self.assertIn(reason, refused.stderr)
+                self.assertIn("desktop job was left unchanged", refused.stderr)
+                self.assertEqual(
+                    tuple((path.read_bytes(), path.stat().st_ino) for path in (job, plist, binding)), prior
+                )
+                self.assertEqual(
+                    [args[0] for args in self.v2_argv() if args[0] in ("--validate", "--frame-pipe")],
+                    ["--validate"],
+                )
+                if status:
+                    preflight = self.records()[-1]
+                    self.assertEqual(preflight["args"][:7], [
+                        "--check-desktop", str(self.package), str(self.root), "300", "30", "1", "--",
+                    ])
+                    self.assertEqual(preflight["args"][-5:], [
+                        "--scene", str(self.root / "config/xplanet.toml"), "--project-root", str(self.root), "--live",
+                    ])
+                else:
+                    self.assertEqual([row["args"] for row in self.records()], [["--capabilities"]])
+
+    def test_two_slot_handoff_preserves_incumbent_after_first_batch_failure(self):
+        self.prepare_v2()
+        (self.root / "config/xplanet.toml").write_text("fixture")
+        trace = self.fixture.base / "launchctl.trace"
+        settings = {"MOCK_LAUNCHCTL_TRACE": str(trace)}
+        first = self.invoke_with_args("start", **settings)
+        self.assertEqual(first.returncode, 0, first.stderr)
+        base = self.fixture.desktop_bin / "launchctl.json"
+        alt = self.fixture.desktop_bin / "launchctl.alt.json"
+        before = base.read_bytes()
+        trace.unlink()
+        refused = self.invoke_with_args("restart", **settings, MOCK_READY_MODE="fail")
         self.assertEqual(refused.returncode, 2, refused.stderr)
-        self.assertIn("scene did not render during preflight", refused.stderr)
-        self.assertIn("desktop job was left unchanged", refused.stderr)
-        self.assertEqual(
-            tuple((path.read_bytes(), path.stat().st_ino) for path in (job, plist, binding)), prior
+        self.assertIn("left running", refused.stderr)
+        self.assertEqual(base.read_bytes(), before)
+        self.assertFalse(alt.exists())
+        stopped = [line.split()[-1] for line in trace.read_text().splitlines() if line.startswith("bootout ")]
+        self.assertEqual(len(stopped), 1)
+        self.assertTrue(stopped[0].endswith("/local.xplanet.desktop.alt"))
+
+        trace.unlink()
+        changed = self.invoke_with_args("restart", **settings, MOCK_READY_MODE="incumbent-moved")
+        self.assertEqual(changed.returncode, 2, changed.stderr)
+        self.assertIn("incumbent ownership or process changed", changed.stderr)
+        self.assertTrue(base.exists())
+        self.assertFalse(alt.exists())
+        self.assertFalse(any(line.endswith("/local.xplanet.desktop") and line.startswith("bootout ")
+                             for line in trace.read_text().splitlines()))
+        base.write_bytes(before)
+
+        trace.unlink()
+        handed = self.invoke_with_args("restart", **settings)
+        self.assertEqual(handed.returncode, 0, handed.stderr)
+        self.assertFalse(base.exists())
+        self.assertTrue(alt.exists())
+        calls = trace.read_text().splitlines()
+        kick = next(i for i, line in enumerate(calls) if line.startswith("kickstart "))
+        bootout = next(i for i, line in enumerate(calls) if line.startswith("bootout "))
+        self.assertLess(kick, bootout)
+        self.assertTrue(calls[kick].endswith("/local.xplanet.desktop.alt"))
+        self.assertTrue(calls[bootout].endswith("/local.xplanet.desktop"))
+
+        health = self.invoke_with_args("health", "--desktop")
+        self.assertEqual(health.returncode, 0, health.stderr)
+        self.assertIn("Desktop: displaying", health.stdout)
+        swapped_back = self.invoke_with_args("restart", **settings)
+        self.assertEqual(swapped_back.returncode, 0, swapped_back.stderr)
+        self.assertTrue(base.exists())
+        self.assertFalse(alt.exists())
+        stopped = self.invoke_with_args("stop", **settings)
+        self.assertEqual(stopped.returncode, 0, stopped.stderr)
+        self.assertFalse(base.exists())
+
+    def test_explicit_stop_waits_for_the_handoff_lifecycle_lock(self):
+        self.prepare_v2()
+        (self.root / "config/xplanet.toml").write_text("fixture")
+        first = self.invoke_with_args("start")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        trace = self.fixture.base / "launchctl.trace"
+        settings = {"MOCK_LAUNCHCTL_TRACE": str(trace)}
+        base = self.fixture.desktop_bin / "launchctl.json"
+        alt = self.fixture.desktop_bin / "launchctl.alt.json"
+        pending = subprocess.Popen(
+            [str(self.fixture.wrapper), "restart"], cwd=self.fixture.base,
+            env=self.fixture.environment | settings | {"MOCK_READY_MODE": "delayed"},
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         )
-        self.assertEqual(
-            [args[0] for args in self.v2_argv() if args[0] in ("--validate", "--frame-pipe")],
-            ["--validate", "--frame-pipe"],
+        try:
+            deadline = time.monotonic() + 10
+            while not alt.exists() and pending.poll() is None and time.monotonic() < deadline:
+                time.sleep(0.025)
+            self.assertTrue(alt.exists(), "restart did not register its candidate in time")
+            stopped = self.invoke_with_args("stop", **settings)
+            self.assertEqual(stopped.returncode, 0, stopped.stderr)
+            _, err = pending.communicate(timeout=10)
+            self.assertEqual(pending.returncode, 0, err)
+        finally:
+            if pending.poll() is None:
+                pending.terminate()
+                pending.communicate(timeout=10)
+        self.assertFalse(base.exists())
+        self.assertFalse(alt.exists())
+        retired = [line.split()[-1].split("/")[-1] for line in trace.read_text().splitlines()
+                   if line.startswith("bootout ")]
+        self.assertEqual(retired, ["local.xplanet.desktop", "local.xplanet.desktop.alt"])
+
+    def test_desktop_handoff_rejects_wrong_generation_without_stopping_old(self):
+        self.prepare_v2()
+        (self.root / "config/xplanet.toml").write_text("fixture")
+        first = self.invoke_with_args("start")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        base = self.fixture.desktop_bin / "launchctl.json"
+        before = base.read_bytes()
+        script = r"""
+set -u
+project_root=$PWD
+script_dir=$PWD/scripts
+source scripts/lib/xplanet/display.zsh || exit 1
+fail() { print -ru2 -- "$*"; exit 2; }
+desktop_label=local.xplanet.desktop
+desktop_agent_paths read
+info=$(launchctl print "$desktop_domain/$desktop_label") || exit 3
+desktop_job_owned "$info" || exit 4
+incumbent_root="$REPLY"
+local -a desktop_args
+desktop_command
+desktop_bind_layer
+desktop_handoff_transaction "$desktop_label" "$info" "$incumbent_root" 1
+"""
+        tried = subprocess.run(
+            ["/bin/zsh", "-fc", script], cwd=self.root,
+            env=self.fixture.environment | {"MOCK_READY_MODE": "wrong-token"},
+            capture_output=True, text=True, timeout=10,
         )
+        self.assertEqual(tried.returncode, 2, tried.stderr)
+        self.assertIn("did not acknowledge a complete first frame batch", tried.stderr)
+        self.assertEqual(base.read_bytes(), before)
+        self.assertFalse((self.fixture.desktop_bin / "launchctl.alt.json").exists())
 
     def test_desktop_trial_render_checks_child_deadline(self):
         # Use the real timeout and job handling with a short budget, without
@@ -418,6 +565,56 @@ desktop_trial_frame 1 "$2"
         self.assertEqual([row["args"] for row in self.records()], [["--capabilities"]])
         self.assertNotIn("--scene-size", [row[0] for row in self.v2_argv()])
 
+    def test_center_fit_uses_authored_dimensions_and_disables_warm_transport(self):
+        rows = "scene\tconfig/xplanet.toml\nlive\ttrue\nfit\tcontain\ntransport\twarm-rgbx\n"
+        self.prepare_v2(rows)
+        (self.root / "config/xplanet.toml").write_text("fixture")
+        settings = {
+            "MOCK_HELPER_CAPABILITIES": "Desktop centered fit: 1\nWarm frame transport: 1",
+            "MOCK_V2_CAPABILITIES": "Display label scale: 1",
+        }
+        result = self.foreground(**settings, XPLANET_V2_CENTER_FIT="42x43")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        probe, launch = self.records()
+        self.assertEqual(probe["args"], ["--capabilities"])
+        self.assertIsNone(probe["fit"])
+        self.assertEqual(launch["fit"], "3240x1620")
+        self.assertIsNone(launch["mode"])
+        self.assertIsNone(launch["placement"])
+        self.assertNotIn("--display-label-scale", launch["args"])
+
+        result = self.invoke_with_args("preview", **settings)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.v2_argv()[-1][:2], ["--frame-pipe", "scene"])
+        self.assertNotIn("--display-label-scale", self.v2_argv()[-1])
+
+    def test_center_fit_preflight_checks_capabilities_and_trial_before_restart(self):
+        self.prepare_v2("scene\tconfig/xplanet.toml\nlive\ttrue\n")
+        (self.root / "config/xplanet.toml").write_text("fixture")
+        first = self.invoke_with_args("start")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        job = self.fixture.desktop_bin / "launchctl.json"
+        plist = self.fixture.base / "Library/LaunchAgents/local.xplanet.desktop.plist"
+        saved = job.read_bytes(), plist.read_bytes(), plist.stat().st_ino
+        rows = "scene\tconfig/xplanet.toml\nlive\ttrue\nfit\tcontain\n"
+        for helper, renderer, reason in (
+            ("Desktop centered fit: 10", "Display label scale: 1", "does not support centered fit"),
+            ("Desktop centered fit: 1", "Display label scale: 10", "does not support centered-fit label scaling"),
+            ("Desktop centered fit: 1\nDesktop native preflight: 1", "Display label scale: 1",
+             "did not render at native display sizes"),
+        ):
+            result = self.invoke_with_args(
+                "restart", MOCK_V2_ROWS=rows, MOCK_HELPER_CAPABILITIES=helper,
+                MOCK_V2_CAPABILITIES=renderer, MOCK_NATIVE_PREFLIGHT_EXIT="17",
+            )
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn(reason, result.stderr)
+            self.assertEqual((job.read_bytes(), plist.read_bytes(), plist.stat().st_ino), saved)
+        self.assertEqual(self.records()[-1]["args"][0], "--check-desktop")
+        self.assertEqual(self.records()[-1]["fit"], "3240x1620")
+        self.assertNotIn("--frame-pipe", [args[0] for args in self.v2_argv()[-3:]])
+
+
     def test_v2_preview_follows_reactive_policy_and_keeps_last_success_on_failure(self):
         self.prepare_v2(
             "scene\tconfig/xplanet.toml\nlive\ttrue\nreactive\tpolicy.toml\n"
@@ -482,8 +679,8 @@ desktop_trial_frame 1 "$2"
             result = self.invoke_with_args(command, TOTALMARKER_PYTHON="/no-python-runtime")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertFalse(invoked.exists())
-        job = self.fixture.desktop_bin / "launchctl.json"
-        plist = self.fixture.base / "Library/LaunchAgents/local.xplanet.desktop.plist"
+        job = self.fixture.desktop_bin / "launchctl.alt.json"
+        plist = self.fixture.base / "Library/LaunchAgents/local.xplanet.desktop.alt.plist"
         saved = job.read_bytes(), plist.read_bytes(), plist.stat().st_ino
         old_output = (self.root / "output/preview/earth-render.png").read_bytes()
         replacement = self.package.with_suffix(".replacement")

@@ -52,6 +52,37 @@ class StormSourcesTests(Sandbox):
         self.assertEqual((self.fs.read(settings.storm.marker),
                           self.fs.read(settings.storm.arc)), (marker, arc))
 
+    def test_only_failed_agency_retains_then_withdraws_its_own_tracks(self):
+        settings = self.config("StormCheckIntervalSeconds=0\n")
+        first = run(self.fs, settings, fetcher=MappedFetcher(), now=NOW)
+        self.assertEqual((first.outcome, first.count), ("changed", 5))
+        record = self.read_state(settings)["products"]["storm"]
+        cutoff = record["providers"]["jtwc"]["valid_until_at"]
+        mixed = MappedFetcher()
+        mixed.payloads[JTWC_RSS] = b"invalid RSS"
+        mixed.payloads[NHC_INDEX] = mixed.payloads[NHC_INDEX].replace(b"Trudy", b"Trudy Updated")
+        error = run(self.fs, settings, fetcher=mixed, now=NOW + 60)
+        self.assertEqual((error.outcome, error.count, error.successful_at), ("failed", 5, NOW))
+        self.assertIn("JTWC:", error.message)
+        self.assertIn("Trudy Updated", self.fs.read(settings.storm.marker).decode())
+        self.assertIn("Invest 93S", self.fs.read(settings.storm.marker).decode())
+        self.assertIn(b"color=Red", self.fs.read(settings.labels))
+        self.assertEqual(self.read_state(settings)["products"]["storm"]["providers"]["jtwc"]
+                         ["valid_until_at"], cutoff)
+
+        expired = run(self.fs, settings, fetcher=mixed,
+                      now=cutoff + 2 * settings.storm.warning + 1)
+        self.assertEqual((expired.outcome, expired.count, expired.successful_at),
+                         ("failed", 1, NOW))
+        marker = self.fs.read(settings.storm.marker).decode()
+        self.assertIn("Trudy Updated", marker)
+        self.assertNotIn("Invest 93S", marker)
+        self.assertNotIn("Champi", marker)
+        record = self.read_state(settings)["products"]["storm"]
+        self.assertEqual(list(record["providers"]), ["nhc"])
+        self.assertEqual(record["provider_failures"], ["jtwc"])
+        self.assertIn(b"color=Red", self.fs.read(settings.labels))
+
     def test_official_global_fixture_observations_history_and_forecasts(self):
         fetcher = MappedFetcher()
         snapshot = collect_snapshot(fetcher, now=NOW)
@@ -346,7 +377,7 @@ class StormSourcesTests(Sandbox):
         broken.payloads[path] = original.split(b"FORECASTS:", 1)[0] + b"FINAL WARNING\n"
         failed = run(self.fs, settings, fetcher=broken, now=NOW + 60)
         self.assertEqual(failed.outcome, "failed")
-        self.assertEqual(failed.message, "Storm JTWC warning lacks issued forecast points")
+        self.assertIn("Storm JTWC warning lacks issued forecast points", failed.message)
         self.assertEqual(failed.successful_at, NOW)
         self.assertEqual((self.fs.read(settings.storm.marker), self.fs.read(settings.storm.arc)), saved)
 
@@ -908,7 +939,7 @@ class StormSourcesTests(Sandbox):
                 self.assertEqual(failed.successful_at, NOW)
                 self.assertEqual((self.fs.read(settings.storm.marker),
                                   self.fs.read(settings.storm.arc),
-                                  self.fs.read(settings.labels)), (marker, arc, label))
+                                  self.fs.read(settings.labels)), (marker, arc, label.replace(b"color=Green", b"color=Red")))
         valid = run(self.fs, settings, fetcher=MappedFetcher(), now=NOW + 120)
         self.assertEqual(valid.outcome, "unchanged")
         self.assertEqual(valid.successful_at, NOW + 120)
@@ -990,7 +1021,8 @@ class StormSourcesTests(Sandbox):
         self.assertEqual(self.fs.read(settings.storm.marker), marker1)
         self.assertEqual(self.fs.read(settings.storm.arc), arc1)
         self.assertEqual(failed.successful_at, NOW + 60)
-        self.assertEqual(self.fs.read(settings.labels).decode(), label_after_again)
+        self.assertEqual(self.fs.read(settings.labels).decode(),
+                         label_after_again.replace("color=Green", "color=Red"))
         bad_advisory = MappedFetcher()
         bad_advisory.payloads[JTWC + "abioweb.txt"] = b"broken"
         failed = run(self.fs, settings, fetcher=bad_advisory, now=NOW + 150)
@@ -998,7 +1030,8 @@ class StormSourcesTests(Sandbox):
         self.assertEqual(self.fs.read(settings.storm.marker), marker1)
         self.assertEqual(self.fs.read(settings.storm.arc), arc1)
         self.assertEqual(failed.successful_at, NOW + 60)
-        self.assertEqual(self.fs.read(settings.labels).decode(), label_after_again)
+        self.assertEqual(self.fs.read(settings.labels).decode(),
+                         label_after_again.replace("color=Green", "color=Red"))
         empty = MappedFetcher()
         empty.payloads[NHC_INDEX] = b'{"activeStorms":[]}'
         empty.payloads[JTWC_RSS] = empty_rss()
@@ -1014,8 +1047,9 @@ class StormSourcesTests(Sandbox):
         settings = self.config("StormCheckIntervalSeconds=0\n")
         fetcher = MappedFetcher()
         fetcher.payloads[JTWC + "abioweb.txt"] = LIVE_ABIO.read_bytes()
-        snapshot = collect_snapshot(fetcher, now=LIVE_NOW)
         warning = settings.storm.warning
+        snapshot = replace(collect_snapshot(fetcher, now=LIVE_NOW), providers=(),
+                           valid_until_at=LIVE_NOW + 60 + 4 * warning)
         self.assertLess(snapshot.oldest_source_at, LIVE_NOW - 2 * warning)
 
         with patch("totalmarker.features.storm.collect_snapshot", return_value=snapshot):

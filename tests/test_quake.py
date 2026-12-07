@@ -25,7 +25,7 @@ def feature(ident="us1", mag=6.0, lon=-155.3, lat=19.4, depth=12.5,
                            "place": place, "type": "earthquake"}}
 
 
-def feed(*features, generated=1_699_999_000_000):
+def feed(*features, generated=1_699_999_970_000):
     return json.dumps({"type": "FeatureCollection",
                        "metadata": {"generated": generated, "count": len(features)},
                        "features": list(features)}).encode()
@@ -94,7 +94,7 @@ class QuakeTests(Sandbox):
         self.assertEqual((events[0].lat, events[0].lon, events[0].depth),
                          (19.4, -155.3, None))
         self.assertIsNone(events[0].revised_at)
-        self.assertEqual(generated, 1_699_999_000)
+        self.assertEqual(generated, 1_699_999_970)
         self.assertIn('"6.0" color=Yellow align=Above',
                       render_body(events, QuakeOptions()).decode())
 
@@ -158,7 +158,7 @@ class QuakeTests(Sandbox):
         first, _ = self.run_with(settings, response(feed(feature())))
         self.assertEqual(first.outcome, "changed")
         marker = self.fs.read(settings.quake.marker)
-        later = NOW + 2 * settings.quake.warning + 1
+        later = NOW + 600
         failed, _ = self.run_with(settings,
                                   response(feed(feature(mag=10 ** 400))), now=later)
         self.assertEqual(failed.outcome, "failed")
@@ -187,17 +187,17 @@ class QuakeTests(Sandbox):
         self.assertEqual((record["latest_origin_at"], record["latest_revision_at"],
                           record["feed_generated_at"], record["fetched_at"],
                           record["installed_at"], record["successful_at"]),
-                         (1_699_990_000, 1_699_995_000, 1_699_999_000, NOW, NOW, NOW))
+                         (1_699_990_000, 1_699_995_000, 1_699_999_970, NOW, NOW, NOW))
         revised = feature(updated=1_699_998_000_000)
         same, _ = self.run_with(settings, response(feed(
-            revised, generated=1_699_999_600_000)), now=NOW + 600)
+            revised, generated=(NOW + 570) * 1000)), now=NOW + 600)
         self.assertEqual(same.outcome, "unchanged")
         self.assertEqual(self.fs.read(settings.quake.marker), marker1)
         self.assertEqual(same.installed_at, NOW)
         self.assertEqual(same.successful_at, NOW + 600)
         self.assertIn(legacy_time(NOW + 600), self.fs.read(settings.labels).decode())
         changed, _ = self.run_with(settings, response(feed(
-            feature(mag=6.4, updated=1_699_999_500_000))), now=NOW + 1200)
+            feature(mag=6.4, updated=1_699_999_500_000), generated=(NOW + 1190) * 1000)), now=NOW + 1200)
         self.assertEqual(changed.outcome, "changed")
         self.assertIn('"6.4"', self.fs.read(settings.quake.marker).decode())
         marker2 = self.fs.read(settings.quake.marker)
@@ -206,7 +206,7 @@ class QuakeTests(Sandbox):
         self.assertEqual(failed.successful_at, NOW + 1200)
         self.assertEqual(self.fs.read(settings.quake.marker), marker2)
         self.assertIn(legacy_time(NOW + 1200), self.fs.read(settings.labels).decode())
-        empty, _ = self.run_with(settings, response(feed()), now=NOW + 1400)
+        empty, _ = self.run_with(settings, response(feed(generated=(NOW + 1400) * 1000)), now=NOW + 1400)
         self.assertEqual((empty.outcome, empty.count), ("changed", 0))
         self.assertNotIn('symbolsize=', self.fs.read(settings.quake.marker).decode())
         self.assertIn(legacy_time(NOW + 1400), self.fs.read(settings.labels).decode())
@@ -251,6 +251,36 @@ class QuakeTests(Sandbox):
         self.assertEqual(self.read_state(second)["products"]["quake"]["installed_at"], NOW)
         self.assertEqual(result.successful_at, NOW + 60)
         self.assertTrue(transport.calls[0][0].endswith("2.5_week.geojson"))
+
+    def test_generation_controls_publish_cache_reuse_and_expiry(self):
+        settings = self.toml_config("[quake]\ncheck_interval_minutes = 20\n")
+        for generated in ((NOW - 400 * 86400) * 1000, (NOW + 61) * 1000, None):
+            result, _ = self.run_with(settings, response(feed(feature(), generated=generated)))
+            self.assertEqual(result.outcome, "failed")
+            self.assertIn("generation time", result.message)
+            self.assertIsNone(self.fs.read(settings.quake.marker))
+            self.assertIsNone(self.fs.read(settings.labels))
+        # A report generated 60 seconds ahead is within allowed clock skew.
+        first, _ = self.run_with(settings, response(
+            feed(feature(), generated=(NOW + 60) * 1000), etag='"v1"'))
+        self.assertEqual(first.outcome, "changed")
+        before = self.fs.read(settings.quake.marker)
+        # Matching files and ETag do not make this a valid 304 after expiry.
+        rejected, transport = self.run_with(settings, Response(304, {}), now=NOW + 2461)
+        self.assertEqual((rejected.outcome, rejected.successful_at), ("failed", NOW))
+        self.assertNotIn("If-None-Match", transport.calls[0][1])
+        self.assertEqual(self.fs.read(settings.quake.marker), before)
+        self.assertIn("color=Red", self.fs.read(settings.labels).decode())
+        later = NOW + 60 + 2 * settings.quake.warning + 1
+        withdrawn, _ = self.run_with(settings, response(b"bad"), now=later)
+        self.assertEqual((withdrawn.outcome, withdrawn.successful_at), ("failed", NOW))
+        self.assertIn("expired quake markers withdrawn", withdrawn.message)
+        self.assertNotIn(b"symbolsize=", self.fs.read(settings.quake.marker))
+        recovered, _ = self.run_with(settings, response(
+            feed(feature(), generated=(later + 1) * 1000)), now=later + 1)
+        self.assertEqual(recovered.outcome, "changed")
+        self.assertIn(b"symbolsize=", self.fs.read(settings.quake.marker))
+        self.assertIn("color=Green", self.fs.read(settings.labels).decode())
 
     def test_pending_quake_marker_recovery_finishes_state_and_label(self):
         settings = self.toml_config()

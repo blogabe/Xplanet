@@ -18,6 +18,7 @@
 !/.github/workflows/
 !/.github/workflows/offline-tests.yml
 !/.github/workflows/configurator-style.yml
+!/.github/workflows/renderer-integration.yml
 !/ruff.toml
 !/.git-blame-ignore-revs
 !/scripts/
@@ -82,6 +83,8 @@
 !/docs/launcher-config-migration.md
 !/config/launcher.example.toml
 !/config/xplanet.example.toml
+!/config/configurator-start.scene.toml
+!/config/configurator-start.scene.toml
 
 # Versioned, offline planetary assets only. Local textures and fonts stay out.
 !/docs/planetary-markers.md

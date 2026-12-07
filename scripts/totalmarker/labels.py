@@ -100,10 +100,10 @@ def color_for(source_created_at, now, warning, colors):
 
 
 def render_product(existing, prefix, timestamp, now, warning, colors, *,
-                   append=True, second_coordinate=-13):
+                   append=True, second_coordinate=-13, stale=False):
     if timestamp is not None and timestamp > now:
         timestamp = None
-    color = color_for(timestamp, now, warning, colors)
+    color = colors[2] if stale else color_for(timestamp, now, warning, colors)
     text = prefix + " " + (legacy_time(timestamp) if timestamp is not None else "UNKNOWN")
     lines, found, count, occupied = [], False, 0, set()
     for line in existing.splitlines(keepends=True):
@@ -142,24 +142,24 @@ def render_cloud(existing, source_created_at, now, warning, colors, *, append=Tr
                           colors, append=append, second_coordinate=-13)
 
 
-def render_volcano(existing, successful_at, now, warning, colors, *, append=True):
+def render_volcano(existing, successful_at, now, warning, colors, *, append=True, stale=False):
     return render_product(existing, VOLCANO_PREFIX, successful_at, now, warning,
-                          colors, append=append, second_coordinate=-13)
+                          colors, append=append, second_coordinate=-13, stale=stale)
 
 
-def render_quake(existing, successful_at, now, warning, colors, *, append=True):
+def render_quake(existing, successful_at, now, warning, colors, *, append=True, stale=False):
     return render_product(existing, QUAKE_PREFIX, successful_at, now, warning,
-                          colors, append=append, second_coordinate=-13)
+                          colors, append=append, second_coordinate=-13, stale=stale)
 
 
-def render_storm(existing, successful_at, now, warning, colors, *, append=True):
+def render_storm(existing, successful_at, now, warning, colors, *, append=True, stale=False):
     return render_product(existing, STORM_PREFIX, successful_at, now, warning,
-                          colors, append=append, second_coordinate=-13)
+                          colors, append=append, second_coordinate=-13, stale=stale)
 
 
-def render_norad(existing, successful_at, now, warning, colors, *, append=True):
+def render_norad(existing, successful_at, now, warning, colors, *, append=True, stale=False):
     return render_product(existing, NORAD_PREFIX, successful_at, now, warning,
-                          colors, append=append, second_coordinate=-13)
+                          colors, append=append, second_coordinate=-13, stale=stale)
 
 
 def _aurora_label(fs, settings, now):
@@ -296,6 +296,26 @@ def marker_timestamp(record):
     return success_at(record)
 
 
+def _quake_stale(record, settings, now):
+    from .quake_geojson import feed_freshness
+    return feed_freshness(record.get("feed_generated_at"), now,
+                          settings.quake.interval) != "current"
+
+
+
+def _storm_stale(record, now):
+    cutoff = record.get("source_valid_until_at")
+    return bool(record.get("provider_failures") or (cutoff is not None and now > cutoff))
+
+
+
+def _volcano_stale(record, now):
+    from .features.volcano import WEEKLY_MAX_AGE
+    cutoff = record.get("coverage_end_at")
+    return cutoff is not None and now > cutoff + WEEKLY_MAX_AGE
+
+
+
 def refresh_all(existing, state, settings, now, *, fs, append_product=None):
     """Re-age configured rows without changing their saved update timestamps."""
     products = state["products"]
@@ -313,8 +333,17 @@ def refresh_all(existing, state, settings, now, *, fs, append_product=None):
         rows += (("norad", render_norad,
                   marker_timestamp(products.get("norad", {})), settings.norad.warning),)
     for product, render, timestamp, warning in rows:
+        stale = {}
+        if product == "quake":
+            stale = {"stale": _quake_stale(products.get("quake", {}), settings, now)}
+        elif product == "storm":
+            stale = {"stale": _storm_stale(products.get("storm", {}), now)}
+        elif product == "volcano":
+            stale = {"stale": _volcano_stale(products.get("volcano", {}), now)}
+        elif product == "norad":
+            stale = {"stale": bool(products.get("norad", {}).get("partial_ids"))}
         existing = render(existing, timestamp, now, warning, settings.colors,
-                          append=product == append_product)
+                          append=product == append_product, **stale)
     return refresh_aurora(fs, existing, settings, now)
 
 
@@ -375,6 +404,14 @@ def write_labels(fs, settings, text, state, *, now=None):
                              ("volcano", VOLCANO_PREFIX), ("norad", NORAD_PREFIX)):
             severities[prefix] = freshness(marker_timestamp(products.get(name, {})),
                                            now, getattr(settings, name).warning)
+        if _quake_stale(products.get("quake", {}), settings, now):
+            severities[QUAKE_PREFIX] = 2
+        if _storm_stale(products.get("storm", {}), now):
+            severities[STORM_PREFIX] = 2
+        if _volcano_stale(products.get("volcano", {}), now):
+            severities[VOLCANO_PREFIX] = 2
+        if products.get("norad", {}).get("partial_ids"):
+            severities[NORAD_PREFIX] = 2
         disabled = {
             prefix for prefix, active in (
                 (NORAD_PREFIX, settings.norad.enabled),

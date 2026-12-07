@@ -66,7 +66,7 @@ With no command, an interactive terminal opens management.
 Redirected input or output prints usage instead.
 
 Explore and configure
-  config       Open the scene studio; save and selection are separate
+  config       Edit an Xplanet 2 scene; use --legacy-1.6 for the 1.x studio
   preview      Render one custom Earth frame or the active v2 scene
                Legacy preview size: 1920x1080
                Output: output/preview/earth-manual.png
@@ -84,7 +84,7 @@ Control the desktop
   start        Start the launchd-owned foreground display
   stop         Remove desktop job; stop normal/configured Xplanet processes
                Includes matching finite renders
-  restart      Stop, wait for exit, then start one display
+  restart      Replace the desktop; a managed v2 restart waits for new frames
                --cleanup previews and confirms manual wallpaper cleanup first
   earth        Select the current month's configured Earth map link
 
@@ -117,9 +117,8 @@ Detailed help: install --help, update --help, config --help, config --guide,
                setup --help, health --help, diagnostics --help,
                log-view --help, log-trim --help, cleanup --help
 Bare config offers one-time setup in an interactive terminal.
-Use config --prepare to set up the isolated scene studio separately.
-For planetary examples, open Stock scenes in the studio or see
-docs/configurator/stock-scenes.md.
+Use config --prepare to set up the isolated editor separately.
+For planetary examples, see docs/configurator/stock-scenes.md.
 NORAD and eclipse need opt-in and separate Earth display settings. Interactive
 setup offers a first refresh when enabled and includes them in the selected
 automation. See the optional overlays in
@@ -131,6 +130,8 @@ Workflow notes (macOS)
   or virtual environment; it delegates to xp-setup.sh and prompts before
   file preparation, live marker refresh and launchd activation.
   setup --dry-run and setup --check inspect directory preparation only.
+  setup --defaults prepares files without prompts, refreshes or launchd.
+  Xplanet 2 install --defaults also uses that preparation mode.
   setup --check-handoff DIR checks a scene bundle without preparing files
   or changing jobs.
 
@@ -148,7 +149,8 @@ Workflow notes (macOS)
   Stop removes that job and stops this
   user's processes named xplanet or by the trusted xp.def renderer, including
   matching finite renders. Historical scene names are not signal targets.
-  Restart waits for that stop before starting one display.
+  A managed v2 restart waits for a complete replacement frame batch before
+  stopping the old display; a legacy restart stops before it starts.
 USAGE
 }
 
@@ -183,9 +185,14 @@ case "$switch" in
     install) load_helpers install build-options v2-policy ;;
     update) load_helpers display update build-options ;;
     preview|render|start|stop|earth) load_helpers display ;;
-    --v2-renderer-path) load_helpers v2-policy ;;
+    --v2-renderer-path|--v2-configurator-context) load_helpers v2-policy ;;
     cleanup) load_helpers display wallpaper-cleanup ;;
-    health) [[ "${2:-}" != --wallpaper ]] || load_helpers wallpaper-cleanup ;;
+    health)
+        case "${2:-}" in
+            --desktop) load_helpers display ;;
+            --wallpaper) load_helpers wallpaper-cleanup ;;
+        esac
+        ;;
     restart)
         if (( $# > 1 )); then
             [[ $# == 2 && "$2" == --cleanup ]] || fail "restart accepts only --cleanup"
@@ -249,6 +256,20 @@ case "$switch" in
         v2_load_policy
         print -r -- "${XPLANET_BIN:A}"
         ;;
+    --v2-configurator-context)
+        [[ $# == 1 ]] || fail "--v2-configurator-context takes no arguments"
+        v2_desktop_requested || fail "this checkout has not opted into v2 TOML scenes"
+        v2_desktop_command
+        # Read-only: use the same policy and verified selection as the desktop.
+        # A stock scene is in the installed keg, not an editable project file.
+        if [[ "$V2_SCENE_ROOT" != "$project_root" ]]; then
+            print -rl -- "${XPLANET_BIN:A}" stock
+        elif [[ -n "$V2_REACTIVE" ]]; then
+            print -rl -- "${XPLANET_BIN:A}" reactive "$V2_SCENE"
+        else
+            print -rl -- "${XPLANET_BIN:A}" project "$V2_SCENE"
+        fi
+        ;;
     preview)
         shift
         if v2_desktop_requested; then
@@ -308,11 +329,15 @@ case "$switch" in
         ;;
     health)
         shift
-        if [[ "${1:-}" == --wallpaper ]]; then
+        if [[ "${1:-}" == --desktop ]]; then
+            (( $# == 1 )) || fail "health --desktop must be used on its own"
+            desktop_frame_health
+        elif [[ "${1:-}" == --wallpaper ]]; then
             (( $# == 1 )) || fail "health --wallpaper must be used on its own"
             wallpaper_cleanup_python health
         elif [[ $# == 1 && ( "$1" == --help || "$1" == -h ) ]]; then
             "$script_dir/run-totalmarker" health "$@" || exit $?
+            print -- 'macOS only: xplanet.sh health --desktop reports the managed desktop frame status.'
             print -- 'macOS only: xplanet.sh health --wallpaper reports gallery and cache storage.'
         else
             "$script_dir/run-totalmarker" health "$@"

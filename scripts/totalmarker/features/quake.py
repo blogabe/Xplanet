@@ -13,7 +13,8 @@ from ..http import Fetcher, conditional_validators, store_validators
 from ..labels import read_labels, quake_timestamp, refresh_all
 from ..quake_cluster_art import ASSET_LIMIT, MARKER_HEADER, cluster_layer
 from ..quake_clusters import MEMBER_MAGNITUDE, find_clusters
-from ..quake_geojson import parse_geojson, render_body, render_marker
+from ..quake_geojson import (feed_freshness, feed_max_age, parse_geojson, render_body,
+                            render_marker, validate_generation)
 from ..state import load_state, MarkerPublisher, recover_pending
 from .clouds import modified_time
 
@@ -163,12 +164,17 @@ def run(fs, settings, *, fetcher=None, now=None):
         valid_existing = (existing_hash is not None
                           and existing_hash == record.get("marker_sha256"))
         key = _source_key(fs, options)
-        matching = valid_existing and record.get("source_key") == key
+        matching = (valid_existing and record.get("source_key") == key
+                    and feed_freshness(record.get("feed_generated_at"), now,
+                                       options.interval) == "current")
         existing_cluster = None
+        cluster_generation = record.get("cluster_feed_generated_at", record.get("feed_generated_at"))
         cluster_warning = None
         if options.clusters_enabled or "cluster_marker_sha256" in record:
             try:
                 existing_cluster = _read_cluster_marker(fs)
+                if _matches_cluster(existing_cluster, record) and cluster_generation is not None:
+                    record.setdefault("cluster_feed_generated_at", cluster_generation)
             except StorageError as error:
                 cluster_warning = str(error)
             if options.clusters_enabled:
@@ -203,6 +209,7 @@ def run(fs, settings, *, fetcher=None, now=None):
                                             "application/octet-stream"}:
                         raise FeedError("Quake response has an unsupported content type")
                     events, generated_at = parse_geojson(response.body, options.minimum)
+                    validate_generation(generated_at, now, options.interval)
                     body = render_body(events, options)
                     cluster_response = response
                     body_hash = hashlib.sha256(body).hexdigest()
@@ -235,6 +242,16 @@ def run(fs, settings, *, fetcher=None, now=None):
                 outcome, message, marker = "failed", str(error), None
                 record.clear()
                 record.update(before_attempt)
+        # A verified last good layer may survive a short outage, but not
+        # indefinitely. Never clear a file that the state cannot prove we own.
+        retire_after = max(feed_max_age(options.interval), 2 * options.warning)
+        generated = record.get("feed_generated_at")
+        expired = outcome == "failed" and generated is not None and now - generated > retire_after
+        if expired and valid_existing and record.get("count", 0):
+            marker = render_marker(b"", now)
+            record.update(marker_sha256=hashlib.sha256(marker).hexdigest(),
+                          body_sha256=hashlib.sha256(b"").hexdigest(), count=0)
+            message += "; expired quake markers withdrawn"
         if outcome != "failed" and (marker is not None or valid_existing):
             record["successful_at"] = now
         finish(record, now, outcome, message, attempt)
@@ -248,6 +265,7 @@ def run(fs, settings, *, fetcher=None, now=None):
         # and ordinary marker publication have all succeeded. Disabling the
         # optional layer does not depend on a healthy feed.
         cluster_before = copy.deepcopy(record)
+        cluster_replaced = False
         if cluster_warning is None:
             try:
                 if options.clusters_enabled and outcome != "failed" and cluster_response is not None:
@@ -258,6 +276,8 @@ def run(fs, settings, *, fetcher=None, now=None):
                     changed, cluster_warning = _publish_cluster(
                         fs, record, existing_cluster, cluster_marker, assets, len(groups))
                     record.pop("cluster_pending", None)
+                    record["cluster_feed_generated_at"] = generated_at
+                    cluster_replaced = True
                     if changed and outcome != "changed":
                         outcome, message = "changed", "Changed valid quake clusters published"
                 elif not_modified and options.clusters_enabled and "cluster_retired_assets" in record:
@@ -273,6 +293,17 @@ def run(fs, settings, *, fetcher=None, now=None):
                         MARKER_HEADER if existing_cluster is not None else None, {}, None)
             except (FeedError, StorageError) as error:
                 cluster_warning = str(error)
+        if (options.clusters_enabled and cluster_generation is not None
+                and now - cluster_generation > retire_after
+                and not cluster_replaced
+                and record.get("cluster_count", 0) and _matches_cluster(existing_cluster, record)):
+            try:
+                _, prune_warning = _publish_cluster(
+                    fs, record, existing_cluster, MARKER_HEADER, {}, 0)
+                cluster_warning = cluster_warning or prune_warning
+                message += "; expired quake clusters withdrawn"
+            except StorageError as error:
+                cluster_warning = str(error)
         if cluster_warning:
             record["cluster_warning"] = cluster_warning
             message += f"; quake clusters: {cluster_warning}"
@@ -280,6 +311,7 @@ def run(fs, settings, *, fetcher=None, now=None):
             record.pop("cluster_warning", None)
         if not options.clusters_enabled:
             record.pop("cluster_pending", None)
+            record.pop("cluster_feed_generated_at", None)
         if record != cluster_before or outcome != record.get("last_outcome"):
             finish(record, now, outcome, message, attempt)
             publisher.publish(state, None)

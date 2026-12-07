@@ -4,7 +4,7 @@ import Foundation
 
 /// Used as an invalidation hint, not as proof that two textures have the same
 /// bytes. The warm cache verifies actual source bytes independently.
-struct FileIdentity: Equatable {
+struct FileIdentity: Equatable, Sendable {
     let device: dev_t
     let inode: ino_t
     let size: off_t
@@ -13,9 +13,9 @@ struct FileIdentity: Equatable {
     let ctimeSeconds: Int
     let ctimeNanos: Int
 
-    static func read(_ path: String) -> Self? {
+    static func read(_ path: String, noFollow: Bool = false) -> Self? {
         var value = stat()
-        let status = path.withCString { fstatat(AT_FDCWD, $0, &value, 0) }
+        let status = path.withCString { fstatat(AT_FDCWD, $0, &value, noFollow ? AT_SYMLINK_NOFOLLOW : 0) }
         guard status == 0 && (value.st_mode & S_IFMT) == S_IFREG else { return nil }
         return Self(device: value.st_dev, inode: value.st_ino, size: value.st_size,
                     mtimeSeconds: value.st_mtimespec.tv_sec, mtimeNanos: value.st_mtimespec.tv_nsec,

@@ -151,10 +151,9 @@ class QuakeClusterTests(Sandbox):
         before = self.fs.read(QUAKE_CLUSTER_MARKER)
         malformed_small = feature("small", 3.5, lon=181)
         for i, (data, warning) in enumerate((
-                (feed(feature("large", 7.1), generated=None), "generation time"),
                 (feed(feature("large", 7.2), malformed_small), "longitude"),
                 (feed(feature("large", 7.3), feature("anchor", 4.5),
-                      *(feature(f"small-{i}", 3.1) for i in range(1024))), "drawing size")), 1):
+                      *(feature(f"small-{i}", 3.1) for i in range(1024))), "drawing size")), 2):
             with self.subTest(warning=warning):
                 result = run(self.fs, settings, fetcher=Fetcher(ScriptedTransport(response(data))),
                              now=NOW + i)
@@ -169,6 +168,20 @@ class QuakeClusterTests(Sandbox):
         self.assertIn("drawing size", record["cluster_warning"])
         self.assertNotIn("last_error", record)
         self.assertIn(b'"cluster_warning"', self.fs.read(settings.log))
+
+    def test_an_independently_stale_cluster_layer_does_not_outlive_the_healthy_quake_feed(self):
+        settings = self.toml_config(ON + "minimum_magnitude = 5.0\n")
+        data = feed(feature("a", 4.5), feature("b", 3), feature("c", 3))
+        run(self.fs, settings, fetcher=Fetcher(ScriptedTransport(response(data))), now=NOW)
+        self.assertIn(b"3 quakes", self.fs.read(QUAKE_CLUSTER_MARKER))
+        late = NOW + 2 * settings.quake.warning + 1
+        broken_optional = feed(feature("large", 7.2), feature("small", 3.5, lon=181),
+                               generated=late * 1000)
+        result = run(self.fs, settings,
+                     fetcher=Fetcher(ScriptedTransport(response(broken_optional))), now=late)
+        self.assertEqual((result.outcome, result.count, result.cluster_count), ("changed", 1, 0))
+        self.assertIn(b'"7.2"', self.fs.read(settings.quake.marker))
+        self.assertNotIn(b"3 quakes", self.fs.read(QUAKE_CLUSTER_MARKER))
 
     def test_unmanaged_cluster_file_does_not_block_fetch_or_quake_publish(self):
         settings = self.toml_config(ON)

@@ -58,11 +58,17 @@ def main():
         "--renderer",
         help="Explicit local Xplanet executable; otherwise use literal project setting, PATH or standard Homebrew locations",
     )
+    parser.add_argument(
+        "--legacy-1.6",
+        dest="legacy_1_6",
+        action="store_true",
+        help="Open the 1.x studio with a 1.x renderer.",
+    )
     inputs = parser.add_mutually_exclusive_group()
     inputs.add_argument(
         "--view",
         type=Path,
-        help="Reopen a generated named .conf/.def or legacy scene directory as a snapshot.",
+        help="Open a generated .conf/.def or legacy directory in the 1.x studio.",
     )
     inputs.add_argument(
         "--scene",
@@ -77,6 +83,8 @@ def main():
     args = parser.parse_args()
     if args.project_root is not None and args.scene is None:
         parser.error("--project-root is only available with --scene.")
+    if args.legacy_1_6 and args.scene is not None:
+        parser.error("--legacy-1.6 cannot open a TOML or JSON scene.")
     if args.guide:
         from .guide import read_guide
 
@@ -88,19 +96,20 @@ def main():
             return 2
     if not sys.stdin.isatty() or not sys.stdout.isatty():
         parser.error("The configurator requires an interactive terminal.")
-    if args.scene is not None:
+    if not args.legacy_1_6 and args.view is None:
         from .declarative_ui import run_editor
-        from .renderer_discovery import discover_authored
+        from .renderer_discovery import default_authored_context, discover_authored
 
-        renderer, note = discover_authored(args.root.resolve(), args.renderer)
+        root = args.root.resolve()
         try:
-            return run_editor(
-                args.scene,
-                renderer,
-                note,
-                project_root=args.project_root,
-                launcher_root=args.root.resolve(),
-            )
+            if args.scene is None:
+                scene, renderer, note = default_authored_context(root, args.renderer)
+                asset_root = root
+            else:
+                scene = args.scene
+                renderer, note = discover_authored(root, args.renderer)
+                asset_root = args.project_root
+            return run_editor(scene, renderer, note, project_root=asset_root, launcher_root=root)
         except (OSError, ValueError) as exc:
             from .resources import safe
 
@@ -119,6 +128,7 @@ def main():
     from .renderer_discovery import discover
 
     renderer, renderer_note = discover(args.root.resolve(), args.renderer)
+    renderer_note = "The 1.x studio requires a 1.x renderer. " + renderer_note
     workspace = Workspace()
     app = None
     try:

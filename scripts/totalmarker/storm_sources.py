@@ -2,7 +2,7 @@
 
 NHC supplies AL/EP/CP current positions plus ATCF best and official forecasts.
 JTWC RSS discovers WP/Indian/Southern warning text and KMZ best-track history.
-Missing or stale coverage invalidates the entire snapshot.
+Each agency must prove its own coverage before contributing to the layer.
 """
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
@@ -30,7 +30,9 @@ NHC_INDEX = "https://www.nhc.noaa.gov/CurrentStorms.json"
 JTWC_RSS = "https://www.metoc.navy.mil/jtwc/rss/jtwc.rss"
 NHC_ATCF = "https://ftp.nhc.noaa.gov/atcf/"
 JTWC_ADVISORIES = {"abpw": "abpwweb.txt", "abio": "abioweb.txt"}
-REQUIRED_GROUPS = frozenset({"nhc", "jtwc_west", "jtwc_indian", "jtwc_south"})
+PROVIDER_GROUPS = {"nhc": frozenset({"nhc"}),
+                   "jtwc": frozenset({"jtwc_west", "jtwc_indian", "jtwc_south"})}
+REQUIRED_GROUPS = frozenset().union(*PROVIDER_GROUPS.values())
 NHC_ID = re.compile(r"^(AL|EP|CP)([0-9]{2})(20[0-9]{2})$")
 JTWC_FILE = re.compile(r"^(wp|io|sh)([0-9]{2})([0-9]{2})web\.txt$")
 POSITION = re.compile(r"\b([0-9]{1,2}(?:\.[0-9]+)?)([NS])\s+([0-9]{1,3}(?:\.[0-9]+)?)([EW])\b")
@@ -591,13 +593,16 @@ def _reconcile_jtwc(
     return tuple(invest.storm for invest in advisory_invests)
 
 
-def collect_snapshot(fetcher, *, now, timeout=30, max_bytes=16 * 1024 * 1024):
+def _bound_get(fetcher, timeout, max_bytes):
     def get(url, limit=max_bytes):
         response = fetcher.fetch(url, timeout=timeout, max_bytes=limit)
         if response.status != 200:
             raise FeedError("Storm source unexpectedly returned not-modified")
         return response
+    return get
 
+
+def _read_nhc(get):
     nhc_response = get(NHC_INDEX, 2 * 1024 * 1024)
     try:
         index = json.loads(nhc_response.body)
@@ -605,13 +610,11 @@ def collect_snapshot(fetcher, *, now, timeout=30, max_bytes=16 * 1024 * 1024):
         raise FeedError("Storm NHC active index is invalid JSON") from None
     if not isinstance(index, dict) or not isinstance(index.get("activeStorms"), list):
         raise FeedError("Storm NHC active index lacks its storm list")
-    jtwc_response = get(JTWC_RSS, 2 * 1024 * 1024)
-    discovered, source_times, advisory_urls = parse_jtwc_rss(jtwc_response.body)
-    rss_times = source_times.copy()
-    deadlines = []
-    for group, at in source_times.items():
-        _fresh(at, now, 12 * 3600, group + " RSS")
-        deadlines.append(at + 12 * 3600)
+    return nhc_response, index
+
+
+def _collect_nhc(get, now, nhc_response, index):
+    source_times, deadlines = {}, []
     storms, nhc_times = [], []
     for item in index["activeStorms"]:
         if not isinstance(item, dict):
@@ -646,6 +649,18 @@ def collect_snapshot(fetcher, *, now, timeout=30, max_bytes=16 * 1024 * 1024):
         source_times["nhc"] = _http_stamp(nhc_response.headers.get("date"))
     _fresh(source_times["nhc"], now, 30 * 3600, "NHC index")
     deadlines.append(source_times["nhc"] + 30 * 3600)
+    snapshot = StormSnapshot(tuple(storms), tuple(source_times.items()), True, min(deadlines))
+    return validate_snapshot(snapshot, required_groups=PROVIDER_GROUPS["nhc"])
+
+
+def _collect_jtwc(get, now, jtwc_response):
+    discovered, source_times, advisory_urls = parse_jtwc_rss(jtwc_response.body)
+    rss_times = source_times.copy()
+    deadlines = []
+    for group, at in source_times.items():
+        _fresh(at, now, 12 * 3600, group + " RSS")
+        deadlines.append(at + 12 * 3600)
+    storms = []
     warning_codes = set()
     formation_alerts: dict[str, FormationAlert] = {}
     for product in discovered:
@@ -696,6 +711,30 @@ def collect_snapshot(fetcher, *, now, timeout=30, max_bytes=16 * 1024 * 1024):
         advisory_invests.extend(AdvisoryInvest(invest, kind.upper()) for invest in advisory.invests)
     storms.extend(_reconcile_jtwc(warning_codes, advisory_codes, final_codes,
                                   formation_alerts, advisory_invests, advisory_promotions))
-    snapshot = StormSnapshot(tuple(storms), tuple(sorted(source_times.items())),
-                             True, min(deadlines))
+    snapshot = StormSnapshot(tuple(storms), tuple(sorted(source_times.items())), True,
+                             min(deadlines))
+    return validate_snapshot(snapshot, required_groups=PROVIDER_GROUPS["jtwc"])
+
+
+def collect_provider(provider, fetcher, *, now, timeout=30, max_bytes=16 * 1024 * 1024):
+    get = _bound_get(fetcher, timeout, max_bytes)
+    if provider == "nhc":
+        return _collect_nhc(get, now, *_read_nhc(get))
+    if provider == "jtwc":
+        return _collect_jtwc(get, now, get(JTWC_RSS, 2 * 1024 * 1024))
+    raise ValueError("Unknown storm provider")
+
+
+def collect_snapshot(fetcher, *, now, timeout=30, max_bytes=16 * 1024 * 1024):
+    """Require proof of complete worldwide coverage for a first publication."""
+    get = _bound_get(fetcher, timeout, max_bytes)
+    nhc = _read_nhc(get)
+    jtwc = get(JTWC_RSS, 2 * 1024 * 1024)
+    providers = (
+        ("nhc", _collect_nhc(get, now, *nhc)),
+        ("jtwc", _collect_jtwc(get, now, jtwc)),
+    )
+    snapshot = StormSnapshot(tuple(storm for _, snap in providers for storm in snap.storms),
+        tuple(sorted(entry for _, snap in providers for entry in snap.source_times)),
+        True, min(snap.valid_until_at for _, snap in providers), providers)
     return validate_snapshot(snapshot, required_groups=REQUIRED_GROUPS)

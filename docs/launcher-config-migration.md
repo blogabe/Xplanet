@@ -60,6 +60,15 @@ mode, if a scaled macOS backing exceeds the render budget, the presenter
 renders at the logical display size when that fits. The wallpaper still
 fills the display; this is not native 8K rendering.
 
+Alternatively, set `fit = "contain"` under `[desktop]` to center the
+authored aspect ratio on each macOS display without cropping or stretching.
+For example, a 2:1 scene fills an ultrawide display vertically and leaves
+equal side margins (within one drawable pixel). The desktop uses the
+display's logical size for its labels, then renders them at the fitted pixel
+density. Use either `fit` or `placement`, not both. Centered fit needs the
+matching renderer and presenter, uses one-shot PNG, and is not available
+with `reactive_policy`. It does not change authored previews or exports.
+
 The default desktop transport is one-shot PNG. Set
 `transport = "warm-png"` under the `[desktop]` table to opt into the persistent CPU worker.
 `warm-rgbx` is also available for canvases within the negotiated frame

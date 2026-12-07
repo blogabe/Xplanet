@@ -440,7 +440,8 @@ A fresh install selects xplanet2. An existing 1.6.2 setup is not migrated.
 Interactive: review preselected features; Space toggles, Enter continues.
 Fresh installs show Xplanet capabilities with sensible defaults. PNG is required
 for macOS wallpaper. Updates preserve choices from the installed Homebrew receipt.
---defaults      Explicitly select formula defaults (also for noninteractive install).
+--defaults      Select formula defaults. Xplanet 2 runs noninteractive preparation
+                without any refresh, job registration or desktop start.
 --keep-options  Keep the current Homebrew receipt choices without a menu.
 FORMULA OPTIONS Exact --with/--without flags from brew options blogabe/xplanet/xplanet.
                 These select from formula defaults, not from personal preferences.

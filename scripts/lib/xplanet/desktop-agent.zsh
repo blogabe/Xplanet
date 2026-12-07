@@ -1,3 +1,27 @@
+# These are the only labels managed by the same desktop lifecycle lock.
+desktop_label_valid() { [[ "$1" == local.xplanet.desktop || "$1" == local.xplanet.desktop.alt ]]; }
+desktop_token_valid() {
+    [[ "$1" =~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' ]]
+}
+desktop_status_file() {
+    desktop_label_valid "$1" || fail "invalid desktop launch slot"
+    desktop_runtime_directory
+    REPLY="$REPLY/$1.status.plist"
+}
+
+# No pointer file is trusted. A sole loaded registration identifies the slot;
+# both loaded outside a locked transaction means an interrupted handoff.
+desktop_find_loaded_slot() {
+    local slot found=''
+    for slot in local.xplanet.desktop local.xplanet.desktop.alt; do
+        if launchctl print "$desktop_domain/$slot" >/dev/null 2>&1; then
+            [[ -z "$found" ]] || return 2
+            found="$slot"
+        fi
+    done
+    REPLY=${found:-local.xplanet.desktop}
+}
+
 # The desktop plist lives in the standard per-user LaunchAgents directory so
 # macOS Background Task Management recognizes it, even for an explicit bootstrap
 # from a terminal. It is never a login trigger and never respawns the renderer.
@@ -22,7 +46,7 @@ desktop_agent_paths() {
 # plist (which could hide KeepAlive, RunAtLoad or another launch trigger).
 # REPLY is the owning checkout; this never sources that checkout's configuration.
 desktop_plist_owner() {
-    local file="$1" root keys mode before after
+    local file="$1" root keys mode before after argc token=''
     [[ -f "$file" && ! -L "$file" && -O "$file" && "${file:A}" == "$file" ]] || return 1
     mode=$(/usr/bin/stat -f %Lp "$file") || return 1
     (( (8#$mode & 8#22) == 0 )) || return 1
@@ -38,9 +62,16 @@ desktop_plist_owner() {
         /usr/bin/plutil -remove WorkingDirectory -o - - 2>/dev/null |
         /usr/bin/plutil -convert json -o - - 2>/dev/null) || return 1
     [[ "$keys" == '{}' ]] || return 1
+    argc=$(/usr/bin/plutil -extract ProgramArguments raw -expect array -o - "$file" 2>/dev/null) || return 1
     [[ "$(/usr/bin/plutil -extract Label raw -expect string -o - "$file")" == "$desktop_label" &&
-       "$(/usr/bin/plutil -extract ProgramArguments raw -expect array -o - "$file")" == 2 &&
        "$(/usr/bin/plutil -extract ProgramArguments.0 raw -expect string -o - "$file")" == /bin/zsh ]] || return 1
+    if [[ "$argc" == 4 ]]; then
+        [[ "$(/usr/bin/plutil -extract ProgramArguments.2 raw -expect string -o - "$file")" == "$desktop_label" ]] || return 1
+        token=$(/usr/bin/plutil -extract ProgramArguments.3 raw -expect string -o - "$file") || return 1
+        desktop_token_valid "$token" || return 1
+    else
+        [[ "$argc" == 2 && "$desktop_label" == local.xplanet.desktop ]] || return 1
+    fi
     root=$(/usr/bin/plutil -extract WorkingDirectory raw -expect string -o - "$file") || return 1
     [[ -n "$root" && "$root" == /* && "$root" != *[[:cntrl:]]* && "${root:A}" == "$root" && -d "$root" && -O "$root" ]] || return 1
     [[ "$(/usr/bin/plutil -extract ProgramArguments.1 raw -expect string -o - "$file")" == "$root/scripts/lib/xplanet/desktop.zsh" &&
@@ -49,6 +80,7 @@ desktop_plist_owner() {
     after=$(/usr/bin/stat -f '%d:%i:%u:%p:%z:%m:%c:%l' "$file") || return 1
     [[ "$before" == "$after" && ! -L "$file" ]] || return 1
     REPLY="$root"
+    desktop_plist_token="$token"
 }
 
 # Do not infer an active job merely from an installed or registered plist.
@@ -86,10 +118,18 @@ desktop_job_owned() {
     done <<< "$1"
     [[ "$in_arguments" == false && "$program" == /bin/zsh &&
        -n "$working" && "$working" == /* && "$working" != *[[:cntrl:]]* && "${working:A}" == "$working" &&
-       ${#arguments} == 2 && "$arguments[1]" == /bin/zsh && "$arguments[2]" == "$working/scripts/lib/xplanet/desktop.zsh" &&
+       ( ${#arguments} == 2 || ${#arguments} == 4 ) &&
+       "$arguments[1]" == /bin/zsh && "$arguments[2]" == "$working/scripts/lib/xplanet/desktop.zsh" &&
        ( "$path_value" == "$desktop_plist" || "$path_value" == "$working/.state/xplanet/desktop.plist" ) ]] || return 1
     desktop_plist_owner "$path_value" && [[ "$REPLY" == "$working" ]] || return 1
+    if [[ -n "$desktop_plist_token" ]]; then
+        [[ ${#arguments} == 4 && "$arguments[3]" == "$desktop_label" &&
+            "$arguments[4]" == "$desktop_plist_token" ]] || return 1
+    else
+        [[ ${#arguments} == 2 ]] || return 1
+    fi
     desktop_job_path="$path_value"
+    desktop_job_token="$desktop_plist_token"
     REPLY="$working"
 }
 
@@ -193,11 +233,17 @@ desktop_agent_preflight() {
 
 desktop_agent_prepare() (
     desktop_agent_preflight "${1:-}"
+    local token=${2:-}
+    if [[ -n "$token" ]]; then
+        desktop_token_valid "$token" || fail "invalid desktop handoff generation"
+        ! launchctl print "$desktop_domain/$desktop_label" >/dev/null 2>&1 ||
+            fail "desktop candidate slot is already loaded"
+    fi
     local temporary before='' after mode=600 directory
     if [[ -e "$desktop_plist" ]]; then
         [[ "${1:-}" != recover ]] || fail "desktop plist appeared during recovery"
         local reuse=false
-        [[ "$REPLY" != "$project_root" ]] || reuse=true
+        [[ "$REPLY" != "$project_root" || -n "$token" ]] || reuse=true
         before=$(/usr/bin/stat -f '%d:%i:%u:%p:%z:%m:%c:%l' "$desktop_plist") || fail "cannot inspect desktop plist"
         mode=$(/usr/bin/stat -f %Lp "$desktop_plist") || fail "cannot inspect desktop plist permissions"
     fi
@@ -222,6 +268,12 @@ desktop_agent_prepare() (
     /usr/bin/plutil -replace StandardOutPath -string "$project_root/logs/xplanet.log" "$temporary" &&
     /usr/bin/plutil -replace StandardErrorPath -string "$project_root/logs/xplanet-error.log" "$temporary" &&
     chmod "$mode" "$temporary" || fail "cannot write desktop plist"
+    if [[ -n "$token" ]]; then
+        /usr/bin/plutil -replace Label -string "$desktop_label" "$temporary" &&
+        /usr/bin/plutil -insert ProgramArguments.2 -string "$desktop_label" "$temporary" &&
+        /usr/bin/plutil -insert ProgramArguments.3 -string "$token" "$temporary" ||
+            fail "cannot write desktop candidate identity"
+    fi
     desktop_plist_owner "$temporary" && [[ "$REPLY" == "$project_root" ]] || fail "generated desktop plist did not validate"
     if [[ -n "$before" ]]; then
         desktop_plist_owner "$desktop_plist" || fail "desktop plist changed during preparation"

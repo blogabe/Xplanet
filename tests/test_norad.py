@@ -644,6 +644,37 @@ name_contains = "SOYUZ"
         self.assertEqual((self.fs.read(settings.norad.satellite),
                           self.fs.read(settings.norad.satellite + ".tle")), before_pair)
 
+    def test_failed_catalog_does_not_block_other_object_and_only_expired_rows_retire(self):
+        settings = self.options(catalog_ids="25544,20580")
+        lines = SAMPLE.decode("ascii").splitlines()
+        second = ["HUBBLE"]
+        for i, old in enumerate(lines[1:]):
+            changed = old[:2] + "20580" + old[7:68]
+            if i == 0:
+                epoch = float(changed[20:32])
+                changed = changed[:20] + f"{epoch + 2:012.8f}" + changed[32:]
+            checksum = sum(int(ch) if ch.isdigit() else ch == "-" for ch in changed) % 10
+            second.append(changed + str(checksum))
+        ahead_tle = ("\n".join(second) + "\n").encode("ascii")
+        nearer_tle = ahead_tle.replace(b"HUBBLE", b"Hubble")
+        age = settings.norad.max_age
+        start = EPOCH + age - 100
+        transport = ScriptedTransport(Response(200, {}, SAMPLE),
+                                      Response(200, {}, ahead_tle),
+                                      Response(403, {}, b"Forbidden"),
+                                      Response(200, {}, nearer_tle))
+        client = Fetcher(transport)
+        first = run(self.fs, settings, fetcher=client, now=start)
+        self.assertEqual((first.outcome, first.count), ("changed", 2))
+        result = run(self.fs, settings, fetcher=client, now=start + 8000)
+        self.assertEqual((result.outcome, result.count, result.successful_at),
+                         ("failed", 1, start))
+        self.assertEqual(len(transport.calls), 4)
+        self.assertIn("NORAD 25544", result.message)
+        self.assertEqual(self.fs.read(settings.norad.satellite + ".tle"), nearer_tle)
+        self.assertEqual(self.read_state(settings)["products"]["norad"]["partial_ids"], [25544])
+        self.assertIn(b"color=Red", self.fs.read(settings.labels))
+
     def test_disabled_and_unsupported_catalog(self):
         settings = self.toml_config()
         self.assertEqual(run(self.fs, settings).outcome, "disabled")
@@ -674,15 +705,16 @@ name_contains = "SOYUZ"
         first_now = EPOCH + settings.norad.max_age - 60
         first = run(self.fs, settings, fetcher=client, now=first_now)
         self.assertEqual(first.outcome, "changed")
-        before = self.fs.read(settings.norad.satellite + ".tle")
         second = run(self.fs, settings, fetcher=client, now=first_now + 120)
         self.assertEqual(second.outcome, "failed")
         self.assertEqual(len(transport.calls), 1)
+        self.assertIn("expired NORAD elements withdrawn", second.message)
+        self.assertEqual(self.fs.read(settings.norad.satellite + ".tle"), b"")
         second = run(self.fs, settings, fetcher=client, now=first_now + 8000)
         self.assertEqual(second.outcome, "failed")
         self.assertEqual(len(transport.calls), 2)
         self.assertEqual(second.successful_at, first.successful_at)
-        self.assertEqual(self.fs.read(settings.norad.satellite + ".tle"), before)
+        self.assertEqual(self.fs.read(settings.norad.satellite + ".tle"), b"")
 
     def test_prior_version_invalid_tle_cache_forces_fetch(self):
         settings = self.options()

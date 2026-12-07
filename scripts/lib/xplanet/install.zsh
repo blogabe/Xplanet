@@ -5,9 +5,39 @@ install_failed() {
     exit 1
 }
 
+# --defaults is limited to the chosen recipe and non-destructive preparation.
+# Do not send automatic "yes" answers through guided setup or Homebrew.
+install_brew() {
+    if [[ "${install_defaults:-false}" == true ]]; then
+        HOMEBREW_NO_ASK=1 GIT_TERMINAL_PROMPT=0 "$brew_bin" "$@" </dev/null
+    else
+        "$brew_bin" "$@"
+    fi
+}
+
+# brew formula is a developer command and can persistently enable developer
+# mode. Read the known tap's recipe without running a developer command.
+install_formula_path() {
+    local root directory name=$1
+    root=$(HOMEBREW_NO_AUTO_UPDATE=1 install_brew --repository blogabe/xplanet) || return 1
+    [[ "$root" == /* && -d "$root" ]] || return 1
+    for directory in "$root/Formula" "$root/HomebrewFormula" "$root"; do
+        [[ -d "$directory" ]] || continue
+        local candidate="$directory/$name"
+        [[ -f "$candidate" && ! -L "$candidate" && "${candidate:A}" == "${root:A}/"* ]] || return 1
+        print -r -- "$candidate"
+        return 0
+    done
+}
+
 install_xplanet() {
     local brew_bin prefix installed package_formula=blogabe/xplanet/xplanet package_binary=xplanet
-    local fresh_v2=false
+    local fresh_v2=false install_defaults=false
+    local -a setup_args
+    if [[ "${local_package:-v1}" == v2 && "${1:-}" == --defaults ]]; then
+        install_defaults=true
+        setup_args=(--defaults)
+    fi
     if [[ "${local_package:-v1}" == v2 ]]; then
         if ! v2_desktop_requested; then
             v2_fresh_checkout || fail "create a reviewed v2 TOML configuration before migrating this 1.6.2 setup"
@@ -21,7 +51,7 @@ install_xplanet() {
     brew_bin=$(command -v brew) || fail "Homebrew is required for install"
     [[ "$brew_bin" == /* && -x "$brew_bin" ]] || fail "Homebrew must be an executable on PATH"
     install_renderer "$@" || return $?
-    if [[ -t 0 && -t 1 ]]; then
+    if [[ "$install_defaults" == false && -t 0 && -t 1 ]]; then
         load_helpers python-runtime
         if (( ${+TOTALMARKER_PYTHON} )); then
             "$script_dir/run-totalmarker" --python-path || return
@@ -43,7 +73,7 @@ install_xplanet() {
         if [[ "$fresh_v2" == true ]]; then
             v2_initialize_stock_policy || return $?
         fi
-        XPLANET_V2_MANAGED_BIN="$prefix/bin/$package_binary" "$script_dir/xp-setup.sh"
+        XPLANET_V2_MANAGED_BIN="$prefix/bin/$package_binary" "$script_dir/xp-setup.sh" "${setup_args[@]}"
         return $?
     fi
     prefix=$("$brew_bin" --prefix "$package_formula") ||
@@ -52,15 +82,15 @@ install_xplanet() {
     installed="$prefix/bin/xplanet"
     [[ -x "$installed" ]] || install_failed "Homebrew Xplanet binary is not executable at $installed."
     print -- "Xplanet and Python installation steps finished. Continuing to setup."
-    XPLANET_INSTALLED_BIN="$installed" "$script_dir/xp-setup.sh"
+    XPLANET_INSTALLED_BIN="$installed" "$script_dir/xp-setup.sh" "${setup_args[@]}"
 }
 
 install_renderer() {
     local package_formula="${package_formula:-blogabe/xplanet/xplanet}"
     local formula_file="${package_formula:t}.rb"
-    "$brew_bin" tap blogabe/xplanet || install_failed "Could not add the Xplanet tap."
+    install_brew tap blogabe/xplanet || install_failed "Could not add the Xplanet tap."
     # The build menu loads the formula before install can grant item trust.
-    "$brew_bin" trust --formula "$package_formula" ||
+    install_brew trust --formula "$package_formula" ||
         install_failed "Could not trust the Xplanet formula; this Homebrew may not support 'brew trust --formula'."
     local prefix='' receipt='' formula_path='' formula_hash='' build_options_changed=false
     local -a build_options
@@ -72,7 +102,7 @@ install_renderer() {
         receipt="$prefix/INSTALL_RECEIPT.json"
     fi
     if [[ -z "$receipt" ]]; then
-        formula_path=$(HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" formula "$package_formula") ||
+        formula_path=$(install_formula_path "$formula_file") ||
             install_failed 'Could not locate the formula being reviewed.'
         [[ "$formula_path" == /* && -f "$formula_path" ]] || install_failed 'Homebrew returned an invalid formula path.'
         formula_hash=$(shasum -a 256 < "$formula_path") || install_failed 'Could not read the formula being reviewed.'
@@ -90,7 +120,7 @@ install_renderer() {
     fi
     [[ -f "$formula_path" && "$(shasum -a 256 < "$formula_path")" == "$formula_hash" ]] ||
         install_failed 'The formula changed during review; run install again.'
-    HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" install --formula --build-from-source "$package_formula" \
+    HOMEBREW_NO_AUTO_UPDATE=1 install_brew install --formula --build-from-source "$package_formula" \
         "${build_options[@]}" || install_failed "Could not build Xplanet from the tap source."
     prefix=$(HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" --prefix --installed "$package_formula") ||
         install_failed 'Could not find the new renderer receipt.'
@@ -100,5 +130,5 @@ install_renderer() {
 }
 
 install_python() {
-    "$brew_bin" install python || install_failed "Could not install Homebrew Python."
+    install_brew install python || install_failed "Could not install Homebrew Python."
 }

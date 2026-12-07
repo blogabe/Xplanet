@@ -144,8 +144,11 @@ satellite_file=totalmarker
 Keep the two files together and use current elements; the installed sample TLE
 is historical. Xplanet estimates position from the elements, not from live
 telemetry. Refresh explicitly and check `./scripts/xplanet.sh health --verbose`
-before interpreting the overlay. A failed refresh can leave older files in
-place; the running custom desktop does not enforce TotalMarker’s TLE expiry.
+before interpreting the overlay. TotalMarker tries each selected object even
+when another fails. It may retain previously verified elements until
+the configured age limit, then clears those expired rows at the next refresh
+check, including during the provider retry interval. An incomplete refresh
+does not advance the last successful time.
 
 ### Show a central solar-eclipse path
 
@@ -286,22 +289,22 @@ Existing scheduled interpreter overrides are preserved; see that page before swi
 Configuration-file presence distinguishes new, partial and existing installations;
 this is not a readiness or health check. Shell-style executable definitions are
 left for setup to validate rather than evaluated while opening management.
-Existing configurations are not automatically reinstalled. Setup retains its
-confirmations for preparation, live refresh and the selected automation bundle
-(login, monthly map, quake and storm; volcano only with a configured source and
-clouds only when selected). It leaves registered jobs alone.
+Existing configurations are not automatically reinstalled. Guided setup
+confirms preparation and automation and leaves existing jobs alone. On the v2
+stock scene it only offers desktop startup at login: no feed jobs, refreshes
+or monthly map job. Configured project scenes can opt into additional jobs.
 Only after setup completes does management offer an explicit desktop start.
 Cancelling/stopping setup returns directly to the menu. After completed setup
 and the optional start offer, new/partial flows acknowledge the summary and exit; existing installations
 return to management. macOS may show a notice for the background job; it does
 not need permission to control Finder.
 
-`config` opens the separate [scene studio](configurator/user-guide.md). Prepare
-its isolated dependencies explicitly; missing prerequisites leave management usable.
-Saving, [selecting for next start](configurator/apply-design.md) and restarting are
-separate actions. Closing or interrupting the editor does not roll back completed
-saves/selections; see [exit and recovery](configurator/recovery.md). Management
-retains installation, schedules and desktop lifecycle.
+`config` and the Configurator menu open the
+[Xplanet 2 TOML editor](configurator/declarative-scenes.md). The editor can guide
+you through private dependency preparation, and missing prerequisites leave
+management usable. Saving, selecting for next start and restarting are
+separate actions. For the 1.x studio and its recovery tools, use
+`config --legacy-1.6`. Management retains installation, schedules and lifecycle.
 
 Setup's apply-mode exit status is explicit: **0 completed**, **3 cancelled or
 stopped**, **1 failed core steps**, **2 invalid setup or ended input**. Exit 3 is
@@ -836,8 +839,11 @@ Or supply exact options from `brew options blogabe/xplanet/xplanet`, for example
 
 These are choices for that invocation, not public defaults. Bootstrap accepts
 the same install options and forwards them to the cloned checkout. Noninteractive
-install without an explicit choice stops before building. Subsequent setup retains
-its own confirmations; these switches do not authorize all setup actions.
+legacy install without an explicit choice stops before building. On Xplanet 2,
+`--defaults` selects the fixed recipe and prepares missing files without prompts
+or launching any jobs. Run `setup` separately to review automation. Legacy
+installation and explicit legacy build flags retain guided setup and its
+confirmation before changing an existing renderer definition.
 
 
 An installation with an older launcher still runs that launcher's updater the
@@ -975,8 +981,8 @@ For JPL CSPICE support, choose the alternate formula instead:
 ./scripts/xplanet.sh install --homebrew-v2-cspice --defaults
 ```
 
-Both install the `xplanet2` command and start with the bundled Earth
-scene. CSPICE adds support for SPICE kernels you supply, for example
+Both install the `xplanet2` command and prepare the bundled Earth scene.
+Run `./scripts/xplanet.sh start` explicitly when ready. CSPICE adds support for SPICE kernels you supply, for example
 to use spacecraft ephemerides. The formulas are alternatives; neither
 takes over the 1.6.2 `xplanet` command or its presenter. The launcher
 pairs `xplanet2` with the presenter and data from the same private keg.

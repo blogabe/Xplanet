@@ -31,7 +31,11 @@ with no personal configuration. Do not run these checks on a working desktop.
    later refresh without restarting the helper. Record the visible result and
    timing, then stop and confirm the native wallpaper is restored. Check that
    a bad scene is refused before an existing desktop session is stopped.
-   Test the explicit `--legacy-1.6` fallback without changing either keg.
+   Include a marker font that only mattered at a real display canvas. Record
+   the incumbent process, last visible frame and failure status when a
+   replacement fails. Check centered fit and label readability at high
+   backing scale. Test the explicit `--legacy-1.6` fallback without changing
+   either keg.
 5. **Run each advertised binary on its own target.** Check version and
    architecture, a bare invocation and an authored render. Record installed
    stock checks and whether the loader and OS accept the binary as downloaded.
@@ -55,12 +59,26 @@ Apple-silicon macOS guest. Both presenters exited cleanly and installed
 binary hashes were unchanged. This checks the installed presenter paths,
 not every launcher bootstrap, display arrangement or upgrade path.
 
+#### Historical rehearsal (not the published package)
+
 The initial 2.0.2 candidate (renderer `56c71b0`, launcher `2232d8d`)
 passed fresh standard and CSPICE installs and the CSPICE 2.0.1 to 2.0.2
 upgrade in an Apple-silicon macOS guest on Homebrew 7.0.19. Those formulas
 used the same SHA-256-pinned source bytes as the draft but a local URL.
 The result is not an anonymous download check or a timed desktop test
 of 2.0.2. Recheck the final staged artifact after changes.
+
+#### Published 2.0.2 identity
+
+The [named 2.0.2 release](https://github.com/blogabe/xplanet-renderer/releases/tag/v2.0.2)
+uses renderer `2cd26956ea3c83e968ace43ca7f3b2dac564bd9c` and launcher
+`4465bab01dd37a50a42bdd3ffb44005cef6bf98c`. The assembled source SHA-256
+is `340fb50d7c85843f815710efccf5ea070830f733ca1e4ce4e63d3b415b15d1c9`;
+its stock-input SHA-256 is
+`e95f758be7ab7235ab13814dac6d6be49cb1e0c154c84a904e6ba1dbe2cb3005`.
+These pins identify the shipped bytes. Do not carry the rehearsal results
+above forward as qualification of the final pair.
+
 
 ## Legacy 1.6 verification reference
 

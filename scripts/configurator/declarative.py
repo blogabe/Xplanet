@@ -8,19 +8,22 @@ import os
 from pathlib import Path
 import shutil
 import stat
-import struct
 import tempfile
 
 from .fileio import OwnedFiles, fingerprint, same_directory
 from .owned_io import cleanup_io
-from .png import normalize_png
+from .png import normalize_png_stream
 from .resources import BoundedLog, binary_signature, renderer_environment, safe, verified_identity
 from .workspace import Workspace, renderer_path
 
 SOURCE_LIMIT = 1024 * 1024
 DIAGNOSTIC_LIMIT = 512 * 1024
-PNG_LIMIT = 40 * 1024 * 1024
-PREVIEW_PIXELS = 16 * 1024 * 1024
+# Match the 2.1 renderer's surface envelope, while bounding each preview's
+# capture and compressed/decoded streams independently.
+PNG_LIMIT = 128 * 1024 * 1024
+PREVIEW_PIXELS = 7680 * 4320
+PREVIEW_SIDE = 32768
+PREVIEW_DECODE_LIMIT = 4 * PREVIEW_PIXELS + PREVIEW_SIDE
 DEFAULT_SOURCE = """{
   "schema_version": 1,
   "camera": {
@@ -166,6 +169,53 @@ class BoundedBytes:
         return bytes(self.data)
 
 
+class BoundedFile:
+    """Disk-backed stdout capture. Stop writing at the cap, but drain the pipe."""
+
+    def __init__(self, stream, limit):
+        self.stream = stream
+        self.remaining = limit
+        self.overflow = False
+        self.error = None
+
+    def feed(self, chunk):
+        if self.overflow or self.error is not None:
+            return
+        if len(chunk) > self.remaining:
+            self.overflow = True
+            return
+        try:
+            self.stream.write(chunk)
+            self.remaining -= len(chunk)
+        except OSError as exc:
+            # Asyncio invokes this sink directly from its pipe callback.
+            # Preserve the action's error rather than dropping it into the event loop.
+            self.error = exc
+
+    def value(self):
+        if self.error is not None:
+            raise self.error
+        if self.overflow:
+            raise ValueError(
+                "Renderer PNG exceeds the editor's encoded byte limit. "
+                "Use the renderer CLI for full-size export."
+            )
+        self.stream.seek(0)
+        return self.stream
+
+
+def write_preview(source, destination):
+    with destination.open("xb") as target:
+        return normalize_png_stream(
+            source,
+            target,
+            byte_limit=PNG_LIMIT,
+            dimension=PREVIEW_SIDE,
+            pixels_limit=PREVIEW_PIXELS,
+            decode_limit=PREVIEW_DECODE_LIMIT,
+        )
+
+
 @dataclass(frozen=True)
 class ScenePreview:
     path: Path
@@ -191,10 +241,10 @@ class SceneSession:
         self.workspace = Workspace()
         self.preview_snapshot = None
 
-    async def _invoke(self, text, *, validate, timeout):
+    async def _invoke(self, text, *, validate, timeout, output=None):
         if self.workspace.busy:
             raise ValueError("A scene operation is already running.")
-        if self.renderer is None:
+        if not self.renderer:
             raise ValueError(
                 "Choose an installed Rust v2 renderer using config --scene FILE --renderer BINARY."
             )
@@ -207,10 +257,8 @@ class SceneSession:
             {**os.environ, "HOME": str(work), "TMPDIR": str(work), "XDG_CACHE_HOME": str(work)}
         )
         log = BoundedLog()
-        output = BoundedBytes(
-            DIAGNOSTIC_LIMIT if validate else PNG_LIMIT,
-            "diagnostic report" if validate else "PNG",
-        )
+        if output is None:
+            output = BoundedBytes(DIAGNOSTIC_LIMIT, "diagnostic report")
         try:
             stamp, digest = await self.workspace.owned_io.run(binary_signature, binary)
             invocation = [
@@ -269,25 +317,29 @@ class SceneSession:
         return valid, entries
 
     async def preview(self, text, timeout=30):
-        code, raw, details = await self._invoke(text, validate=False, timeout=timeout)
-        if code != 0:
-            detail = safe(details) or "Choose a renderer that supports --scene."
-            raise ValueError(f"Renderer did not produce a preview (exit {code}). {detail}")
-        output = await self.workspace.owned_io.run(
-            normalize_png,
-            raw,
-            byte_limit=PNG_LIMIT,
-            dimension=32768,
-            pixels_limit=PREVIEW_PIXELS,
-            decode_limit=4 * PREVIEW_PIXELS + 32768,
-        )
-        width, height = struct.unpack(">II", output[16:24])
-        work = Path(tempfile.mkdtemp(prefix="declarative-preview-", dir=self.workspace.root))
+        work = None
         try:
-            image = work / "preview.png"
-            image.write_bytes(output)
+            # An unnamed file owns renderer output until the child exits.
+            # Decode and strip metadata in bounded blocks into a private image
+            # that becomes visible to the editor only after validation.
+            with tempfile.TemporaryFile(dir=self.workspace.root) as stream:
+                code, captured, details = await self._invoke(
+                    text,
+                    validate=False,
+                    timeout=timeout,
+                    output=BoundedFile(stream, PNG_LIMIT),
+                )
+                if code != 0:
+                    detail = safe(details) or "Choose a renderer that supports --scene."
+                    raise ValueError(f"Renderer did not produce a preview (exit {code}). {detail}")
+                work = Path(
+                    tempfile.mkdtemp(prefix="declarative-preview-", dir=self.workspace.root)
+                )
+                image = work / "preview.png"
+                width, height = await self.workspace.file_operation(write_preview, captured, image)
         except BaseException:
-            shutil.rmtree(work)
+            if work is not None:
+                shutil.rmtree(work, ignore_errors=True)
             raise
         snapshot = ScenePreview(
             image, width, height, hashlib.sha256(source_bytes(text)).hexdigest(), safe(details)

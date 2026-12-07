@@ -150,6 +150,34 @@ final class Cancellation: @unchecked Sendable {
     }
 }
 
+/// Identity is anchored to this launch, not refreshed from a new selection.
+private struct ReviewedScene: Sendable {
+    let root: String
+    let scene: String
+    let paths: [String]
+    let identities: [FileIdentity]
+
+    init(root: String, renderer: String, scene: String) throws {
+        guard root.hasPrefix("/"), scene.hasPrefix(root + "/"), scene.hasSuffix(".toml") else {
+            throw Failure("invalid reviewed desktop scene path")
+        }
+        paths = [root + "/config/desktop-v2.scene", scene, renderer]
+        identities = paths.compactMap { FileIdentity.read($0, noFollow: true) }
+        guard identities.count == paths.count else {
+            throw Failure("reviewed desktop scene, selection or renderer is missing")
+        }
+        self.root = root
+        self.scene = scene
+    }
+
+    func requireUnchanged() throws {
+        let current = paths.compactMap { FileIdentity.read($0, noFollow: true) }
+        guard current == identities else {
+            throw Failure("reviewed desktop scene changed; review it again and restart")
+        }
+    }
+}
+
 struct Configuration: Sendable {
     static let usage = """
     Usage: xplanet-desktop /renderer /scene-directory cadence timeout attempt-count -- [renderer options]
@@ -163,6 +191,8 @@ struct Configuration: Sendable {
     let timeout: TimeInterval
     let attempts: Int
     let placement: Placement?
+    let centerFitAspect: Canvas?
+    private let reviewed: ReviewedScene?
 
     init(_ args: [String]) throws {
         guard args.count >= 6, args[5] == "--", args[0].hasPrefix("/"), args[1].hasPrefix("/"),
@@ -182,9 +212,55 @@ struct Configuration: Sendable {
         self.cadence = cadence
         self.timeout = timeout
         self.attempts = attempts
-        placement = try ProcessInfo.processInfo.environment["XPLANET_V2_PLACEMENT"].map(Placement.init)
+        let environment = ProcessInfo.processInfo.environment
+        placement = try environment["XPLANET_V2_PLACEMENT"].map(Placement.init)
+        centerFitAspect = try environment["XPLANET_V2_CENTER_FIT"].map { try Canvas(argument: $0) }
+        if let root = environment["XPLANET_V2_REVIEW_ROOT"] {
+            guard let position = renderArgs.firstIndex(of: "--scene"), position + 1 < renderArgs.count else {
+                throw Failure("a reviewed desktop requires an authored scene")
+            }
+            reviewed = try ReviewedScene(root: root, renderer: renderer.path, scene: renderArgs[position + 1])
+        } else {
+            reviewed = nil
+        }
+        if centerFitAspect != nil && (placement != nil || !renderArgs.contains("--scene")) {
+            throw Failure("centered fit requires an authored scene without explicit placement")
+        }
     }
-    func render(canvas: Canvas, cancellation: Cancellation, recordHash: Bool) throws -> Frame {
+
+    func renderFitted(_ fit: CenteredFit, on canvas: Canvas, cancellation: Cancellation, recordHash: Bool) throws -> Frame {
+        let frame = try render(canvas: fit.source, cancellation: cancellation, recordHash: recordHash,
+                               labelScaleMilli: fit.labelScaleMilli)
+        return try frame.positioned(Placement(fit.placementArgument), on: canvas)
+    }
+
+    func render(canvas: Canvas, cancellation: Cancellation, recordHash: Bool,
+                labelScaleMilli: Int? = nil) throws -> Frame {
+        var args = ["--frame-pipe", canvas.argument] + renderArgs
+        if let labelScaleMilli { args += ["--display-label-scale", String(labelScaleMilli)] }
+        let bytes = try rendererOutput(args, byteLimit: canvas.oneShotPNGByteLimit, cancellation: cancellation)
+        return try Frame(bytes, width: canvas.width, height: canvas.height, recordHash: recordHash)
+    }
+
+    func verifyReview(cancellation: Cancellation) throws {
+        guard let reviewed else { return }
+        try reviewed.requireUnchanged()
+        let output: Data
+        do {
+            output = try rendererOutput(["--toml-handoff-v1", "verify", reviewed.root],
+                                        byteLimit: 8192, cancellation: cancellation)
+        } catch {
+            throw Failure("reviewed desktop selection did not verify; review it again and restart")
+        }
+        guard output == Data((reviewed.scene + "\n").utf8) else {
+            throw Failure("reviewed desktop selection changed; review it again and restart")
+        }
+        try reviewed.requireUnchanged()
+    }
+
+    func checkReviewUnchanged() throws { try reviewed?.requireUnchanged() }
+
+    private func rendererOutput(_ args: [String], byteLimit: Int, cancellation: Cancellation) throws -> Data {
         if cancellation.isRequested { throw Failure("interrupted") }
         let p = Process()
         let pipe = Pipe()
@@ -193,7 +269,7 @@ struct Configuration: Sendable {
         guard fcntl(fd, F_SETFL, O_NONBLOCK) == 0 else { throw Failure("cannot configure frame pipe") }
         p.executableURL = renderer
         p.currentDirectoryURL = scene
-        p.arguments = ["--frame-pipe", canvas.argument] + renderArgs
+        p.arguments = args
         p.standardOutput = pipe
         let done = DispatchSemaphore(value: 0)
         p.terminationHandler = { _ in done.signal() }
@@ -228,7 +304,7 @@ struct Configuration: Sendable {
             if count == 0 { break }
             if count < 0 && (errno == EINTR || errno == EAGAIN) { continue }
             guard count > 0 else { throw Failure("cannot read frame pipe") }
-            guard result.count <= 64 * 1024 * 1024 - count else { throw Failure("frame pipe exceeded byte limit") }
+            guard result.count <= byteLimit - count else { throw Failure("frame pipe exceeded byte limit") }
             result.append(contentsOf: buffer.prefix(count))
         }
         while true {
@@ -244,6 +320,6 @@ struct Configuration: Sendable {
             throw Failure("renderer terminated (\(p.terminationStatus))")
         }
         guard !result.isEmpty else { throw Failure("no fresh frame") }
-        return try Frame(result, width: canvas.width, height: canvas.height, recordHash: recordHash)
+        return result
     }
 }

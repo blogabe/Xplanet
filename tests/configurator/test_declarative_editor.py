@@ -1,6 +1,7 @@
 """Exercise the opt-in editor separately from the legacy Configurator view."""
 
 import base64
+from io import BytesIO
 from pathlib import Path
 import tempfile
 import unittest
@@ -11,6 +12,7 @@ from configurator.declarative import (
     DEFAULT_TOML_SOURCE,
     SOURCE_LIMIT,
     BoundedBytes,
+    BoundedFile,
     SceneSession,
     copy_name,
     read_scene,
@@ -118,6 +120,16 @@ class DeclarativeEditorFilesTest(unittest.TestCase):
         self.assertEqual(len(capture.data), 4)
         with self.assertRaisesRegex(ValueError, "exceeds"):
             capture.value()
+
+    def test_preview_stdout_stops_writing_after_budget(self):
+        stored = BytesIO()
+        capture = BoundedFile(stored, 4)
+        capture.feed(b"abcd")
+        capture.feed(b"e")
+        capture.feed(b"ffff")
+        with self.assertRaisesRegex(ValueError, "encoded byte limit"):
+            capture.value()
+        self.assertEqual(stored.getvalue(), b"abcd")
 
 
 class DeclarativeEditorSessionTest(unittest.IsolatedAsyncioTestCase):

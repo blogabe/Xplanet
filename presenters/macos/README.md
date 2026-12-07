@@ -31,6 +31,21 @@ inside the keg. The launcher manages its lifetime separately.
   `Layer.refresh()`; it re-resolves screens and queues a coalesced pass.
   One-shot PNG remains the default. Warm transport is opt-in.
 
+## Centered desktop fit
+
+Set `fit = "contain"` under `[desktop]` in `config/launcher.toml` for an
+authored TOML scene. Remove any `placement` entry. The presenter takes the
+aspect ratio from the scene's output dimensions, centers the largest
+undistorted frame on each display, and fills unused space with black.
+For example, a 2:1 scene on a 7680×3240 backing raster uses 6480×3240
+with 600-pixel side bars.
+
+In this mode, the paired renderer sizes status and marker text for the
+fitted desktop rather than treating a label's size as literal backing
+pixels. A 12-unit label uses 24 raster pixels at 2×. File exports,
+explicit placement, and scene files are unchanged. Centered fit currently
+uses one-shot PNG.
+
 ## Build and test
 
 `presenters/macos/build.sh /absolute/output/directory` builds the helper with
@@ -100,3 +115,28 @@ The helper advertises `Warm frame transport: 1`; a missing or invalid
 worker protocol falls back to one-shot PNG, and a withheld frame leaves
 the last good image visible. Headless developer checks are available via
 `--check-warm-frames` and `--check-raw-frames`.
+
+For a v2 `restart`, the paired helper first renders and decodes an
+off-screen frame for every active desktop target. It uses the same fitted
+geometry, label scale and selected frame transport as the live helper.
+Mirrored targets share their source display. A failed frame, unsupported
+display, unstable display plan or missing helper capability refuses the
+restart before launchd is touched. With an owned v2 desktop already
+running, the launcher stages the replacement in a second fixed launchd
+slot; the old job stays registered until the new helper acknowledges its
+whole first display batch for its verified PID and launch generation.
+A rejected or timed-out replacement leaves the old display running. An
+interrupted restart may leave both known slots registered; explicit
+`stop` verifies and removes both. The legacy v1 path still stops before
+starting.
+
+Use `xplanet.sh health --desktop` to see the last good frame and any
+more recent failure. A failed refresh leaves the last image visible. The
+report is local and private, and a former presenter's report is not used
+for a new launchd process.
+
+When running a reviewed Configurator scene, the presenter revalidates
+the native selection before drawing. If the selected document, receipt
+or renderer changes during its run, it withholds the new frame and keeps
+the last good one. Review the scene again and restart to apply it; this
+does not stop ordinary live data updates in a custom scene.

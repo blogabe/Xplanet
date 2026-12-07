@@ -106,4 +106,8 @@ class CancellationTests(Sandbox):
             with self.subTest(failure=failure):
                 result = run(self.fs, settings, fetcher=packet, now=at)
                 self.assertEqual(result.outcome, 'failed', result.message)
-                self.assertEqual([self.fs.read(path) for path in paths], previous)
+                if failure == "stale":
+                    self.assertEqual(result.count, 0)
+                    self.assertTrue(all(len(self.fs.read(path).splitlines()) <= 4 for path in paths))
+                else:
+                    self.assertEqual([self.fs.read(path) for path in paths], previous)
