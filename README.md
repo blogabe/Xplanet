@@ -13,7 +13,13 @@ is a separate project and installs as `xplanet2`.
 | Linux | Standalone renderer archives for x64 (glibc 2.34+) and ARM64 (glibc 2.35+). KDE Plasma Wayland has an [opt-in foreground wallpaper mode](presenters/linux/PLASMA-WAYLAND.md#opt-in-foreground-trial) for one display; it does not install a login service. |
 | Windows | Unsigned standalone x64 and ARM64 renderer ZIPs. No managed wallpaper. |
 
-Get downloads and checksums from the [renderer releases](https://github.com/blogabe/xplanet-renderer/releases).
+For the full portable install, use a named archive from
+[Xplanet releases](https://github.com/blogabe/Xplanet/releases) when available.
+It includes the renderer, launcher, map collection and tools together. See the
+[portable install guide](docs/portable-install.md) for the archive layout,
+seasonal Earth and platform-specific setup. Older renderer-only downloads
+and their checksums are in the
+[renderer releases](https://github.com/blogabe/xplanet-renderer/releases).
 Xplanet 2 ships TOML setup examples. For an older installation, see the
 [v2 migration guide](docs/launcher-config-migration.md) or the separate
 [legacy 1.6.2 release](https://github.com/blogabe/xplanet-legacy/releases/tag/v1.6.2).

@@ -50,7 +50,8 @@ class ReleaseContentTests(unittest.TestCase):
                                        "scripts/xp-bootstrap.sh",
                                        "scripts/run-totalmarker", "scripts/run-configurator",
                                        "scripts/import-satellite-icons",
-                                       "scripts/generate-planetary-markers.py"})
+                                       "scripts/generate-planetary-markers.py",
+                                       "scripts/assemble-portable.py"})
         self.assertTrue(release.PLANETARY_CONFIG <= set(names))
         self.assertFalse(any(name.startswith("examples/") for name in names))
 

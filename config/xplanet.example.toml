@@ -2,6 +2,9 @@
 # This example renders as written. Uncomment options only as needed;
 # see docs/launcher-config-migration.md for wallpaper setup.
 schema_version = 1
+# Required for named colors in generated overlays. Use when the installed
+# project has a bundled share directory; packaged Xplanet includes it.
+# palette = "share/xplanet/rgb.txt"
 
 [target]
 body = "earth"
