@@ -48,6 +48,35 @@ with no personal configuration. Do not run these checks on a working desktop.
    are separate claims. Windows and Linux rendering does not imply that the
    launcher manages those desktops.
 
+### Complete Xplanet archive gate
+
+A stock render or a renderer-only package does not qualify the Xplanet
+install. For each portable target, build from the checksum-verified native
+renderer package and the same pinned launcher commit recorded inside it:
+
+    python3 scripts/assemble-portable.py RENDERER_ARCHIVE \
+      --input-sha256 INPUT_SHA256 --launcher LAUNCHER_SHA --renderer RENDERER_SHA \
+      --target TARGET --output NEW_XPLANET_ARCHIVE
+
+Run the same command with the Xplanet archive as the input and omit
+`--input-sha256` and `--output` to recheck it. The gate checks the
+full tracked map tree against Git, not just against a checksum list
+generated from the archive. It requires 36 seasonal images, lights,
+bump, specular and bathymetry, along with the launcher, tools, examples,
+renderer, palette, rights notices and documentation.
+
+Also qualify Apple silicon bootstrap with the pinned checkout and tap.
+For each of the six target combinations, extract the exact staged
+download into a clean account or guest. Follow the included install guide
+without borrowing data or config from an existing checkout. Render
+stock Earth, then render every seasonal family with its companion maps.
+On platforms advertising setup and live refresh, prepare personal files,
+refresh and render one supported provider's named-color markers, and
+exercise the advertised desktop path and restore behavior. Record
+optional dependencies, unsupported paths and any differences, including
+the native Windows path rather than substituting WSL. Do not mark a
+target qualified on the strength of another platform's pass.
+
 ### Pending 2.2.1 checks
 
 This is a plan, not a qualification record. Keep the distribution and

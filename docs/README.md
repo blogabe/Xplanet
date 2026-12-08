@@ -30,3 +30,5 @@
 - [Project architecture](architecture.md) and [configurator architecture](configurator/architecture.md)
 - [V2 layer inventory](v2-layer-inventory.md): read-only discovery of saved TotalMarker outputs
 - [Asset credits and third-party terms](asset-credits.md) and [code license](../LICENSE)
+
+- [Portable Xplanet archives](portable-install.md): setup, seasonal maps and live overlays.
