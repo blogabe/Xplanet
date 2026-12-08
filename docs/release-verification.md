@@ -50,9 +50,10 @@ with no personal configuration. Do not run these checks on a working desktop.
 
 ### Pending 2.2.1 checks
 
-This is a plan, not a qualification record. Do not bump or tag until the
-release is authorized. Do not publish CSPICE-linked binaries while the
-export and redistribution review is unresolved.
+This is a plan, not a qualification record. Keep the distribution and
+export decision with the release records. Include the applicable
+third-party notices and corresponding-source instructions with the
+packages.
 
 - Freeze the exact renderer/launcher pair, bump the renderer manifest and
   lockfile, and run both paired workflows with the exact SHAs. Update
