@@ -10,8 +10,8 @@ with no personal configuration. Do not run these checks on a working desktop.
    stock-data manifest, and require `assembly_status=release` for the final
    archive. Verify the latest paired CI run reports the exact two revisions;
    use the workflows' manual pin inputs when their default counterpart differs.
-   When published, verify that the renderer tag resolves
-   to the recorded commit. Download every named release asset anonymously and
+   When published, verify that both tags resolve to their recorded commits.
+   Download every named release asset anonymously and
    check it against `SHA256SUMS`. GitHub's generated source snapshot is not the
    assembled source archive.
 2. **Check what the packages actually contain.** Verify the tap's formula pin
@@ -19,7 +19,10 @@ with no personal configuration. Do not run these checks on a working desktop.
    source/build instructions and any declared native dependency floor. Run the
    stock Earth scene and an authored scene without a project-local palette or
    font. Verify the resolved helper and installed data directory. Check the
-   shipped CSPICE support with a real SPK input.
+   shipped CSPICE support with a real SPK input. Scan the exact final
+   portable contents and the installed Homebrew renderer and presenter for
+   build-machine paths, including native debug and linker records. Prove
+   the scan catches a test build root without exposing a personal path.
 3. **Test Apple-silicon Homebrew.** Use the default prefix and test a fresh
    install of `blogabe/xplanet/xplanet2`, including `brew test`.
    Test updates from both historical 2.2.0 formula names without auto-cleanup:
@@ -77,52 +80,6 @@ optional dependencies, unsupported paths and any differences, including
 the native Windows path rather than substituting WSL. Do not mark a
 target qualified on the strength of another platform's pass.
 
-### Pending 2.2.1 checks
-
-This is a plan, not a qualification record. Keep the distribution and
-export decision with the release records. Include the applicable
-third-party notices and corresponding-source instructions with the
-packages.
-
-- Freeze the exact renderer/launcher pair, bump the renderer manifest and
-  lockfile, and run both paired workflows with the exact SHAs. Update
-  `tests/ci-renderer-revision` and `packaging/ci-launcher-revision` without
-  rebuilding or retagging a qualified artifact just to refresh downstream CI.
-  Keep the historical 2.2.0 replay check until a real, checksum-verified
-  2.2.1 asset exists. Add the new published-pair check only then.
-- Qualify the standalone Intel macOS package separately from Homebrew.
-  Verify the exact archive and its manifest in a clean Intel guest, then
-  render stock Earth and an authored scene, check a real SPK, and rehearse
-  managed desktop start, first frame, and stop with no Homebrew on PATH.
-  Separately test a browser-downloaded copy carrying macOS quarantine.
-  Record the actual first-run result and any approval needed; a local
-  archive transfer does not establish the browser-download experience.
-- Rehearse using a disposable Apple-silicon guest and an isolated tap
-  pinned to the exact candidate source archive. Start each case with the
-  public 2.2.0 keg, a fixed UTC scene already Reviewed and Applied, and
-  automatic keg cleanup off. Test standard `xplanet2` → canonical
-  `xplanet2`; separately test existing `xplanet2-cspice` → canonical
-  `xplanet2` by the documented switch. Verify the chosen binary and binding,
-  that a stale receipt is refused without stopping the incumbent, and
-  that recovery, re-review, Apply, and restart succeed. If a branch
-  requires clearing selection before upgrading, verify that refusal and
-  the documented clear/import/review sequence; do not bypass the guard
-  to report a passing upgrade. Record the prior keg and what remains
-  available for rollback. Exercise the retained-keg rollback before claiming
-  it works. Repeat the public download/pin check after publish.
-- Keep tap #50 draft until the verified release archive is available.
-  Land its version, URL, SHA-256 and post-release instructions together.
-  Record exact tested and published pins, feature sets, checksums, and
-  any untested combinations; do not reuse the old 2.2.0 record.
-
-Release-note draft: 2.2.1 uses one Homebrew formula, `xplanet2`, with CSPICE.
-Existing `xplanet2-cspice` users switch once; keep the old keg for rollback.
-After replacing the renderer, reopen Configurator,
-review and Apply the intended scene again before restarting the desktop.
-Old 2.0.x review receipts are not reusable. If a selected scene goes
-stale, restart refuses rather than stopping the current wallpaper.
-Live custom scenes do not have an Applied receipt to renew.
-
 ### Qualification record
 
 For each published release or candidate, record the exact commit pair,
@@ -130,7 +87,9 @@ archive SHA-256, OS version, architecture, package manager/toolchain, path
 tested, result and untested limits. Store a public-safe summary with the
 release; keep full logs that may contain local machine or account details
 outside public repos. A successful test of an older package does not qualify
-changed bytes.
+changed bytes. Keep the final checksum receipt outside the artifacts it
+identifies: record it in the published release notes or a separate
+qualification record on the repository's default branch.
 
 For example, the published 2.0.1 CSPICE and legacy 1.6.2 installed pairs
 each presented two distinct frames about 300 seconds apart in a disposable
@@ -211,6 +170,56 @@ The 2.2.0 Linux x64 and ARM64 binaries import glibc symbols up to
 runtime passes on distributions at those versions. No Intel macOS
 Homebrew qualification is claimed for these releases.
 
+
+#### Published 2.2.1
+
+The [complete Xplanet archives](https://github.com/blogabe/Xplanet/releases/tag/v2.2.1)
+use launcher `f85c8e21bff0bf685c82f9a1eb555c1b6ca46ebe`; the
+[assembled Homebrew source](https://github.com/blogabe/xplanet-renderer/releases/tag/v2.2.1)
+uses renderer `508f1751335a8409632406020f9b5efa7d8b439b`.
+[Tap #50](https://github.com/blogabe/homebrew-xplanet/pull/50) merged as
+`577d351833764333cf393f40fe217fe03cb4aee5` and pins the source archive
+for the canonical Apple-silicon `xplanet2` formula. All six named public
+assets were downloaded anonymously and matched their published `SHA256SUMS`.
+
+| Named asset | SHA-256 |
+| --- | --- |
+| `xplanet-2.2.1-source.tar.gz` | `2282e745d7cdf35ad1bee1b977a5dd8dcd0eb2e7d06ec04fb8842573a2b25cad` |
+| `xplanet-2.2.1-macos-x86_64.tar.gz` | `1eba43a338379b4c34653b68d3da1523e142d04908ce246fbdc26fae1e25c066` |
+| `xplanet-2.2.1-linux-x64.tar.gz` | `63b726b5c5e65ba73da723dba564a4881de210e6e60fcc43d16eb91200eb1e68` |
+| `xplanet-2.2.1-linux-arm64.tar.gz` | `78a666eeec4b6df01992ea5ff3315527a5888e39633724aeb43f9c8b92b5bb80` |
+| `xplanet-2.2.1-windows-x64.zip` | `7f8c469c77441fd0b126285dbce2dccf696c5f4943bc028c6f531486b3c8531c` |
+| `xplanet-2.2.1-windows-arm64.zip` | `a10d836044d671cbfbb8253dec74126946a304ff72416e08de913f2f553b6028` |
+
+The renderer feature set includes PNG, GIF, PBM, JPEG, TIFF, FreeType,
+authored TOML scenes and CSPICE N0067, with x86-64 runtime FMA dispatch
+for resizing. Kernels are not bundled. Qualification evidence and its limits:
+
+- **Apple silicon macOS:** A clean guest installed from the checksum-matched
+  source using an isolated tap. Fresh install, canonical 2.2.0 upgrade,
+  switch from the retired CSPICE formula and retained-keg rollback renders
+  passed. The pinned launcher verified the 36 seasonal maps, refused a stale
+  review, rendered after re-review and restored the original wallpaper on
+  stop. The later public checksum check was separate from the install trial.
+- **Intel macOS 15.8.3:** The final portable archive was tested without
+  Homebrew. Clean setup, stock and seasonal renders, a real SPK, NORAD font
+  inheritance and wallpaper start/stop were exercised. Sustained refresh
+  and the first-run experience from a quarantined browser download were not
+  established for these exact bytes. Per-file Gatekeeper approval was
+  exercised on an earlier candidate, not this release.
+- **Debian 13 x64 and ARM64:** The final portable packages passed setup,
+  seasonal map and companion checks, a live quake overlay and a real SPK.
+  Single-display Plasma Wayland foreground trials showed distinct frames
+  and restored the original wallpaper. This does not qualify a login
+  service or the minimum glibc releases.
+- **Windows x64 and ARM64:** The final ZIPs passed native render, replay,
+  seasonal texture and real SPK checks. No wallpaper management is claimed.
+
+The routine CI counterpart defaults did not test this exact shipped pair,
+and the earlier paired CI run does not qualify it. A later download audit
+found build-machine path strings in all five portable renderer executables.
+The portable archives also still contain the pre-release checklist; this
+record supersedes it without replacing any published bytes.
 
 ### Configurator stabilization check (2026-12-07)
 

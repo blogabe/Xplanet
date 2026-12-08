@@ -5,6 +5,10 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      launcher_revision:
+        description: "Optional exact 40-character public launcher SHA to check out (default: dispatch ref)"
+        required: false
+        type: string
       renderer_revision:
         description: "Optional exact public renderer commit (defaults to the checked-in pin)"
         required: false
@@ -20,13 +24,27 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
+      - name: Validate candidate revision inputs
+        env:
+          EXPECTED_LAUNCHER_REVISION: ${{ inputs.launcher_revision || github.sha }}
+          REQUESTED_RENDERER_REVISION: ${{ inputs.renderer_revision }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "$EXPECTED_LAUNCHER_REVISION" =~ ^[0-9a-f]{40}$ ]] ||
+             [[ -n "$REQUESTED_RENDERER_REVISION" && ! "$REQUESTED_RENDERER_REVISION" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Use full lowercase 40-character commit SHAs." >&2
+            exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: ${{ inputs.launcher_revision || github.sha }}
           persist-credentials: false
           path: launcher
       - name: Validate and report the pinned pair
         id: pair
         env:
+          EXPECTED_LAUNCHER: ${{ inputs.launcher_revision || github.sha }}
           REQUESTED_RENDERER: ${{ inputs.renderer_revision }}
         shell: bash
         run: |
@@ -35,7 +53,8 @@ jobs:
           [[ "$renderer" =~ ^[0-9a-f]{40}$ ]]
           echo "revision=$renderer" >> "$GITHUB_OUTPUT"
           echo "renderer=$renderer"
-          echo "launcher=$(git -C launcher rev-parse HEAD)"
+          test "$(git -C launcher rev-parse HEAD)" = "$EXPECTED_LAUNCHER"
+          echo "launcher=$EXPECTED_LAUNCHER"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: blogabe/xplanet-renderer
@@ -49,9 +68,16 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update -q && sudo apt-get install -y zsh
       - name: Build and exercise the real TOML renderer
+        env:
+          RENDERER_REVISION: ${{ steps.pair.outputs.revision }}
         shell: bash
         run: |
           set -euo pipefail
+          test "$(git -C renderer rev-parse HEAD)" = "$RENDERER_REVISION"
+          {
+            echo "### TOML replay smoke test pair"
+            printf '\n- Launcher: `%s`\n- Renderer: `%s`\n' "$(git -C launcher rev-parse HEAD)" "$RENDERER_REVISION"
+          } >> "$GITHUB_STEP_SUMMARY"
           rustup toolchain install 1.100.1 --profile minimal
           cargo +1.100.1 build --locked --release --features toml-runtime --manifest-path renderer/Cargo.toml
           python -B launcher/tests/v2_cross_repo_smoke.py \
