@@ -221,6 +221,55 @@ found build-machine path strings in all five portable renderer executables.
 The portable archives also still contain the pre-release checklist; this
 record supersedes it without replacing any published bytes.
 
+#### Published 2.2.2
+
+The [complete Xplanet archives](https://github.com/blogabe/Xplanet/releases/tag/v2.2.2)
+use launcher `8c8feaf4c6b5b136eec7524b713e00fca3761e02`; the
+[assembled Homebrew source](https://github.com/blogabe/xplanet-renderer/releases/tag/v2.2.2)
+uses renderer `a46dd5373e2289e2bf74bfca68e666ffd65e11f4`.
+Both public tags resolve to those commits.
+[Tap #51](https://github.com/blogabe/homebrew-xplanet/pull/51) merged as
+`1a6900e922a52f52c8669ec10c37207f1951d99a`; its public source pin check passed.
+All seven named payloads and both checksum manifests were downloaded
+anonymously and matched the qualified bytes.
+
+| Named asset | SHA-256 |
+| --- | --- |
+| `xplanet-2.2.2-source.tar.gz` | `b04ea9862ccb64d3d771d040c4b9411b4cf69bdd71898608b042befd5e281b8f` |
+| `xplanet-2.2.2-macos-x86_64.tar.gz` | `8829204ea7bf77278b40aae282fe07b1f680482719fc7135119e77fe9a87b04d` |
+| `xplanet-2.2.2-linux-x64.tar.gz` | `33d6c1e3ae6bbe91b142f9596a458c884b393f6af6042f501a81265d69bf28e0` |
+| `xplanet-2.2.2-linux-arm64.tar.gz` | `1d5218860beaeb4c1c6620e44b902af15bde2d7bd84e57b27b4b678501890ce9` |
+| `xplanet-2.2.2-windows-x64.zip` | `32f4d9121cb168da2efe91a55faa7e39029ccf77145334aadb6f1e7bbb1f4aa0` |
+| `xplanet-2.2.2-windows-arm64.zip` | `54d94f372c494291c1661c32f8c97ae2d6b89749175a9ddb4adfae45e56e7339` |
+| `xplanet-2.2.2-windows-build-source.tar.gz` | `6a67f07aa2c77feb55523d9eb9e89910a591b3fc9f27c52991f83c7cc625ea2d` |
+
+- **Intel macOS 15.8.3:** In a clean native x86-64 guest, the exact portable
+  archive was downloaded through Safari; its checksum and quarantine were
+  verified. After Gatekeeper approvals, launch from outside Downloads and
+  fresh setup worked without Homebrew. The stock Earth desktop rendered,
+  refreshed automatically 299 seconds later, and restored the original
+  wallpaper on stop. The native build also passed a real CSPICE SPK render.
+  This does not establish a test on macOS 15.0.
+- **Apple silicon macOS:** In a clean macOS 27.2.1 guest with Homebrew 7.0.20,
+  the exact source passed fresh install, `brew test`, 2.2.1 upgrade and a
+  retained-keg rollback render. The renderer and presenter passed path
+  scans; a real SPK rendered. The isolated tap used a local source URL;
+  public download verification was separate.
+- **Debian 13 x64 and ARM64:** Native archives passed setup, seasonal map
+  and companion checks, and a real SPK render. Single-display Plasma
+  Wayland foreground runs refreshed and restored the original wallpaper;
+  no login service or minimum glibc runtime test is claimed.
+- **Windows x64 and ARM64:** Both exact ZIPs passed native stock and real
+  SPK renders. The SPK outputs matched across architectures. Browser
+  download warnings and managed wallpaper were not tested.
+
+The five portable renderer binaries and the bundled Intel presenter passed
+the final build-path scan. [Launcher CI](https://github.com/blogabe/Xplanet/actions/runs/48115202260)
+and [renderer CI](https://github.com/blogabe/xplanet-renderer/actions/runs/48115382237)
+passed for the exact source pair. The separate published Linux replay job
+in that run still checked 2.2.1.
+
+
 ### Configurator stabilization check (2026-12-07)
 
 This is a check of an unreleased launcher change against renderer 2.2.0,
