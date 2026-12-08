@@ -33,5 +33,10 @@ tests/fixtures/storm/live-20261125-wrapped-basin/abioweb.txt -text -whitespace
 tests/fixtures/storm/live-20261206-corrected-tcfa/*.txt -text -whitespace
 tests/fixtures/storm/live-20261206-corrected-tcfa/*.xml -text -whitespace
 
+# Preserve the captured JTWC promotion responses byte for byte.
+tests/fixtures/storm/live-20261208-mislabeled-predecessor/*.txt -text -whitespace
+tests/fixtures/storm/live-20261208-mislabeled-predecessor/*.xml -text -whitespace
+tests/fixtures/storm/live-20261208-mislabeled-predecessor/nhc-current.json -text
+
 # The mission manifest validates these bytes before playback.
 config/replays/voyager-1/trajectory.tsv -text
