@@ -50,9 +50,10 @@ with no personal configuration. Do not run these checks on a working desktop.
 
 ### Pending 2.2.1 checks
 
-This is a plan, not a qualification record. Do not bump or tag until the
-release is authorized. Do not publish CSPICE-linked binaries while the
-export and redistribution review is unresolved.
+This is a plan, not a qualification record. Keep the distribution and
+export decision with the release records. Include the applicable
+third-party notices and corresponding-source instructions with the
+packages.
 
 - Freeze the exact renderer/launcher pair, bump the renderer manifest and
   lockfile, and run both paired workflows with the exact SHAs. Update
@@ -60,6 +61,13 @@ export and redistribution review is unresolved.
   rebuilding or retagging a qualified artifact just to refresh downstream CI.
   Keep the historical 2.2.0 replay check until a real, checksum-verified
   2.2.1 asset exists. Add the new published-pair check only then.
+- Qualify the standalone Intel macOS package separately from Homebrew.
+  Verify the exact archive and its manifest in a clean Intel guest, then
+  render stock Earth and an authored scene, check a real SPK, and rehearse
+  managed desktop start, first frame, and stop with no Homebrew on PATH.
+  Separately test a browser-downloaded copy carrying macOS quarantine.
+  Record the actual first-run result and any approval needed; a local
+  archive transfer does not establish the browser-download experience.
 - Rehearse using a disposable Apple-silicon guest and an isolated tap
   pinned to the exact candidate source archive. Start each case with the
   public 2.2.0 keg, a fixed UTC scene already Reviewed and Applied, and
