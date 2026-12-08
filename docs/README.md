@@ -3,6 +3,7 @@
 ## Use Xplanet
 
 - [Install](../README.md#install-on-macos) and [first-run sequence](management.md#quick-start)
+- [Platform support](platform-support.md): renderer, launcher, wallpaper, automation, TotalMarker and Configurator by OS
 - [Terminal management](management.md): setup, updates, desktop control and saved health
 - [Python runtime](python-runtime.md): explicit Homebrew/uv interpreter selection
 - [Optional ISS and solar-eclipse overlays](management.md#optional-iss-and-solar-eclipse-overlays): enable, refresh and draw the native Earth overlays
