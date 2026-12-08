@@ -16,6 +16,11 @@ separately; no kernels or account information are bundled.
 
 ## macOS and Linux
 
+On macOS, move the extracted folder out of Downloads before running setup
+or starting the managed desktop. Use a folder you own in your home directory,
+for example `~/Xplanet`. A foreground preview can work from Downloads even
+when macOS denies the background job access there.
+
 From the extracted folder, use the launcher and renderer that came together:
 
 ```sh
@@ -56,9 +61,12 @@ list). Refreshing data does not add it to a scene by itself. See
 scene editing. To prepare the isolated Configurator dependencies, run
 `./bin/xp config --prepare`, then `./bin/xp config`.
 
-On macOS, run `./bin/xp setup` interactively to review and register the
-jobs you want. Registration may start the desktop; don't register test
-jobs over a working install. On Linux, the
+On macOS, the interactive `./bin/xp setup` offers job registration,
+which may start the desktop. Don't register test jobs over a working
+install. On Intel Sequoia, a 2.2.1 local archive trial exercised wallpaper
+start and stop; browser-download acceptance and sustained refresh were
+not established for that exact package. See the
+[qualification record](release-verification.md#published-221). On Linux, the
 [Plasma Wayland foreground route](../presenters/linux/PLASMA-WAYLAND.md#opt-in-foreground-trial)
 is single-display and opt-in. It does not install a login job. Use the
 archive's `bin/xp` and `bin/xplanet2` in the documented command.
