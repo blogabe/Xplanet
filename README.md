@@ -14,6 +14,9 @@ is a separate project and installs as `xplanet2`.
 | Linux, x64 and ARM64 | Use the [complete Xplanet archive](docs/portable-install.md#macos-and-linux). glibc 2.34+ on x64 or 2.35+ on ARM64. KDE Plasma Wayland has an [opt-in foreground wallpaper mode](presenters/linux/PLASMA-WAYLAND.md#opt-in-foreground-trial) for one display, without a login service. |
 | Windows, x64 and ARM64 | Use the [unsigned complete Xplanet ZIP](docs/portable-install.md#windows). The native renderer writes images; no launcher-driven setup or managed wallpaper. |
 
+See [platform support by component](docs/platform-support.md) for launcher,
+wallpaper, automation, TotalMarker and Configurator support.
+
 Use the named archive for your OS and CPU from
 [Xplanet releases](https://github.com/blogabe/Xplanet/releases), not GitHub’s
 generated source ZIP. The complete package includes the renderer, launcher
