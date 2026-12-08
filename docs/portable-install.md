@@ -16,6 +16,11 @@ separately; no kernels or account information are bundled.
 
 ## macOS and Linux
 
+On macOS, move the extracted folder out of Downloads before running setup
+or starting the managed desktop. Use a folder you own in your home directory,
+for example `~/Xplanet`. A foreground preview can work from Downloads even
+when macOS denies the background job access there.
+
 From the extracted folder, use the launcher and renderer that came together:
 
 ```sh
