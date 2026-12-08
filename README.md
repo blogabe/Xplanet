@@ -9,22 +9,26 @@ is a separate project and installs as `xplanet2`.
 
 | Platform | Installation and desktop support |
 | --- | --- |
-| macOS | Apple silicon, macOS Sequoia (15) or later. Homebrew builds the renderer and macOS presenter. The launcher manages the live desktop and optional refresh jobs. |
-| Linux | Standalone renderer archives for x64 (glibc 2.34+) and ARM64 (glibc 2.35+). KDE Plasma Wayland has an [opt-in foreground wallpaper mode](presenters/linux/PLASMA-WAYLAND.md#opt-in-foreground-trial) for one display; it does not install a login service. |
-| Windows | Unsigned standalone x64 and ARM64 renderer ZIPs. No managed wallpaper. |
+| macOS, Apple silicon | macOS Sequoia (15) or later. [Install with Homebrew](#install-on-apple-silicon). The launcher manages wallpaper and optional refresh jobs. |
+| macOS, Intel (x64) | On macOS Sequoia (15), use the [complete Xplanet archive](docs/portable-install.md#macos-and-linux), without Homebrew. The launcher manages wallpaper and optional refresh jobs. |
+| Linux, x64 and ARM64 | Use the [complete Xplanet archive](docs/portable-install.md#macos-and-linux). glibc 2.34+ on x64 or 2.35+ on ARM64. KDE Plasma Wayland has an [opt-in foreground wallpaper mode](presenters/linux/PLASMA-WAYLAND.md#opt-in-foreground-trial) for one display, without a login service. |
+| Windows, x64 and ARM64 | Use the [unsigned complete Xplanet ZIP](docs/portable-install.md#windows). The native renderer writes images; no launcher-driven setup or managed wallpaper. |
 
-For the full portable install, use a named archive from
-[Xplanet releases](https://github.com/blogabe/Xplanet/releases) when available.
-It includes the renderer, launcher, map collection and tools together. See the
-[portable install guide](docs/portable-install.md) for the archive layout,
-seasonal Earth and platform-specific setup. Older renderer-only downloads
-and their checksums are in the
+Use the named archive for your OS and CPU from
+[Xplanet releases](https://github.com/blogabe/Xplanet/releases), not GitHub’s
+generated source ZIP. The complete package includes the renderer, launcher
+files and seasonal maps. Older renderer-only downloads are in the
 [renderer releases](https://github.com/blogabe/xplanet-renderer/releases).
+
 Xplanet 2 ships TOML setup examples. For an older installation, see the
 [v2 migration guide](docs/launcher-config-migration.md) or the separate
 [legacy 1.6.2 release](https://github.com/blogabe/xplanet-legacy/releases/tag/v1.6.2).
 
 ## Install on macOS
+
+Intel Mac users can skip Homebrew and [start from the complete archive](#first-render-from-a-complete-archive).
+
+### Install on Apple silicon
 
 You need [Homebrew](https://brew.sh/) with `trust --formula` support, plus Git,
 curl and zsh. Allow several gigabytes for maps, Git history and private runtimes.
@@ -50,9 +54,33 @@ starting the desktop. Use `./scripts/xplanet.sh setup` to review automation or
 `./scripts/xplanet.sh start` to start the desktop. The stock scene does not
 display managed live feeds. See [setup and build choices](docs/management.md).
 
+## First render from a complete archive
+
+Verify the archive checksum and extract it into a new directory you own. From
+that directory on Intel macOS or Linux, run:
+
+```sh
+./bin/xp render
+```
+
+The preview is saved to `output/preview/earth-render.png`. On Windows, run
+this from PowerShell in the extracted folder:
+
+```powershell
+.\xplanet2.exe --scene .\config\xplanet.toml --project-root . --output .\earth.png
+```
+
+No Python is needed for these first renders. The
+[portable install guide](docs/portable-install.md) covers setup, seasonal
+maps and optional wallpaper automation where supported.
+
 ## Update an existing installation
 
-From your checkout, run:
+For a portable archive, extract the new verified archive alongside the old
+one and migrate your personal configuration. Do not run Git or Homebrew
+updates from an extracted archive.
+
+For a Homebrew-backed Git checkout on Apple silicon, run:
 
 ```zsh
 ./scripts/xplanet.sh update
