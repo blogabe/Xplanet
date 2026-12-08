@@ -47,6 +47,9 @@ SUMMARY = re.compile(r"(?m)^\s*([ABC])\.\s+(TROPICAL CYCLONE SUMMARY|"
                      r"TROPICAL DISTURBANCE SUMMARY|SUBTROPICAL SYSTEM SUMMARY):")
 BLOCK = re.compile(r"(?m)^\s*\(([0-9]+)\)\s+")
 INVEST = re.compile(r"\bINVEST\s+([0-9]{2}[A-Z])\b")
+# A bulletin can give a retired predecessor a mismatched basin suffix, but
+# only an explicit, same-area promotion can establish the new warning.
+FOREIGN_PREDECESSOR = re.compile(r"9[0-9][ABPSW]")
 CURRENT = re.compile(r"\b(?:IS NOW LOCATED NEAR|HAS PERSISTED NEAR)\s+"
                      r"([0-9]{1,2}(?:\.[0-9]+)?)([NS])\s+"
                      r"([0-9]{1,3}(?:\.[0-9]+)?)([EW])\b")
@@ -364,23 +367,26 @@ def parse_advisory(raw, kind, *, rss_issue=None):
                     continue
                 # Repeated narrative mentions are one identity; different IDs remain ambiguous.
                 codes = tuple(dict.fromkeys(INVEST.findall(paragraph)))
-                if len(codes) != 1 or codes[0][-1] not in letters:
+                if len(codes) != 1:
                     raise FeedError("Storm JTWC disturbance lacks one basin-valid invest code")
                 code = codes[0]
+                promoted = _promoted_warning(paragraph, code, index + 1,
+                                             cyclone, warned_codes)
+                if code[-1] not in letters and (
+                        promoted is None or not FOREIGN_PREDECESSOR.fullmatch(code)):
+                    raise FeedError("Storm JTWC disturbance lacks one basin-valid invest code")
                 if code in seen_invest_codes:
                     raise FeedError("Storm JTWC advisory repeats an invest code")
                 seen_invest_codes.add(code)
-                identity = basin + code[:2] + str(year)
-                if _dissipated(paragraph, code):
-                    dissipated.append(DissipatedInvest(identity, code))
-                    continue
-                promoted = _promoted_warning(paragraph, code, index + 1,
-                                             cyclone, warned_codes)
                 if promoted is not None:
                     if promoted in promoted_warnings:
                         raise FeedError("Storm JTWC promoted invests repeat a warning")
                     promoted_warnings.add(promoted)
                     promotions.append((code, promoted))
+                    continue
+                identity = basin + code[:2] + str(year)
+                if _dissipated(paragraph, code):
+                    dissipated.append(DissipatedInvest(identity, code))
                     continue
                 lat, lon = _current_position(paragraph)
                 invests.append(Storm(identity, "Invest " + code, "DEP",

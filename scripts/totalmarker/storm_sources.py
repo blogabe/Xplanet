@@ -565,6 +565,14 @@ def _reconcile_jtwc(
     # may remain in a bulletin after RSS retires them, or briefly remain listed.
     if (advisory_codes - final_codes) - warning_codes or warning_codes - advisory_codes:
         raise FeedError("Storm JTWC warnings disagree with significant advisories")
+    # A promotion can refer to a predecessor with a mismatched basin suffix,
+    # but that same identifier cannot also describe an active or dissipated
+    # system in the current worldwide snapshot.
+    current_or_dissipated = warning_codes | {
+        invest.storm.name.removeprefix("Invest ") for invest in advisory_invests
+    } | {dissipation.invest.code for dissipation in advisory_dissipations}
+    if current_or_dissipated.intersection(advisory_promotions):
+        raise FeedError("Storm JTWC promoted invest also listed as active or dissipated")
     invests_by_id: dict[str, list[AdvisoryInvest]] = defaultdict(list)
     for invest in advisory_invests:
         invests_by_id[invest.storm.id].append(invest)
@@ -736,7 +744,10 @@ def _collect_jtwc(get, now, jtwc_response):
                     and max(advisory.issued_at, advisory.issue_at) <= now):
                 for suffix in suffixes:
                     advisory_all_clear[suffix] = advisory.position_at
-            advisory_promotions.update(area.promotions)
+            for old_code, warning in area.promotions:
+                if old_code in advisory_promotions:
+                    raise FeedError("Storm JTWC advisories repeat a promoted invest code")
+                advisory_promotions[old_code] = warning
             advisory_dissipations.extend(AdvisoryDissipation(invest, advisory.position_at, kind.upper())
                                          for invest in area.dissipated)
             source_times[area.group] = min(source_times[area.group], advisory.position_at)

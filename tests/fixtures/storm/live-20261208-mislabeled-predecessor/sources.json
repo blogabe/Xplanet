@@ -1,0 +1,48 @@
+{
+  "captured_at": "2026-12-08T16:10:05.457132+00:00",
+  "responses": [
+    {
+      "file": "nhc-current.json",
+      "url": "https://www.nhc.noaa.gov/CurrentStorms.json",
+      "status": 200,
+      "bytes": 24,
+      "sha256": "faea5cf4718512d456018c5081c2b274d7709e4f7f69e4d0bb2556d0d33360d7"
+    },
+    {
+      "file": "jtwc-rss.xml",
+      "url": "https://www.metoc.navy.mil/jtwc/rss/jtwc.rss",
+      "status": 200,
+      "bytes": 5217,
+      "sha256": "62a46d9d230a98b6f82d647c7919fa56e9ccbd75fc64cbcb6b9527f850d7ae5a"
+    },
+    {
+      "file": "abpwweb.txt",
+      "url": "https://www.metoc.navy.mil/jtwc/products/abpwweb.txt",
+      "status": 200,
+      "bytes": 1703,
+      "sha256": "768a957929e933a00cf8c69609c7be6066e7584ff5f845e92cdb92bbef9b74d3"
+    },
+    {
+      "file": "abioweb.txt",
+      "url": "https://www.metoc.navy.mil/jtwc/products/abioweb.txt",
+      "status": 200,
+      "bytes": 1783,
+      "sha256": "4a55406dbd10f7cdbebcb98686d50df1df27ef28ed73735025824ecaa42ea725"
+    },
+    {
+      "file": "io0626web.txt",
+      "url": "https://www.metoc.navy.mil/jtwc/products/io0626web.txt",
+      "status": 200,
+      "bytes": 6255,
+      "sha256": "3d8cdd801ddf95f07939d9192b90720746be6470ae10a3ee80fabf8392f4a176"
+    },
+    {
+      "file": "sh0527web.txt",
+      "url": "https://www.metoc.navy.mil/jtwc/products/sh0527web.txt",
+      "status": 200,
+      "bytes": 8543,
+      "sha256": "2c5e25bfde883fa086eff7462d32f2280fb533f9dd6ddb176bc7f4f853608079"
+    }
+  ],
+  "note": "Unmodified public response bodies. Both captured KMZ bodies were truncated and are excluded; tests generate a synthetic history adapter input for each warning."
+}
