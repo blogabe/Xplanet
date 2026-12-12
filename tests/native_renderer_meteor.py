@@ -1,6 +1,7 @@
-"""Opt-in finite Lambert pixel check for the meteor draft; no live setup."""
+"""Opt-in finite Lambert pixel checks for accent labels; no live setup."""
 import argparse
 from dataclasses import replace
+from datetime import datetime
 import os
 from pathlib import Path
 import subprocess
@@ -9,6 +10,7 @@ from tempfile import TemporaryDirectory
 from totalmarker.features import meteor
 from totalmarker.config import load
 from totalmarker.paths import RootFS
+from totalmarker import santa_replay as santa
 
 from .native_renderer_cwd import solid_png
 from .native_renderer_overlays import pixels
@@ -56,8 +58,17 @@ star_frequency = 0
             if run.returncode:
                 raise RuntimeError(run.stderr or run.stdout)
 
-        def frame(name, *layers):
-            config.write_text(base + "\n".join(layers) + "\n", encoding="utf-8")
+        def frame(name, *layers, label_size=None, offset=None, utc=None):
+            scene = base + "\n".join(layers) + "\n"
+            if utc is not None:
+                scene = scene.replace("2026-12-14T07:00:00Z", utc)
+            if label_size is not None:
+                scene += ('\n[label]\nfont = "fonts/FreeMonoBold.ttf"\n'
+                          'offset = "+10-10"\ncolor_rgb = [255, 255, 255]\n'
+                          f"size = {label_size}\n")
+                if offset is not None:
+                    scene += f"accent_size_offset = {offset}\n"
+            config.write_text(scene, encoding="utf-8")
             call("--validate", "--scene", config.name)
             output = root / f"{name}.png"
             call("--scene", config.name, "--output", output.name)
@@ -77,13 +88,48 @@ star_frequency = 0
         arc_px = sum(a != b for a, b in zip(off[2], arc_only[2], strict=True))
         label_px = sum(a != b for a, b in zip(arc_only[2], on[2], strict=True))
         assert arc_px > 25 and label_px > 25, (arc_px, label_px)
+
+        def verify_accent(stem, marker_path, layers, cases, utc=None):
+            generated = marker_path.read_bytes()
+            assert b"fontrole=accent" in generated and b"fontsize=" not in generated
+            for size, delta in cases:
+                implicit = frame(f"{stem}-accent-{size}-{delta}", *layers,
+                                 label_size=size, offset=delta, utc=utc)
+                marker_path.write_bytes(generated.replace(
+                    b"fontrole=accent", f"fontrole=accent fontsize={size + delta}".encode()))
+                try:
+                    explicit = frame(f"{stem}-absolute-{size}-{delta}", *layers,
+                                     label_size=size, offset=delta, utc=utc)
+                    assert implicit == explicit, (stem, size, delta)
+                    if delta:
+                        unchanged = frame(f"{stem}-absolute-base-{size}-{delta}", *layers,
+                                          label_size=size, offset=0, utc=utc)
+                        assert explicit == unchanged, (stem, size, delta)
+                        marker_path.write_bytes(generated)
+                        base = frame(f"{stem}-base-{size}-{delta}", *layers,
+                                     label_size=size, offset=0, utc=utc)
+                        assert implicit != base, (stem, size, delta)
+                finally:
+                    marker_path.write_bytes(generated)
+
+        verify_accent("meteor", root / meteor.MARKER, (arc_line, marker_line),
+                      ((14, 4), (20, 4), (14, -3), (14, 0)))
         assert meteor.refresh(fs, settings, scene_time=PEAK).outcome == "removed"
         assert fs.read(meteor.MARKER) is None and fs.read(meteor.ARC) is None
         if missing_overlay:
             assert frame("off-again", arc_line, f'markers = ["{meteor.MARKER}"]') == off
         else:
             assert frame("off-again") == off
+        christmas = "2026-12-25T04:00:00Z"
+        santa_frame = santa.frame_at(datetime.fromisoformat(christmas),
+                                     santa.read_route(santa.PROJECT / santa.ROUTE))
+        assert santa_frame is not None
+        santa.write_overlays(root, santa_frame)
+        verify_accent("santa", root / "santa-marker.txt",
+                      ('arcs = ["santa-trail.txt"]', 'markers = ["santa-marker.txt"]'),
+                      ((14, 4),), utc=christmas)
         print(f"Lambert 960x680: {arc_px} arc pixels; {label_px} additional marker/label pixels; disabled equals baseline")
+        print("Accent offsets match explicit sizes; numeric labels are unaffected.")
 
 
 if __name__ == "__main__":

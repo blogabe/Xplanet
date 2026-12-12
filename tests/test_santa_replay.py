@@ -106,6 +106,8 @@ class SantaReplayTests(unittest.TestCase):
                 trail = (project / "santa-trail.txt").read_text()
                 self.assertEqual(len(marker.splitlines()), 1)
                 self.assertIn('"Santa"', marker)
+                self.assertIn(" fontrole=accent", marker)
+                self.assertNotIn(" fontsize=", marker)
                 self.assertEqual(bool(trail.splitlines()), seconds > 0)
                 if seconds:
                     self.assertEqual(trail.splitlines()[-1].split()[2:4], marker.split()[:2])

@@ -355,6 +355,11 @@ rebuilt successfully from the release source; the shipped ZIPs retain the
 original guest-tested executables.
 
 
+After publication, [tap #53](https://github.com/blogabe/homebrew-xplanet/pull/53)
+verified a clean install and `brew test` from the public source, the upgrade
+from standard 2.2.0, and the switch from the retired CSPICE formula, including
+rollback and return to the new keg. Both retained executable hashes matched.
+
 ## Legacy 1.6 verification reference
 
 The following procedures apply to the C/C++ 1.6 release path, not the Xplanet 2 formulas. The renderer

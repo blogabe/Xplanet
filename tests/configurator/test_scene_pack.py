@@ -133,6 +133,7 @@ satellites = []
 name = "Earth"
 color_rgb = [15, 20, 25]
 [label]
+accent_size_offset = 4
 font = "fonts/test.ttf"
 offset = "+0-0"
 color_rgb = [1, 2, 3]

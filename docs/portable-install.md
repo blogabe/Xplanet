@@ -55,9 +55,8 @@ map families. Under `[maps]` in `config/xplanet.toml`, replace
 Review `config/totalmarker.toml`, then run a chosen refresh, for example
 `./bin/xp quake`. In your scene's `[layers]` section, add
 `markers = ["markers/quake"]`, or append the path to your existing
-`markers` list. Renderer 2.2.3 and later skip a missing marker file,
-so you can add the path before the first refresh. Keep existing scene
-settings if you are still using an older renderer. Refreshing data does
+`markers` list. Renderer 2.2.4 skips a missing marker file,
+so you can add the path before the first refresh. Refreshing data does
 not add it to a scene by itself. See
 [TotalMarker setup](totalmarker-standalone.md) and the
 [Configurator guide](configurator/user-guide.md) for optional feeds and
@@ -66,10 +65,9 @@ scene editing. To prepare the isolated Configurator dependencies, run
 
 On macOS, the interactive `./bin/xp setup` offers job registration,
 which may start the desktop. Don't register test jobs over a working
-install. On Intel Sequoia 15.8.3, the exact 2.2.2 archive passed a
-quarantined Safari download, setup without Homebrew, a desktop render,
-an automatic refresh and wallpaper restoration. See the
-[qualification record](release-verification.md#published-222). On Linux, the
+install. On Intel Sequoia, use the archive without Homebrew. See the
+[qualification record](release-verification.md) for tested downloads,
+refresh, and wallpaper restoration. On Linux, the
 [Plasma Wayland foreground route](../presenters/linux/PLASMA-WAYLAND.md#opt-in-foreground-trial)
 is single-display and opt-in. It does not install a login job. Use the
 archive's `bin/xp` and `bin/xplanet2` in the documented command.
