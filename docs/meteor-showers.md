@@ -43,7 +43,9 @@ Xplanet interprets inclusive activity dates as UTC day boundaries and
 computes the viewing geometry independently; it is not an IMO forecast or
 endorsement.
 
-To extend coverage, review the new calendar edition and its corrections,
+Review the next calendar edition each year and ship a launcher-only data
+update before the first shower that needs it. To extend coverage, review
+the new edition and its corrections,
 add `scripts/totalmarker/data/meteor-imo-YEAR.toml` with the edition,
 credited source, peak radiants, and half-open UTC intervals, and add the
 edition to `EDITIONS` and the portable content tests. Include a year-end

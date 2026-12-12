@@ -5,7 +5,7 @@ import shutil
 import tempfile
 import unittest
 
-from totalmarker.santa_replay import END, ROUTE, START
+from totalmarker.santa_replay import ROUTE, season_window
 from totalmarker.santa_wallpaper import frame_args
 
 PROJECT = Path(__file__).resolve().parents[1]
@@ -17,6 +17,9 @@ solid_rgb = [32, 42, 52]
 [layers]
 markers = ["existing.txt"]
 '''
+
+
+START, END = season_window(2026)
 
 
 class SantaWallpaperTests(unittest.TestCase):
@@ -60,6 +63,20 @@ class SantaWallpaperTests(unittest.TestCase):
         self.assertEqual(len({marker for marker, _ in seen}), 3)
         self.assertEqual(seen[0][1], 0)
         self.assertLess(seen[1][1], seen[2][1])
+
+    def test_next_year_desktop_window_keeps_the_scene_and_clears_the_overlay(self):
+        start, end = season_window(2027)
+        for now in (start - timedelta(seconds=1), end):
+            with frame_args(self.args, self.root, now) as adjusted:
+                self.assertIs(adjusted, self.args)
+        seen = []
+        for now in (start, end - timedelta(seconds=1)):
+            with frame_args(self.args, self.root, now) as adjusted:
+                derived = Path(adjusted[3])
+                seen.append((derived.parent / "santa-marker.txt").read_bytes())
+            self.assertFalse(derived.exists())
+        self.assertNotEqual(*seen)
+        self.assertEqual(self.scene.read_text(), SCENE)
 
     def test_non_earth_unchanged(self):
         self.scene.write_text(SCENE.replace('"earth"', '"mars"'))

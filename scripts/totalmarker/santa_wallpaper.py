@@ -11,7 +11,7 @@ import sys
 import tempfile
 import tomllib
 
-from totalmarker.santa_replay import END, ROUTE, START, frame_at, read_route, write_overlays
+from totalmarker.santa_replay import ROUTE, frame_at, in_season, read_route, write_overlays
 from totalmarker import meteor_frame
 from totalmarker.errors import TotalMarkerError
 
@@ -59,7 +59,7 @@ def position(args, flag):
 @contextmanager
 def frame_args(args, launcher_root, now):
     """Keep the reviewed/user scene untouched; make a private, per-render copy."""
-    if not START <= now < END or not enabled(launcher_root) or "--scene" not in args:
+    if not in_season(now) or not enabled(launcher_root) or "--scene" not in args:
         yield args
         return
     scene_index = position(args, "--scene")

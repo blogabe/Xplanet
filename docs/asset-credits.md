@@ -28,6 +28,9 @@ at the end of this page for provenance, not as current instructions.
 | `maps/xplanet projections.jpg` | Preserved projection reference image. | Original image credit/terms are not yet mapped. |
 | `scripts/totalmarker/data/gdacs_volcano_coordinates_20261019.json` | GDACS coordinate-only responses, transformed as documented in the adjacent [data README](../scripts/totalmarker/data/README.md). | Retain [GDACS terms/disclaimer](https://www.gdacs.org/About/termofuse.aspx); public access alone is not an MIT grant. Provider fixtures likewise retain their respective source terms. |
 
+| `scripts/totalmarker/data/meteor-imo-*.toml` | International Meteor Organization (IMO), [Meteor Shower Calendar](https://www.imo.net/calendar/), 2026 and 2027 editions. | Selected calendar records are credited in the catalog; viewing geometry is calculated by Xplanet, not an IMO forecast. |
+| `config/replays/santa/route.toml` | Google Santa Tracker, archived 2019 itinerary. | Ordered locations and relative arrival and departure times. |
+
 The stock `earth.jpg` / `night.jpg` resolve from the separately installed Xplanet
 data directory. `config/earth.example` retains its upstream Getty/TGN source
 comments; those data are not relicensed here. Live [Xeric cloud imagery](https://www.xericdesign.com/xplanet.php)
