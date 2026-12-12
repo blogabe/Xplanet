@@ -1,0 +1,112 @@
+"""Offline Santa replay, with one clock for the trail, marker, and render."""
+from contextlib import redirect_stdout
+from datetime import timedelta, timezone
+import io
+from pathlib import Path
+import tempfile
+import tomllib
+import unittest
+from unittest.mock import patch
+
+from totalmarker import santa_replay as santa
+
+
+class SantaReplayTests(unittest.TestCase):
+    def setUp(self):
+        self.route = santa.read_route(santa.PROJECT / santa.ROUTE)
+
+    def test_half_open_window_and_fixed_offsets(self):
+        second = timedelta(seconds=1)
+        self.assertIsNone(santa.frame_at(santa.START - second, self.route))
+        first = santa.frame_at(santa.START, self.route)
+        self.assertEqual(first.head, self.route[0].place)
+        self.assertEqual(first.trail, ())
+        last = santa.frame_at(santa.END - second, self.route)
+        self.assertNotEqual(last.head, first.head)
+        self.assertTrue(last.trail)
+        self.assertIsNone(santa.frame_at(santa.END, self.route))
+        at = santa.START + timedelta(hours=9)
+        for offset in (-8, 0, 14):
+            self.assertEqual(santa.frame_at(at, self.route), santa.frame_at(
+                at.astimezone(timezone(timedelta(hours=offset))), self.route))
+        with self.assertRaisesRegex(ValueError, "timezone-aware"):
+            santa.frame_at(at.replace(tzinfo=None), self.route)
+
+    def test_seam_has_no_world_spanning_segment(self):
+        a, b = santa.Place(0, 179), santa.Place(2, -179)
+        self.assertEqual(santa.interpolate(a, b, 0.5), santa.Place(1, -180))
+        self.assertEqual(santa.seam_segments(a, b), (
+            (a, santa.Place(1, 180)), (santa.Place(1, -180), b)))
+        self.assertEqual(santa.seam_segments(b, a), (
+            (b, santa.Place(1, -180)), (santa.Place(1, 180), a)))
+        past_seam = santa.frame_at(santa.START + timedelta(seconds=4000), self.route)
+        self.assertTrue(all(abs(a.lon - b.lon) < 180 for a, b in past_seam.trail))
+        self.assertEqual(past_seam.trail[-1][-1], past_seam.head)
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            santa.scene_at(project, santa.START + timedelta(seconds=4000), past_seam)
+            self.assertIn("align=left", (project / "santa-marker.txt").read_text())
+
+    def test_scene_lists_fixed_files_and_no_future_trail(self):
+        snapshots = []
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            for seconds in (0, 1800):
+                instant = santa.START + timedelta(seconds=seconds)
+                path = santa.scene_at(project, instant, santa.frame_at(instant, self.route))
+                doc = tomllib.loads(path.read_text())
+                snapshots.append(doc)
+                marker = (project / "santa-marker.txt").read_text()
+                trail = (project / "santa-trail.txt").read_text()
+                self.assertEqual(len(marker.splitlines()), 1)
+                self.assertIn('"Santa (replay)"', marker)
+                self.assertEqual(len(trail.splitlines()), int(seconds > 0))
+                if seconds:
+                    self.assertEqual(trail.split()[2:4], marker.split()[:2])
+            self.assertEqual(snapshots[0]["layers"], snapshots[1]["layers"])
+
+    def test_off_by_invocation_outside_window_does_not_write(self):
+        with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()):
+            output = Path(tmp) / "new"
+            args = dict(assets=Path(tmp), renderer=Path(tmp) / "missing", watch=False)
+            with patch.object(santa, "render") as render:
+                self.assertEqual(santa.replay(output, now=lambda: santa.START - timedelta(days=1),
+                                              **args), 0)
+                self.assertEqual(santa.replay(output, now=lambda: santa.END, **args), 0)
+            render.assert_not_called()
+            self.assertFalse(output.exists())
+
+    def test_watch_waits_and_cleans_up_without_rewriting_other_files(self):
+        now = santa.START - timedelta(seconds=5)
+        output_states = []
+        frames = []
+        with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()):
+            root = Path(tmp)
+            unrelated = root / "wallpaper.png"
+            unrelated.write_bytes(b"untouched")
+            target = root / "new"
+            def sleep(seconds):
+                nonlocal now
+                output_states.append((seconds, (target / "santa-replay.png").exists()))
+                now = santa.START if now < santa.START else santa.END
+            def render(renderer, project, output, instant, frame):
+                frames.append(instant)
+                output.write_bytes(b"fake PNG")
+            with patch.object(santa, "render", side_effect=render), patch.object(santa, "prepare"):
+                self.assertEqual(santa.replay(
+                    target, now=lambda: now, sleep=sleep,
+                    assets=santa.PROJECT, renderer=Path("xplanet2"), watch=True), 0)
+            self.assertEqual(frames, [santa.START])
+            self.assertEqual(output_states, [(5, False), (60, True)])
+            self.assertEqual(list(target.iterdir()), [])
+            self.assertEqual(unrelated.read_bytes(), b"untouched")
+
+    def test_does_not_take_over_an_existing_output_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            file = root / "santa-replay.png"
+            file.write_bytes(b"not ours")
+            with self.assertRaises(FileExistsError):
+                santa.replay(root, now=lambda: santa.START, assets=santa.PROJECT,
+                             renderer=Path("xplanet2"), watch=True)
+            self.assertEqual(file.read_bytes(), b"not ours")

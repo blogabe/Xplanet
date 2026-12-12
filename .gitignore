@@ -110,3 +110,8 @@
 # Complete portable Xplanet release recipe and user guide.
 !/scripts/assemble-portable.py
 !/docs/portable-install.md
+
+# Versioned, original Santa replay only; output stays outside Git.
+!/docs/santa-replay.md
+!/config/replays/santa-2026/
+!/config/replays/santa-2026/route.toml

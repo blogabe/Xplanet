@@ -1,0 +1,256 @@
+"""Render Xplanet's original, offline Santa replay in its own project."""
+from __future__ import annotations
+
+import argparse
+from bisect import bisect_right
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+import tomllib
+
+PROJECT = Path(__file__).resolve().parents[2]
+START = datetime(2026, 12, 24, 10, tzinfo=UTC)
+END = datetime(2026, 12, 25, 10, tzinfo=UTC)
+DURATION = 24 * 60 * 60
+FRAME_INTERVAL = 60
+WIDTH, HEIGHT = 1440, 720
+ROUTE = Path("config/replays/santa-2026/route.toml")
+WORLD = Path("maps/world/world.200412.3x5400x2700.png")
+HEAD = ' "Santa (replay)" align={align} symbolsize=6 color=0xffecb3 fontsize=24\n'
+TRAIL = " color=0xff9e78 thickness=2\n"
+
+SCENE = """schema_version = 1
+[target]
+body = "earth"
+
+[camera]
+projection = "rectangular"
+longitude_deg = 0
+
+[clock]
+utc = "{utc}"
+
+[maps]
+day = "earth.png"
+
+[output]
+width = {width}
+height = {height}
+
+[layers]
+markers = ["santa-marker.txt"]
+arcs = ["santa-trail.txt"]
+"""
+
+
+@dataclass(frozen=True)
+class Place:
+    lat: float
+    lon: float
+
+
+@dataclass(frozen=True)
+class Stop:
+    elapsed: int
+    place: Place
+
+
+@dataclass(frozen=True)
+class Frame:
+    head: Place
+    trail: tuple[tuple[Place, Place], ...]
+
+
+def read_route(path: Path) -> tuple[Stop, ...]:
+    with path.open("rb") as source:
+        route = tomllib.load(source)
+    values = route.get("stops")
+    if not isinstance(values, list) or not 2 <= len(values) <= 256:
+        raise ValueError("Santa route needs 2 to 256 stops")
+    stops = []
+    last = -1
+    for stop in values:
+        if not isinstance(stop, dict) or set(stop) != {"seconds", "latitude", "longitude"}:
+            raise ValueError("Santa route stop must have seconds, latitude, and longitude")
+        elapsed, lat, lon = (stop[key] for key in ("seconds", "latitude", "longitude"))
+        if (type(elapsed) is not int or not last < elapsed <= DURATION
+                or type(lat) not in (int, float) or not -90 <= lat <= 90
+                or type(lon) not in (int, float) or not -180 < lon < 180):
+            raise ValueError("Invalid or unordered Santa route stop")
+        stops.append(Stop(elapsed, Place(lat, lon)))
+        last = elapsed
+    if stops[0].elapsed != 0 or last != DURATION:
+        raise ValueError("Santa route must cover exactly 24 hours")
+    return tuple(stops)
+
+
+def utc(instant: datetime) -> datetime:
+    if instant.utcoffset() is None:
+        raise ValueError("Santa replay requires a timezone-aware clock")
+    return instant.astimezone(UTC)
+
+
+def longitude_delta(start: float, end: float) -> float:
+    return (end - start + 180) % 360 - 180
+
+
+def interpolate(a: Place, b: Place, fraction: float) -> Place:
+    lon = a.lon + fraction * longitude_delta(a.lon, b.lon)
+    return Place(a.lat + fraction * (b.lat - a.lat), (lon + 180) % 360 - 180)
+
+
+def seam_segments(a: Place, b: Place) -> tuple[tuple[Place, Place], ...]:
+    """Split a short longitude crossing rather than joining across the map."""
+    if a == b:
+        return ()
+    delta = longitude_delta(a.lon, b.lon)
+    end = a.lon + delta
+    if -180 <= end <= 180:
+        return ((a, Place(b.lat, end)),)
+    seam = 180 if end > 180 else -180
+    lat = a.lat + (b.lat - a.lat) * (seam - a.lon) / delta
+    pairs = ((a, Place(lat, seam)), (Place(lat, -seam), b))
+    return tuple(pair for pair in pairs if pair[0] != pair[1])
+
+
+def frame_at(instant: datetime, route: tuple[Stop, ...]) -> Frame | None:
+    instant = utc(instant)
+    if not START <= instant < END:
+        return None
+    elapsed = (instant - START).total_seconds()
+    j = bisect_right([stop.elapsed for stop in route], elapsed) - 1
+    a, b = route[j:j + 2]
+    head = interpolate(a.place, b.place, (elapsed - a.elapsed) / (b.elapsed - a.elapsed))
+    traveled = [stop.place for stop in route[:j + 1]] + [head]
+    return Frame(head, tuple(
+        arc for p, q in zip(traveled, traveled[1:]) for arc in seam_segments(p, q)
+    ))
+
+
+def coordinates(place: Place) -> str:
+    return f"{place.lat:.7f} {place.lon:.7f}"
+
+
+def prepare(project: Path, assets: Path) -> None:
+    # Copy only the known December texture, keeping authored paths inside the
+    # isolated renderer project on macOS, Linux, and Windows.
+    shutil.copyfile(assets / WORLD, project / "earth.png")
+
+
+def scene_at(project: Path, instant: datetime, frame: Frame) -> Path:
+    # Keep the label inward near the right seam rather than wrapping it.
+    align = "left" if frame.head.lon > 90 else "right"
+    (project / "santa-marker.txt").write_text(
+        coordinates(frame.head) + HEAD.format(align=align), encoding="ascii"
+    )
+    (project / "santa-trail.txt").write_text(
+        "".join(coordinates(a) + " " + coordinates(b) + TRAIL for a, b in frame.trail),
+        encoding="ascii",
+    )
+    scene = project / "scene.toml"
+    scene.write_text(SCENE.format(
+        utc=utc(instant).isoformat(timespec="seconds").replace("+00:00", "Z"),
+        width=WIDTH, height=HEIGHT,
+    ), encoding="ascii")
+    return scene
+
+
+def verify_png(path: Path) -> None:
+    with path.open("rb") as image:
+        header = image.read(24)
+    if (len(header) != 24 or header[:8] != b"\x89PNG\r\n\x1a\n"
+            or header[12:16] != b"IHDR" or struct.unpack(">II", header[16:24]) != (WIDTH, HEIGHT)):
+        raise ValueError("Renderer did not produce the expected Santa replay PNG")
+
+
+def render(renderer: Path, project: Path, output: Path, instant: datetime, frame: Frame) -> None:
+    scene = scene_at(project, instant, frame)
+    subprocess.run(
+        [str(renderer), "--scene", scene.name, "--output", "frame.png"],
+        cwd=project, check=True, timeout=50,
+    )
+    ready = project / "frame.png"
+    verify_png(ready)
+    ready.replace(output)
+
+
+def find_renderer(path: str | None, assets: Path) -> Path:
+    if path:
+        renderer = Path(path).expanduser()
+    else:
+        bundled = assets / "bin/xplanet2"
+        windows = assets / "xplanet2.exe"
+        installed = shutil.which("xplanet2")
+        renderer = next((p for p in (bundled, windows) if p.is_file()), None)
+        if renderer is None and installed:
+            renderer = Path(installed)
+        if renderer is None:
+            raise ValueError("No bundled or PATH renderer; pass --renderer")
+    if not renderer.is_file():
+        raise ValueError("Renderer must be an existing executable file")
+    return renderer.resolve()
+
+
+def replay(
+    output_dir: Path, *, assets: Path, renderer: Path, watch: bool,
+    now: Callable[[], datetime] = lambda: datetime.now(UTC),
+    sleep: Callable[[float], None] = time.sleep,
+) -> int:
+    instant = utc(now())
+    if not START <= instant < END:
+        if not watch or instant >= END:
+            print("Santa replay is inactive. Window: December 24 10:00 to December 25 10:00 UTC.")
+            return 0
+        print("Waiting for the Santa replay to start December 24 at 10:00 UTC.", flush=True)
+        while instant < START:
+            sleep(min(FRAME_INTERVAL, (START - instant).total_seconds()))
+            instant = utc(now())
+        if instant >= END:
+            return 0
+    route = read_route(assets / ROUTE)
+    output_dir.mkdir(mode=0o700)  # Never borrow an existing directory.
+    output = output_dir / "santa-replay.png"
+    try:
+        with tempfile.TemporaryDirectory(prefix=".frame-", dir=output_dir) as tmp:
+            project = Path(tmp)
+            prepare(project, assets)
+            while frame := frame_at(instant, route):
+                render(renderer, project, output, instant, frame)
+                print(output, flush=True)
+                if not watch:
+                    break
+                sleep(max(0, min(FRAME_INTERVAL, (END - utc(now())).total_seconds())))
+                instant = utc(now())
+    finally:
+        if watch:
+            output.unlink(missing_ok=True)
+    if watch:
+        print("Santa replay is inactive; the replay PNG was removed.")
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, prog="xp santa")
+    parser.add_argument("--output-dir", required=True, type=Path, help="new directory for the replay")
+    parser.add_argument("--watch", action="store_true", help="keep updating until the replay ends")
+    parser.add_argument("--renderer", help="override the bundled or PATH xplanet2 executable")
+    args = parser.parse_args()
+    try:
+        return replay(args.output_dir.expanduser().absolute(), assets=PROJECT,
+                      renderer=find_renderer(args.renderer, PROJECT), watch=args.watch)
+    except KeyboardInterrupt:
+        return 130
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        print(f"Santa replay: {error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

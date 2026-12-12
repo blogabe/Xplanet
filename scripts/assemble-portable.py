@@ -19,12 +19,15 @@ TARGETS = ("macos-x86_64", "macos-arm64", "linux-x64", "linux-arm64",
            "windows-x64", "windows-arm64")
 PIN_PATHS = ("PACKAGE-PINS", "share/doc/xplanet2/PACKAGE-PINS")
 STOCK_PALETTE = "share/xplanet/rgb.txt"
+STOCK_FONT = "share/xplanet/fonts/FreeMonoBold.ttf"
 ENTRIES = ("config", "docs", "maps", "scripts", "presenters/linux",
            "README.md", "LICENSE", "LICENSE-NOTICE.md")
 REQUIRED = {
     "LICENSE", "LICENSE-NOTICE.md", "README.md", "docs/portable-install.md",
     "docs/asset-credits.md", "scripts/xplanet.sh", "scripts/xp-setup.sh",
     "presenters/linux/PLASMA-WAYLAND.md", "presenters/linux/managed_plasma.py",
+    "docs/santa-replay.md", "scripts/totalmarker/santa_replay.py",
+    "config/replays/santa-2026/route.toml",
     "scripts/run-configurator", "scripts/run-totalmarker", "scripts/totalmarker/__main__.py",
     "scripts/configurator/__main__.py", "config/xplanet.example.toml",
     "config/launcher.example.toml", "config/totalmarker.example.toml",
@@ -148,7 +151,7 @@ def renderer_entries(target):
         notices = "share/doc/xplanet2/"
     else:
         notices = ""
-    common = {STOCK_PALETTE, notices + "CSPICE-NOTICE.md",
+    common = {STOCK_PALETTE, STOCK_FONT, notices + "CSPICE-NOTICE.md",
               notices + "THIRD-PARTY-NOTICES/RENDERER-LICENSE",
               notices + "THIRD-PARTY-NOTICES/SHA256SUMS"}
     if target.startswith("windows"):
@@ -271,7 +274,7 @@ def build(args):
         require(args.output.name == root.name + expected_ext, "output filename must match version and target")
         stage.rename(root)
         require(all((root / p).is_file() for p in renderer_entries(args.target)),
-                "input renderer package lacks required binaries or the palette")
+                "input renderer package lacks required binaries or stock assets")
         # These trees belong to the launcher. Never carry arbitrary local config
         # or maps forward from an installed/staged renderer directory.
         for directory in ("config", "docs", "scripts", "maps", "presenters"):

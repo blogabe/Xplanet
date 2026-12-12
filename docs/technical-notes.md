@@ -380,6 +380,7 @@ tracebacks, URLs and absolute host paths; keep the short diagnostic with a bug r
 ## Retired Santa stub
 
 The unsupported `santa` command had no live provider and is no longer shipped.
-Older configuration keys and saved records are still read for compatibility;
+The separate [offline Santa replay](santa-replay.md) does not use a provider
+or the retired command's settings. Older configuration keys and saved records are still read for compatibility;
 a valid pending journal from an older install can still complete recovery.
 The upgrade does not delete saved markers, state, or settings.
