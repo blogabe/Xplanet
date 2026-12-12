@@ -119,13 +119,23 @@ class LauncherWiringTests(Sandbox):
         self.assertEqual(result.returncode, 37)
         self.assertEqual(trace.read_text(), "--test\n")
 
+    def test_santa_delegates_only_to_the_offline_replay(self):
+        trace = self.base / "santa-trace.txt"
+        options = ["--output-dir", str(self.base / "new replay"), "--watch"]
+        result = subprocess.run([str(self.launcher), "santa", *options], cwd=self.base,
+                                env={**os.environ, "TM_TEST_TRACE": str(trace),
+                                     "TM_TEST_EXIT": "37"},
+                                text=True, capture_output=True, timeout=5)
+        self.assertEqual(result.returncode, 37, result.stderr)
+        self.assertEqual(trace.read_text().splitlines(), ["--santa-replay", *options])
+
     def test_help_names_install_setup_and_lifecycle_commands(self):
         result = subprocess.run(
             [str(self.launcher), "--help"], cwd=self.base,
             text=True, capture_output=True, timeout=5)
         self.assertEqual(result.returncode, 0)
         groups = {
-            "Explore and configure": ("config", "preview", "render"),
+            "Explore and configure": ("config", "preview", "santa", "render"),
             "Install and maintain": ("bootstrap", "install", "setup", "update"),
             "Control the desktop": ("start", "stop", "restart", "earth", "desktop-plasma"),
             "Refresh data (Python TotalMarker)": ("clouds", "quake", "storm", "volcano", "norad", "eclipse", "aurora", "label"),
