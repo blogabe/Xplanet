@@ -290,6 +290,10 @@ class LauncherRenderTests(Sandbox):
         self.root.rename(spaced)
         wrapper = spaced / "scripts/xplanet.sh"
         mock = spaced / "scripts/mock-xplanet"
+        mock.write_text(mock.read_text().replace(
+            "print('Frame pipe: 1')",
+            "print('Xplanet 2.2.2 (Rust renderer; TOML runtime)'); print('Frame pipe: 1')",
+        ))
         capture = self.base / "start-capture.json"
         (spaced / "config/xp.def").write_text(
             "XPLANET_BIN=" + shlex.quote(str(mock)) + "\n"
@@ -303,6 +307,10 @@ class LauncherRenderTests(Sandbox):
                                 check=False)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, "")
+        self.assertEqual(
+            (spaced / "logs/xplanet.log").read_text().splitlines(),
+            ["Xplanet desktop session: launcher_commit=unknown renderer_version=2.2.2 renderer_commit=unknown"],
+        )
         self.assertEqual(json.loads(capture.read_text())["args"], [
             "-searchdir=" + str(spaced),
             "-config=" + str(spaced / "config/xp.conf"),

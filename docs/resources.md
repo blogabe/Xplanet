@@ -123,8 +123,9 @@ texture certify scientific accuracy. See [planetary time and ephemeris limits](c
 1. Confirm which executable and which scene are being inspected. Saved evidence
    for another binary or a prior render can be stale.
 2. Check compiled support explicitly with `./scripts/xplanet.sh diagnostics`, or
-   check the scene with **Validate** and **Preview**. The terminal command probes support,
-   not scene-resource availability. `diagnostics --show` only reads saved evidence.
+   check the scene with **Validate** and **Preview**. The terminal command can validate
+   the selected authored scene without rendering it. `diagnostics --show` only reads
+   previously saved version evidence.
 3. Confirm the selected files exist in the relevant lookup context. Use explicit asset paths to check what is missing; keep configuration/path errors
    separate from missing compiled support.
 4. Check format, image decoding, font/glyph availability, data freshness, and body/date

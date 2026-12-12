@@ -44,6 +44,12 @@ if [[ -n "${V2_POLICY_BIN:-}" ]]; then
     fi
 fi
 renderer_numeric_locale
+# This is the actual foreground session, not a start request or frame preflight.
+# Reuse the successful version report from binding the packaged presenter.
+if ! /bin/sh "$script_dir/lib/xplanet/session-identity.sh" \
+    "$project_root" "$XPLANET_BIN" "${desktop_renderer_report:-}" 2>/dev/null; then
+    print -- "Xplanet desktop session: launcher_commit=unknown renderer_version=unknown renderer_commit=unknown"
+fi
 # The helper owns pacing, per-frame rendering and the pipe protocol.
 exec "$XPLANET_DESKTOP_HELPER" "$XPLANET_BIN" "${XPLANET_SCENE_DIRECTORY:-$project_root}" \
     300 120 0 -- "${desktop_args[@]}"

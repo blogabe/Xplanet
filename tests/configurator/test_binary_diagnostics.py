@@ -1,6 +1,6 @@
 """Explicit support inspection uses disposable executables and private state only."""
 
-import contextlib, io, json, shutil, subprocess, sys, tempfile, time, unittest
+import base64, contextlib, io, json, os, shutil, subprocess, sys, tempfile, time, unittest
 from pathlib import Path
 from unittest.mock import patch
 from configurator import binary_diagnostics as diagnostic
@@ -91,7 +91,7 @@ class BinaryDiagnosticTests(unittest.IsolatedAsyncioTestCase):
         report = await diagnostic.probe(self.binary)
         self.assertIn("changed", report.status)
 
-    async def test_private_home_and_finite_arguments_no_network_or_desktop_requested(self):
+    async def test_version_is_the_only_argument_in_a_private_home(self):
         record = self.root / "arguments.json"
         self.write(
             "import json,os,sys,pathlib;pathlib.Path("
@@ -104,10 +104,7 @@ class BinaryDiagnosticTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(report.status, "reported")
         args, home, cwd = json.loads(record.read_text())
         self.assertEqual(Path(home).resolve(), Path(cwd).resolve())
-        self.assertIn("-version", args)
-        self.assertIn("-output", args)
-        self.assertIn("-num_times", args)
-        self.assertNotIn("-fork", args)
+        self.assertEqual(args[1:], ["-version"])
         self.assertFalse(Path(home).exists())
         self.assertFalse((self.root / "config").exists())
 
@@ -161,10 +158,19 @@ class BinaryDiagnosticTests(unittest.IsolatedAsyncioTestCase):
             timeout=10,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("Compiled with support", result.stdout)
-        self.assertTrue((self.root / diagnostic.CACHE).exists())
+        self.assertIn("Explicit test renderer", result.stdout)
+        self.assertNotIn("Recorded file identity", result.stdout)
+        self.assertFalse((self.root / diagnostic.CACHE).exists())
         self.assertFalse((self.root / "config").exists())
-        self.assertIn("Recorded file identity", result.stdout)
+        saved = subprocess.run(
+            [str(entry), "diagnostics", "--save", "--verbose", "--renderer", str(self.binary)],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        self.assertEqual(saved.returncode, 0, saved.stderr)
+        self.assertIn("Recorded file identity", saved.stdout)
+        self.assertTrue((self.root / diagnostic.CACHE).exists())
         self.write('raise RuntimeError("show must not execute")')
         result = subprocess.run(
             [str(entry), "diagnostics", "--show", "--renderer", str(self.binary)],
@@ -174,6 +180,124 @@ class BinaryDiagnosticTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("STALE", result.stdout)
+
+    async def test_222_support_footers_are_not_confused_with_codecs(self):
+        report = (
+            "Xplanet 2.2.2 (Rust renderer; TOML runtime)\n"
+            "Compiled with support for:\n\tPNG\n\tFreeType\n"
+            "TLE catalog IDs: Alpha-5\nFrame pipe: 1\n"
+            "Authored frame worker: 1\nDisplay label scale: 1\n"
+        )
+        self.write(
+            "import sys; assert sys.argv[1:] == ['-version']; print(" + repr(report) + ',end="")'
+        )
+        result = await diagnostic.probe(self.binary)
+        self.assertTrue(result.frame_pipe_v1)
+        self.assertEqual(result.features, ("PNG", "FreeType"))
+
+    @unittest.skipUnless(
+        shutil.which("zsh"),
+        "zsh desktop diagnostics routing",
+    )
+    async def test_xp_222_selected_scene_before_first_overlay_refresh(self):
+        scripts = self.root / "scripts"
+        scripts.mkdir()
+        entry = scripts / "xplanet.sh"
+        copy_launcher(entry)
+        (scripts / "configurator").symlink_to(
+            ROOT / "scripts/configurator", target_is_directory=True
+        )
+        (scripts / "totalmarker").symlink_to(ROOT / "scripts/totalmarker", target_is_directory=True)
+        runner = scripts / "run-totalmarker"
+        runner.write_text('#!/bin/sh\nprintf "%s\\n" ' + repr(sys.executable) + "\n")
+        runner.chmod(0o700)
+        for directory in ("config", "maps", "markers", "arcs", "bin", "home"):
+            (self.root / directory).mkdir()
+        # A valid, tiny PNG keeps the failure local to the overlay being tested.
+        png = (
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNwaPj/"
+            "HwAFggK/465+UQAAAABJRU5ErkJggg=="
+        )
+        (self.root / "maps/day.png").write_bytes(base64.b64decode(png))
+        # Repeat this same CLI test against the shipped renderer when supplied.
+        if candidate := os.environ.get("XP_TEST_222_RENDERER"):
+            renderer = Path(candidate).resolve(strict=True)
+        else:
+            version = (
+                "Xplanet 2.2.2 (Rust renderer; TOML runtime)\nCompiled with support for:\n"
+                "\tPNG\nFrame pipe: 1\nAuthored frame worker: 1\nDisplay label scale: 1"
+            )
+            policy = "policy\t1\nscene\tconfig/xplanet.toml\nlive\ttrue\ntransport\tone-shot"
+            self.write(
+                "import json, pathlib, sys, tomllib\n"
+                "args = sys.argv[1:]\n"
+                f"if args == ['-version']: print({version!r})\n"
+                f"elif args[0] == '--launcher-policy-v1': print({policy!r})\n"
+                "else:\n"
+                " assert args[0] == '--validate' and args[3] == '--project-root'\n"
+                " layers = tomllib.loads(pathlib.Path(args[2]).read_text())['layers']\n"
+                " kind, paths = next(iter(layers.items()))\n"
+                " field = 'earth.marker_file' if kind == 'markers' else 'earth.arc_file'\n"
+                " row = dict(code='missing_file', severity='error', field=field, path=paths[0])\n"
+                " print(json.dumps(dict(schema_version=1, valid=False, diagnostics=[row])))\n"
+                " raise SystemExit(1)"
+            )
+            renderer = self.binary
+        reported = await diagnostic.probe(renderer)
+        self.assertTrue(reported.raw.startswith("Xplanet 2.2.2 "), reported.raw)
+        (self.root / "bin/xplanet2").symlink_to(renderer)
+        env = {
+            **os.environ,
+            "HOME": str(self.root / "home"),
+            "PATH": str(self.root / "bin") + ":" + os.environ["PATH"],
+            "XPLANET_V2_MANAGED_BIN": str(renderer),
+        }
+        scene = self.root / "config/xplanet.toml"
+        for layer, relative, label in (
+            ("markers", "markers/storm", "marker"),
+            ("arcs", "arcs/storm", "arc"),
+        ):
+            with self.subTest(layer=layer):
+                scene.write_text(
+                    'schema_version = 1\n[target]\nbody = "earth"\n'
+                    '[camera]\nprojection = "orthographic"\n'
+                    '[maps]\nday = "maps/day.png"\n[output]\nwidth = 64\nheight = 64\n'
+                    f'[layers]\n{layer} = ["{relative}"]\n'
+                )
+                result = subprocess.run(
+                    [str(entry), "diagnostics"], env=env, capture_output=True, text=True, timeout=25
+                )
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn("Renderer for next start", result.stdout)
+                self.assertIn("same executable", result.stdout)
+                self.assertIn("Scene: input issue", result.stdout)
+                self.assertIn(
+                    f"generated {label} overlay {relative} has not been published", result.stdout
+                )
+                self.assertNotIn("Version support: unknown", result.stdout)
+                self.assertFalse((self.root / ".state").exists())
+                self.assertFalse((self.root / relative).exists())
+                if candidate and label == "arc":
+                    output = self.root / "direct-arc.png"
+                    direct = subprocess.run(
+                        [
+                            str(renderer),
+                            "--scene",
+                            str(scene),
+                            "--project-root",
+                            str(self.root),
+                            "--output",
+                            str(output),
+                        ],
+                        cwd=self.root,
+                        env=env,
+                        capture_output=True,
+                        text=True,
+                        timeout=20,
+                    )
+                    self.assertEqual(direct.returncode, 0, direct.stdout + direct.stderr)
+                    self.assertIn("storm", direct.stderr)
+                    self.assertTrue(output.read_bytes().startswith(b"\x89PNG"))
 
     @unittest.skipUnless(
         shutil.which("zsh"), "zsh desktop selection; core probe/cache tests remain portable"

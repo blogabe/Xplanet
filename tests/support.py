@@ -195,7 +195,8 @@ if args[0]=='kickstart':
     tablefile=os.environ.get('MOCK_PROCESS_TABLE')
     table=json.loads(Path(tablefile).read_text()) if tablefile else {}
     if not doc.get('_running') or (tablefile and '909' not in table):
-        subprocess.run(doc['ProgramArguments'], check=False)
+        with open(doc['StandardOutPath'], 'a') as out, open(doc['StandardErrorPath'], 'a') as err:
+            subprocess.run(doc['ProgramArguments'], stdout=out, stderr=err, check=False)
         doc['_running']=True; state.write_text(json.dumps(doc))
         if len(doc["ProgramArguments"]) == 4 and os.environ.get("MOCK_READY_MODE") != "none":
             if os.environ.get("MOCK_READY_MODE") == "delayed":
