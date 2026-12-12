@@ -15,7 +15,7 @@ and volcano intervals leave a small margin below their launchd periods so
 minor start-time jitter does not skip a whole cycle. Existing personal intervals
 are preserved; strict interval comparisons are unchanged.
 
-Storm data combines NHC Atlantic/East/Central Pacific coverage with JTWC Northwest Pacific, North Indian, and Southern Hemisphere coverage. JTWC significant-weather advisories also supply invest positions; an invest without an issued forecast gets no invented forecast arc. Before its first publication (or after a style or source change), TotalMarker
+Storm data combines NHC Atlantic/East/Central Pacific coverage with JTWC Northwest Pacific, North Indian, and Southern Hemisphere coverage. JTWC significant-weather advisories also supply invest positions; an invest without an issued forecast gets no invented forecast arc. A JTWC `REISSUED CORRECTED` advisory follows the correction timing rules: its `COR` header must match the start of the stated validity interval. Before its first publication (or after a style or source change), TotalMarker
 requires complete validated worldwide coverage. After that, an agency can
 refresh independently of a failing peer. A failed agency retains only its
 last verified rows through its original source cutoff plus twice the storm
