@@ -4,7 +4,7 @@ from .owned_io import checkpoint as io_checkpoint
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-import hashlib, os, re, stat, sys
+import hashlib, json, os, re, stat, sys
 from .model import Issue, ROOT
 from .resource_diagnostics import describe as describe_resources
 
@@ -161,6 +161,55 @@ def identity_summary(stamp):
     )
 
 
+def capabilities_v1(raw):
+    """Return a validated machine report; older/unknown schemas stay unknown."""
+    try:
+        report = json.loads(raw)
+    except (ValueError, RecursionError):
+        return None
+    if (
+        not isinstance(report, dict)
+        or type(report.get("schema_version")) is not int
+        or report["schema_version"] != 1
+    ):
+        return None
+    version = report.get("version")
+    if not isinstance(version, str) or not re.fullmatch(r"[0-9][0-9A-Za-z.+-]{0,79}", version):
+        return None
+    if report.get("profile") not in ("toml-runtime", "development-compatibility"):
+        return None
+    for key in ("codecs", "tle_catalog_ids"):
+        values = report.get(key)
+        if (
+            not isinstance(values, list)
+            or len(values) > 32
+            or any(
+                not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", value)
+                for value in values
+            )
+        ):
+            return None
+    if type(report.get("freetype")) is not bool:
+        return None
+    cspice = report.get("cspice")
+    if (
+        not isinstance(cspice, dict)
+        or type(cspice.get("compiled")) is not bool
+        or "version" not in cspice
+    ):
+        return None
+    spice_version = cspice["version"]
+    if spice_version is not None and (
+        not isinstance(spice_version, str)
+        or not re.fullmatch(r"[A-Za-z0-9_.+-]{1,80}", spice_version)
+    ):
+        return None
+    for key in ("frame_pipe", "authored_frame_worker", "display_label_scale"):
+        if type(report.get(key)) is not int or not 0 <= report[key] <= 255:
+            return None
+    return report
+
+
 @dataclass(frozen=True)
 class Capabilities:
     renderer: Path
@@ -175,7 +224,24 @@ class Capabilities:
 
     @property
     def frame_pipe_v1(self):
-        return self.status == "reported" and "Frame pipe: 1" in self.raw.splitlines()
+        return self.advertises("frame_pipe", "Frame pipe: 1")
+
+    def advertises(self, machine_key, legacy_line):
+        if self.status != "reported":
+            return False
+        report = capabilities_v1(self.raw)
+        return report[machine_key] == 1 if report else legacy_line in self.raw.splitlines()
+
+    @property
+    def toml_runtime(self):
+        if self.status != "reported":
+            return False
+        report = capabilities_v1(self.raw)
+        return (
+            report["profile"] == "toml-runtime"
+            if report
+            else "TOML runtime" in self.raw.partition("\n")[0]
+        )
 
     def matches(self, renderer):
         try:
@@ -248,6 +314,15 @@ def capabilities(binary, stamp, stream, code, *, expected_hash=None):
                     if row.strip() and not row.startswith("\tWallpaper backends:")
                 )
                 status = "reported"
+    machine = capabilities_v1(raw) if code == 0 and not truncated else None
+    if machine is not None:
+        features = tuple(machine["codecs"])
+        if machine["freetype"]:
+            features += ("FreeType",)
+        if machine["cspice"]["compiled"]:
+            version = machine["cspice"]["version"]
+            features += ("CSPICE" + (f" {version}" if version else ""),)
+        status = "reported"
     if code != 0:
         status = "runtime/probe failure (support unknown)"
     if truncated:

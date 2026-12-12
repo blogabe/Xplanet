@@ -117,6 +117,7 @@ class Settings:
     eclipse: "EclipseOptions" = field(default_factory=lambda: EclipseOptions())
     aurora: "AuroraOptions" = field(default_factory=lambda: AuroraOptions())
     santa: "SantaOptions" = field(default_factory=lambda: SantaOptions())
+    meteor: "MeteorOptions" = field(default_factory=lambda: MeteorOptions())
     unrelated: dict = field(default_factory=dict, repr=False)
     deferred_settings: dict = field(default_factory=dict, repr=False)
     compact_labels: str | None = None
@@ -282,6 +283,15 @@ class SantaOptions:
     freshness_seconds: int = 0  # A real provider's documented limit is required.
 
 
+@dataclass(frozen=True)
+class MeteorOptions:
+    enabled: bool = False
+    marker: str = "markers/meteor"
+    arc: str = "arcs/meteor"
+    journal: str = ".state/totalmarker/meteor.pending.json"
+    state: str = ".state/totalmarker/meteor.state.json"
+
+
 # TOML names normalize to the same flat keys used by the existing INI loader.
 TOML_KEYS = {
     "cloud.provider": "CloudProvider", "cloud.url": "CloudURL",
@@ -380,6 +390,7 @@ TOML_KEYS = {
     "labels.warning_norad_seconds": "LabelWarningNorad",
     "aurora.enabled": "AuroraEnabled",
     "aurora.base_night_map": "AuroraBaseNightMap",
+    "meteor_showers.enabled": "MeteorShowersEnabled",
     "eclipse.enabled": "EclipseEnabled",
     "eclipse.path_url": "EclipsePathURL",
     "eclipse.marker_output": "EclipseMarkerOutput",
@@ -441,7 +452,7 @@ def _scalar(value, canonical):
     if canonical.lower() in {"labelonoff", "volcanoenabled", "volcanonameonoff", "stormnameonoff",
                              "stormtrackonoff", "noradenabled", "eclipseenabled",
                              "eclipsenoticeenabled", "santaenabled", "auroraenabled",
-                             "quakeclustersenabled"} and isinstance(value, bool):
+                             "quakeclustersenabled", "meteorshowersenabled"} and isinstance(value, bool):
         return "On" if value else "Off"
     if not isinstance(value, (str, int, float, bool)):
         raise ConfigError("A supported configuration setting must be a scalar")
@@ -479,7 +490,7 @@ def _toml_values(raw):
                               "storm.name_enabled", "storm.track_enabled",
                               "norad.enabled", "eclipse.enabled", "santa.enabled",
                               "eclipse.notice_enabled", "aurora.enabled",
-                              "quake.clusters_enabled"}:
+                              "quake.clusters_enabled", "meteor_showers.enabled"}:
                     valid_type = isinstance(value, bool)
                 elif canonical in {
                         "CloudResolution", "CloudCheckIntervalSeconds",
@@ -1022,6 +1033,10 @@ def load_bytes(fs, raw, path):
     _validate_marker_detail_budgets(volcano, quake, storm)
     norad = _read_norad(reader)
     eclipse = _read_eclipse(reader)
+    meteor_enabled = get("MeteorShowersEnabled", "Off").lower()
+    if meteor_enabled not in {"on", "off"}:
+        raise ConfigError("MeteorShowersEnabled must be On or Off")
+    meteor = MeteorOptions(enabled=meteor_enabled == "on")
     santa_enabled = get("SantaEnabled", "Off").lower()
     if santa_enabled not in {"on", "off"}:
         raise ConfigError("SantaEnabled must be On or Off")
@@ -1042,7 +1057,10 @@ def load_bytes(fs, raw, path):
                 quake.marker, quake.journal, storm.marker, storm.arc,
                 storm.journal, norad.satellite, norad.satellite + ".tle",
                 norad.journal, eclipse.marker, eclipse.arc,
-                eclipse.journal, santa.marker, santa.journal] if value]
+                eclipse.journal, santa.marker, santa.journal, meteor.state,
+                meteor.journal] if value]
+    if meteor.enabled:
+        outputs.extend((meteor.marker, meteor.arc))
     if any(any(ord(char)<32 or ord(char)==127 for char in value) for value in outputs):
         raise ConfigError("Configured output paths must not contain control characters")
     if path is not None:
@@ -1075,5 +1093,5 @@ def load_bytes(fs, raw, path):
                          maximum=128 * 1024 * 1024),
         warning=number("LabelWarningCloud", 21600), colors=colors,
         labels_enabled=enabled == "on", volcano=volcano, quake=quake, storm=storm,
-        norad=norad, eclipse=eclipse, santa=santa, aurora=aurora,
+        norad=norad, eclipse=eclipse, santa=santa, aurora=aurora, meteor=meteor,
         unrelated=values, deferred_settings=deferred, compact_labels=compact_labels)

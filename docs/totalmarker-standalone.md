@@ -68,3 +68,6 @@ needed. Optional night-map compositing on Linux needs Pillow available to the
 selected interpreter; macOS uses the built-in graphics frameworks via Swift.
 See [Aurora](management.md#aurora) for the local night-map handoff and disable
 procedure.
+
+See [meteor showers](meteor-showers.md) for the optional offline overlay and
+its manual refresh command.

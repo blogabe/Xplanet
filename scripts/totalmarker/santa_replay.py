@@ -16,8 +16,6 @@ import time
 import tomllib
 
 PROJECT = Path(__file__).resolve().parents[2]
-START = datetime(2026, 12, 24, 10, tzinfo=UTC)
-END = datetime(2026, 12, 25, 10, tzinfo=UTC)
 DURATION = 24 * 60 * 60
 FRAME_INTERVAL = 60
 WIDTH, HEIGHT = 1440, 720
@@ -102,6 +100,17 @@ def utc(instant: datetime) -> datetime:
     return instant.astimezone(UTC)
 
 
+def season_window(year: int) -> tuple[datetime, datetime]:
+    return (datetime(year, 12, 24, 10, tzinfo=UTC),
+            datetime(year, 12, 25, 10, tzinfo=UTC))
+
+
+def in_season(instant: datetime) -> bool:
+    instant = utc(instant)
+    start, end = season_window(instant.year)
+    return start <= instant < end
+
+
 def longitude_delta(start: float, end: float) -> float:
     return (end - start + 180) % 360 - 180
 
@@ -127,10 +136,11 @@ def seam_segments(a: Place, b: Place) -> tuple[tuple[Place, Place], ...]:
 
 def frame_at(instant: datetime, route: tuple[Stop, ...]) -> Frame | None:
     instant = utc(instant)
-    if not START <= instant < END:
+    start, end = season_window(instant.year)
+    if not start <= instant < end:
         return None
-    # Replay the source's proportions in the existing worldwide window.
-    elapsed = (instant - START).total_seconds() * route[-1].elapsed / DURATION
+    # Replay the source's proportions in the same worldwide window each year.
+    elapsed = (instant - start).total_seconds() * route[-1].elapsed / DURATION
     j = bisect_right([stop.elapsed for stop in route], elapsed) - 1
     a, b = route[j:j + 2]
     head = a.place
@@ -222,15 +232,16 @@ def replay(
     sleep: Callable[[float], None] = time.sleep,
 ) -> int:
     instant = utc(now())
-    if not START <= instant < END:
-        if not watch or instant >= END:
+    start, end = season_window(instant.year)
+    if not start <= instant < end:
+        if not watch or instant >= end:
             print("Santa replay is inactive. Window: December 24 10:00 to December 25 10:00 UTC.")
             return 0
         print("Waiting for the Santa replay to start December 24 at 10:00 UTC.", flush=True)
-        while instant < START:
-            sleep(min(FRAME_INTERVAL, (START - instant).total_seconds()))
+        while instant < start:
+            sleep(min(FRAME_INTERVAL, (start - instant).total_seconds()))
             instant = utc(now())
-        if instant >= END:
+        if instant >= end:
             return 0
     route = read_route(assets / ROUTE)
     output_dir.mkdir(mode=0o700)  # Never borrow an existing directory.
@@ -239,12 +250,12 @@ def replay(
         with tempfile.TemporaryDirectory(prefix=".frame-", dir=output_dir) as tmp:
             project = Path(tmp)
             prepare(project, assets)
-            while frame := frame_at(instant, route):
+            while start <= instant < end and (frame := frame_at(instant, route)):
                 render(renderer, project, output, instant, frame)
                 print(output, flush=True)
                 if not watch:
                     break
-                sleep(max(0, min(FRAME_INTERVAL, (END - utc(now())).total_seconds())))
+                sleep(max(0, min(FRAME_INTERVAL, (end - utc(now())).total_seconds())))
                 instant = utc(now())
     finally:
         if watch:

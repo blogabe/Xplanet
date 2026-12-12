@@ -14,6 +14,7 @@ from .errors import StorageError, TotalMarkerError
 from .features import aurora, clouds, eclipse, norad, quake, storm, volcano
 from .http import Fetcher
 from .labels import color_for
+from .meteor_model import EDITIONS as METEOR_EDITIONS
 from .paths import RootFS
 from .quake_geojson import feed_freshness, feed_max_age
 from .state import load_state
@@ -350,12 +351,28 @@ def check(fs, settings, *, live=False, now=None, fetcher_factory=Fetcher):
         if row['output'].get('error'):
             row['status'] = 'error'
         rows.append(row)
-    return {'mode': 'live' if live else 'saved', 'checked_at': now,
-            'warning': warning, 'products': rows}
+    report = {'mode': 'live' if live else 'saved', 'checked_at': now,
+              'warning': warning, 'products': rows}
+    # Offline overlays are not provider rows. Inspect metadata only; never recover here.
+    try:
+        pending = fs.file_stat(settings.meteor.journal, follow_symlinks=False) is not None
+    except StorageError:
+        report['meteor_recovery_error'] = 'Cannot inspect the meteor publication journal'
+    else:
+        if pending:
+            report['meteor_recovery_error'] = (
+                'Pending meteor publication; preserve the journal and inspect meteor refresh errors'
+            )
+    year = datetime.fromtimestamp(now, timezone.utc).year
+    if settings.meteor.enabled and year not in METEOR_EDITIONS:
+        report['meteor_catalog_notice'] = (
+            f'No reviewed IMO calendar for {year} UTC; the overlay is inactive'
+        )
+    return report
 
 
 def exit_status(report):
-    if any(row['status'] == 'error' for row in report['products']):
+    if report.get('meteor_recovery_error') or any(row['status'] == 'error' for row in report['products']):
         return 2
     return int(any(row['status'] in {'access_failed', 'invalid_content', 'stale', 'refresh_failed'}
                    for row in report['products']))
@@ -495,6 +512,10 @@ def format_report(report, *, verbose=False, color=False):
         lines.append('\033[2m' + disabled_line + '\033[0m' if color else disabled_line)
     if report['warning']:
         lines.append(report['warning'])
+    if report.get('meteor_recovery_error'):
+        lines.append('Meteor showers: ' + report['meteor_recovery_error'])
+    if report.get('meteor_catalog_notice'):
+        lines.append('Meteor showers: ' + report['meteor_catalog_notice'])
     if verbose:
         lines.append('\nDetails:')
         for row in report['products']:
@@ -550,6 +571,11 @@ def format_dashboard(report):
             if row['output']['retained']:
                 summary+='; prior output retained'
         lines.append(tone+'\t'+title+'\t'+plain(summary)+'\t'+plain(detail))
-    if report['warning']:
-        lines.append('note\t'+plain(report['warning']))
+    warnings = [report['warning']] if report['warning'] else []
+    if report.get('meteor_recovery_error'):
+        warnings.append('Meteor showers: ' + report['meteor_recovery_error'])
+    if report.get('meteor_catalog_notice'):
+        warnings.append('Meteor showers: ' + report['meteor_catalog_notice'])
+    if warnings:
+        lines.append('note\t'+plain('; '.join(warnings)))
     return '\n'.join(lines)

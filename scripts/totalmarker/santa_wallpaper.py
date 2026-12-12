@@ -11,7 +11,9 @@ import sys
 import tempfile
 import tomllib
 
-from totalmarker.santa_replay import END, ROUTE, START, frame_at, read_route, write_overlays
+from totalmarker.santa_replay import ROUTE, frame_at, in_season, read_route, write_overlays
+from totalmarker import meteor_frame
+from totalmarker.errors import TotalMarkerError
 
 LIMIT = 1024 * 1024
 
@@ -57,7 +59,7 @@ def position(args, flag):
 @contextmanager
 def frame_args(args, launcher_root, now):
     """Keep the reviewed/user scene untouched; make a private, per-render copy."""
-    if not START <= now < END or not enabled(launcher_root) or "--scene" not in args:
+    if not in_season(now) or not enabled(launcher_root) or "--scene" not in args:
         yield args
         return
     scene_index = position(args, "--scene")
@@ -115,6 +117,37 @@ def frame_args(args, launcher_root, now):
         yield updated
 
 
+@contextmanager
+def private_earth_frame(args, *, scene_time=None, skip_meteor=False):
+    """Derive a frame without rewriting the user's authored configuration."""
+    index = position(args, "--scene")
+    root = Path(args[position(args, "--project-root")]).resolve(strict=True)
+    scene = Path(args[index]).resolve(strict=True)
+    document = read_document(scene)
+    if scene_time is not None:
+        document["clock"] = {"utc": scene_time}
+    if skip_meteor:
+        layers = document.get("layers", {})
+        for key, path in (("markers", meteor_frame.MARKER), ("arcs", meteor_frame.ARC)):
+            if key in layers:
+                layers[key] = [entry for entry in layers[key] if entry != path]
+    state = root / ".state"
+    state.mkdir(mode=0o700, exist_ok=True)
+    if state.is_symlink() or not state.is_dir():
+        raise ValueError("A live Earth overlay needs a real project .state directory")
+    with tempfile.TemporaryDirectory(prefix="earth-frame-", dir=state) as folder:
+        derived = Path(folder) / ("scene.json" if scene.suffix == ".json" else "scene.toml")
+        if derived.suffix == ".json":
+            payload = json.dumps(document, allow_nan=False)
+        else:
+            payload = "".join(f"{toml_value(key)} = {toml_value(value)}\n"
+                              for key, value in document.items())
+        derived.write_text(payload, encoding="utf-8")
+        effective = list(args)
+        effective[index] = str(derived)
+        yield effective
+
+
 def run(args, renderer, launcher_root, now, **kwargs):
     # Enter separately so that a renderer failure is never mistaken for
     # missing Santa data. If the overlay cannot be built, keep normal Earth.
@@ -124,14 +157,46 @@ def run(args, renderer, launcher_root, now, **kwargs):
         except (OSError, ValueError, TypeError, AttributeError, RecursionError):
             print("Xplanet Santa replay unavailable; rendering the normal scene.", file=sys.stderr)
             effective = args
+        # Meteor refresh must inspect the actual user scene, not the private
+        # Santa derivative. Apply the identical time override to either scene.
+        try:
+            refreshed, file_time, skip_meteor = stack.enter_context(
+                meteor_frame.frame_args(args, launcher_root, now))
+            if file_time is not None or skip_meteor:
+                effective = stack.enter_context(private_earth_frame(
+                    effective, scene_time=file_time, skip_meteor=skip_meteor))
+        except (IndexError, OSError, TotalMarkerError, TypeError, ValueError) as error:
+            print(f"Xplanet meteor overlay skipped: {error}", file=sys.stderr)
+            # Never hand a possibly partial pair to the renderer. Preserve
+            # all other scene inputs, including any private Santa overlay.
+            refreshed = args
+            try:
+                effective = stack.enter_context(private_earth_frame(effective, skip_meteor=True))
+            except (IndexError, OSError, TypeError, ValueError) as fallback_error:
+                raise subprocess.SubprocessError("cannot render without meteor overlay") from fallback_error
+        if "--live" in effective and "--at" in refreshed and "--live" not in refreshed:
+            effective = list(effective)
+            index = effective.index("--live")
+            effective[index:index + 1] = refreshed[refreshed.index("--at"):refreshed.index("--at") + 2]
         return subprocess.run([str(renderer), *effective], **kwargs)
 
 
 def main(argv):
     launcher_root = Path(__file__).resolve().parents[2]
-    if argv == ["--enabled"]:
+    if argv in (["--enabled"], ["--desktop-overlay-enabled"]):
         try:
+            if argv == ["--desktop-overlay-enabled"]:
+                config = launcher_root / "config/totalmarker.toml"
+                section = read_document(config).get("meteor_showers", {})
+                if not isinstance(section, dict) or type(section.get("enabled", False)) is not bool:
+                    raise ValueError("meteor_showers.enabled must be a TOML boolean")
+                if section.get("enabled", False) or any(
+                        (launcher_root / path).exists()
+                        for path in (meteor_frame.MARKER, meteor_frame.ARC, meteor_frame.JOURNAL)):
+                    return 0
             return 0 if enabled(launcher_root) else 1
+        except FileNotFoundError:
+            return 1
         except (OSError, ValueError, RecursionError):
             print("Xplanet Santa replay settings could not be read.", file=sys.stderr)
             return 2
@@ -143,8 +208,11 @@ def main(argv):
 
     signal.signal(signal.SIGTERM, interrupted)
     signal.signal(signal.SIGINT, interrupted)
-    return run(argv[1:], argv[0], launcher_root, datetime.now(UTC),
-               timeout=120, stdin=subprocess.DEVNULL).returncode
+    try:
+        return run(argv[1:], argv[0], launcher_root, datetime.now(UTC),
+                   timeout=120, stdin=subprocess.DEVNULL).returncode
+    except subprocess.SubprocessError:
+        return 2
 
 
 if __name__ == "__main__":

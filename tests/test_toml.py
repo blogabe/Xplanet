@@ -273,7 +273,7 @@ hours = 72
         document = tomllib.loads(raw.decode("utf-8"))
         self.assertEqual(document["volcano"]["url"], "")
         self.assertEqual(list(document), ["paths", "labels", "cloud", "aurora", "quake",
-                                          "storm", "volcano", "eclipse", "norad"])
+                                          "storm", "volcano", "eclipse", "norad", "meteor_showers"])
         self.assertEqual([k for k in document["labels"] if k.startswith("warning_")],
                          ["warning_cloud_hours", "warning_quake_hours",
                           "warning_storm_hours", "warning_volcano_days", "warning_norad_days"])

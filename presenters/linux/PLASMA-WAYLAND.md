@@ -37,8 +37,9 @@ and after. This is API evidence, not a visual or managed-loop pass.
   GNOME, X11 and multi-display are not implied.
 - Verify the Windows native helper separately. Its current safe refusal
   for unconfirmed Picture mode is not a qualification pass.
-- Qualify the release with the actual packaged renderer, including the
-  optional-marker schema, before repointing either Homebrew formula.
+- Qualify the release with the actual packaged renderer. With 2.2.3 and
+  later, verify a scene still renders before its generated marker and arc
+  files exist.
 
 References: [Plasma scripting API](https://develop.kde.org/docs/plasma/scripting/api/)
 and [Plasma 6.3 D-Bus interface](https://github.com/KDE/plasma-workspace/blob/Plasma/6.3/shell/dbus/org.kde.PlasmaShell.xml).

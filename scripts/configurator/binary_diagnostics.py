@@ -8,6 +8,7 @@ from .resources import (
     BoundedLog,
     binary_signature,
     capabilities,
+    capabilities_v1,
     safe,
     renderer_environment,
 )
@@ -153,8 +154,24 @@ async def probe(renderer, timeout=5):
     if not binary.is_file() or not os.access(binary, os.X_OK):
         raise ValueError("Renderer must be an executable regular file.")
     stamp, digest = binary_signature(binary)
-    code, log, _ = await inspect(binary, ["-version"], timeout)
-    return capabilities(binary, stamp, log, code, expected_hash=digest)
+    code, log, output = await inspect(binary, ["--capabilities"], timeout, separate_stdout=True)
+    raw, _, truncated = output.excerpt()
+    if (
+        code == 0
+        and not truncated
+        and capabilities_v1(raw) is not None
+        and "inherited output pipe remained open" not in log.ending()
+    ):
+        return capabilities(binary, stamp, output, code, expected_hash=digest)
+    code, log, _ = await inspect(binary, ["--version"], timeout)
+    result = capabilities(binary, stamp, log, code, expected_hash=digest)
+    # Classic Xplanet may implement only the historical single-dash spelling.
+    if result.status == "runtime/probe failure (support unknown)" and code is not None:
+        legacy_code, legacy_log, _ = await inspect(binary, ["-version"], timeout)
+        legacy = capabilities(binary, stamp, legacy_log, legacy_code, expected_hash=digest)
+        if legacy.status == "reported":
+            return legacy
+    return result
 
 
 GENERATED_OVERLAYS = {
@@ -162,10 +179,12 @@ GENERATED_OVERLAYS = {
     "markers/storm",
     "markers/volcano",
     "markers/eclipse",
+    "markers/meteor",
     "markers/updatelabel",
     "markers/updatelabel-compact",
     "arcs/storm",
     "arcs/eclipse",
+    "arcs/meteor",
 }
 
 
@@ -223,8 +242,7 @@ async def scene_status(report, args):
         if args.mode == "legacy":
             return None, "not checked; this is a legacy desktop configuration"
         return None, "not checked; no next-start scene was resolved"
-    version_banner = report.raw.partition("\n")[0]
-    if report.status != "reported" or "TOML runtime" not in version_banner:
+    if not report.toml_runtime:
         return None, "unknown; the version probe did not identify a TOML renderer"
     code, log, output = await inspect(
         report.renderer,
@@ -281,7 +299,7 @@ async def desktop_status(report, args):
         and not args.fit
         and args.mode != "reactive",
     }
-    if args.fit and "Display label scale: 1" not in report.raw.splitlines():
+    if args.fit and not report.advertises("display_label_scale", "Display label scale: 1"):
         return (
             None,
             "centered fit is unverified; the renderer did not advertise display label scaling",
@@ -299,7 +317,7 @@ async def desktop_status(report, args):
             "Warm frame transport: 1" not in lines
             or (
                 args.mode == "authored"
-                and "Authored frame worker: 1" not in report.raw.splitlines()
+                and not report.advertises("authored_frame_worker", "Authored frame worker: 1")
             )
         ):
             return True, "one-shot PNG fallback; warm transport was not advertised"

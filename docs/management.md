@@ -58,9 +58,10 @@ events get first pick of nearby members, and each event is counted at most once.
 To avoid overlapping labels, only the strongest eligible cluster is shown
 within 50 km of a cluster already on the map. Its count is not enlarged.
 In your Earth scene TOML, add `"markers/quake-clusters"` to
-`[layers].optional_markers` so the scene can still run before the first
-cluster refresh. Keep the existing `"markers/quake"` entry for ordinary
-events. In `[quake]`, `clusters_size_px = 24` sets the cluster circle
+`[layers].markers`. Keep the existing `"markers/quake"` entry for ordinary
+events. Renderer 2.2.3 and later skip a missing cluster file before the
+first refresh. Keep existing scene settings if you are still using an
+older renderer. In `[quake]`, `clusters_size_px = 24` sets the cluster circle
 diameter (8–64), and `clusters_color = "0x865E50"` sets its RGB color.
 The fill is 36% transparent. Ordinary quake rings use `pixel_factor`
 (unless a `pixel_max` rule or custom image replaces that size), with a

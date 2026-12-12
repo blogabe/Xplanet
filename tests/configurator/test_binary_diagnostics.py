@@ -104,7 +104,7 @@ class BinaryDiagnosticTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(report.status, "reported")
         args, home, cwd = json.loads(record.read_text())
         self.assertEqual(Path(home).resolve(), Path(cwd).resolve())
-        self.assertEqual(args[1:], ["-version"])
+        self.assertEqual(args[1:], ["--version"])
         self.assertFalse(Path(home).exists())
         self.assertFalse((self.root / "config").exists())
 
@@ -181,6 +181,31 @@ class BinaryDiagnosticTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("STALE", result.stdout)
 
+    async def test_structured_capabilities_take_precedence(self):
+        wire = {
+            "schema_version": 1,
+            "version": "2.2.3",
+            "profile": "toml-runtime",
+            "codecs": ["PNG", "JPEG"],
+            "freetype": True,
+            "cspice": {"compiled": True, "version": "N0067"},
+            "tle_catalog_ids": ["Alpha-5"],
+            "frame_pipe": 1,
+            "authored_frame_worker": 1,
+            "display_label_scale": 1,
+        }
+        self.write(
+            "import sys; assert sys.argv[1:] == ['--capabilities']; print("
+            + repr(json.dumps(wire))
+            + ")"
+        )
+        result = await diagnostic.probe(self.binary)
+        self.assertEqual(result.status, "reported")
+        self.assertTrue(result.frame_pipe_v1)
+        self.assertTrue(result.toml_runtime)
+        self.assertIn("CSPICE N0067", result.features)
+        self.assertEqual(json.loads(result.raw), wire)
+
     async def test_222_support_footers_are_not_confused_with_codecs(self):
         report = (
             "Xplanet 2.2.2 (Rust renderer; TOML runtime)\n"
@@ -189,7 +214,7 @@ class BinaryDiagnosticTests(unittest.IsolatedAsyncioTestCase):
             "Authored frame worker: 1\nDisplay label scale: 1\n"
         )
         self.write(
-            "import sys; assert sys.argv[1:] == ['-version']; print(" + repr(report) + ',end="")'
+            "import sys; assert sys.argv[1:] == ['--version']; print(" + repr(report) + ',end="")'
         )
         result = await diagnostic.probe(self.binary)
         self.assertTrue(result.frame_pipe_v1)
@@ -231,7 +256,7 @@ class BinaryDiagnosticTests(unittest.IsolatedAsyncioTestCase):
             self.write(
                 "import json, pathlib, sys, tomllib\n"
                 "args = sys.argv[1:]\n"
-                f"if args == ['-version']: print({version!r})\n"
+                f"if args in (['-version'], ['--version']): print({version!r})\n"
                 f"elif args[0] == '--launcher-policy-v1': print({policy!r})\n"
                 "else:\n"
                 " assert args[0] == '--validate' and args[3] == '--project-root'\n"
