@@ -459,6 +459,11 @@ def _scalar(value, canonical):
     return str(value).strip()
 
 
+def is_offline_santa_table(value):
+    """Distinguish the one-switch overlay from the historical feed table."""
+    return isinstance(value, dict) and value.keys() <= {"enabled"}
+
+
 def _toml_values(raw):
     import tomllib
     try:
@@ -482,6 +487,10 @@ def _toml_values(raw):
                 if not isinstance(value, list):
                     raise ConfigError("NORAD groups and profiles must be TOML arrays of tables")
                 values[dotted.replace(".", "")] = value
+            elif dotted == "santa" and is_offline_santa_table(value):
+                if type(value.get("enabled", False)) is not bool:
+                    raise ConfigError("Native TOML setting santa.enabled has the wrong type")
+                # The desktop reads this switch; it is not the legacy feed.
             elif dotted in TOML_KEYS:
                 canonical = TOML_KEYS[dotted]
                 if dotted.startswith("storm.") and dotted.rsplit(".", 1)[-1][:1].isupper():
