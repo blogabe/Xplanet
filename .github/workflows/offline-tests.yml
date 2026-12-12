@@ -10,7 +10,57 @@ concurrency:
 permissions:
   contents: read
 jobs:
+  classify:
+    name: Select launcher PR checks
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      plan: ${{ steps.selection.outputs.plan }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+          sparse-checkout: tests/ci_plan.py
+          sparse-checkout-cone-mode: false
+      - name: Classify the exact checked-out pull request merge
+        id: selection
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          TEST_SHA: ${{ github.sha }}
+        run: python3 -B tests/ci_plan.py classify
+
+  docs:
+    name: Launcher docs and examples (offline)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # The release-content check needs the real tracked monthly maps.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.11'
+      - name: Ensure the documented zsh command can run
+        run: |
+          if [[ ! -x /bin/zsh ]]; then
+            sudo apt-get update -q
+            sudo apt-get install -y zsh
+          fi
+      - name: Check local links, bootstrap examples, Configurator guide, and release content
+        env:
+          PYTHONPATH: scripts:.
+          TZ: UTC
+        run: python -B -m tests.run_docs
+
   macos:
+    needs: classify
+    # Unclassified changes never opt out of the full suite.
+    if: ${{ !cancelled() && (needs.classify.result != 'success' || needs.classify.outputs.plan != 'docs') }}
     runs-on: macos-latest
     timeout-minutes: 30
     strategy:
@@ -33,6 +83,9 @@ jobs:
           export TOTALMARKER_PYTHON="$(command -v python)"
           ./scripts/xplanet.sh test
   plasma_wallpaper:
+    needs: classify
+    # Unclassified changes never opt out of the full suite.
+    if: ${{ !cancelled() && (needs.classify.result != 'success' || needs.classify.outputs.plan != 'docs') }}
     name: Plasma wallpaper transactions (offline)
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -46,6 +99,9 @@ jobs:
         run: python3 -B -m unittest discover -s presenters/linux/tests -p 'test_*plasma*.py'
 
   configurator_ui:
+    needs: classify
+    # Unclassified changes never opt out of the full suite.
+    if: ${{ !cancelled() && (needs.classify.result != 'success' || needs.classify.outputs.plan != 'docs') }}
     name: Configurator UI (${{ matrix.shard }}/2)
     runs-on: macos-latest
     timeout-minutes: 20
@@ -72,13 +128,55 @@ jobs:
           "$RUNNER_TEMP/configurator/bin/python" -B -m tests.run_configurator_ui --shard "$UI_SHARD"
 
   configurator:
-    # Preserve the existing check name: both UI shards must pass.
+    # Preserve the existing check name and require both selected UI shards.
     if: ${{ always() }}
-    needs: configurator_ui
+    needs: [classify, configurator_ui]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
+      CLASSIFIER_RESULT: ${{ needs.classify.result }}
+      CI_PLAN: ${{ needs.classify.outputs.plan }}
       UI_RESULT: ${{ needs.configurator_ui.result }}
     steps:
-      - name: Require both Configurator UI shards
-        run: test "$UI_RESULT" = success
+      - name: Verify the Configurator UI result
+        run: |
+          if [[ "$CLASSIFIER_RESULT" == success && "$CI_PLAN" == docs ]]; then
+            test "$UI_RESULT" = skipped
+          else
+            test "$UI_RESULT" = success
+          fi
+
+  configurator_style:
+    needs: classify
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && (needs.classify.result != 'success' || needs.classify.outputs.plan != 'docs') }}
+    uses: ./.github/workflows/configurator-style.yml
+
+  renderer_integration:
+    needs: classify
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && (needs.classify.result != 'success' || needs.classify.outputs.plan != 'docs') }}
+    uses: ./.github/workflows/renderer-integration.yml
+
+  launcher_pr_gate:
+    name: Launcher PR gate
+    if: ${{ always() && github.event_name == 'pull_request' }}
+    needs: [classify, docs, macos, plasma_wallpaper, configurator_ui, configurator, configurator_style, renderer_integration]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: tests/ci_plan.py
+          sparse-checkout-cone-mode: false
+      - name: Require every selected check
+        env:
+          CI_PLAN: ${{ needs.classify.outputs.plan }}
+          RESULT_CLASSIFY: ${{ needs.classify.result }}
+          RESULT_DOCS: ${{ needs.docs.result }}
+          RESULT_MACOS: ${{ needs.macos.result }}
+          RESULT_PLASMA_WALLPAPER: ${{ needs.plasma_wallpaper.result }}
+          RESULT_CONFIGURATOR_UI: ${{ needs.configurator_ui.result }}
+          RESULT_CONFIGURATOR: ${{ needs.configurator.result }}
+          RESULT_CONFIGURATOR_STYLE: ${{ needs.configurator_style.result }}
+          RESULT_RENDERER_INTEGRATION: ${{ needs.renderer_integration.result }}
+        run: python3 -B tests/ci_plan.py gate
