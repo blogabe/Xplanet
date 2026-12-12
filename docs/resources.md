@@ -1,17 +1,17 @@
 # Resources and prerequisites
 
 An Xplanet feature needs three separate things: a renderer that supports it,
-usable data and a scene that selects that data. An installed folder, a successful
-`-version` report or a completed render alone does not establish all three.
+usable data, and a scene that selects that data. An installed folder, a successful
+`-version` report, or a completed render alone does not establish all three.
 
 ## Where resources belong
 
 | Resource source | Examples | Ownership and use |
 | --- | --- | --- |
-| Installed Xplanet package | Stock `images/earth.jpg` and `night.jpg`, font, star catalogue, marker/arc data and example configurations | Package-managed data, normally below its `share/xplanet` directory. Inspect it, but put custom changes in your own configuration/resources rather than editing the package. Reinstallation can replace package files. |
-| Tracked project assets | Seasonal Earth maps, night/bump/specular textures, planetary and Celestia textures under `maps/` | Shipped with this checkout. Inclusion does not imply an editor control, scientific validation or common redistribution license. |
+| Installed Xplanet package | Stock `images/earth.jpg` and `night.jpg`, font, star catalogue, marker/arc data, and example configurations | Package-managed data, normally below its `share/xplanet` directory. Inspect it, but put custom changes in your own configuration/resources rather than editing the package. Reinstallation can replace package files. |
+| Tracked project assets | Seasonal Earth maps, night/bump/specular textures, planetary, and Celestia textures under `maps/` | Shipped with this checkout. Inclusion does not imply an editor control, scientific validation, or common redistribution license. |
 | Generated project inputs | Cloud images in `images/`, marker files in `markers/`, storm tracks in `arcs/`, NORAD files in `satellites/` | Produced only by configured, successful refreshes. A failed refresh can leave older last-good data. See [freshness and provenance](technical-notes.md). |
-| Personal scene/configuration inputs | Ignored `config/xp.conf`, `config/xp.def`, `config/scenes/`, local resources and explicit frozen captures | User-owned. Setup preserves existing personal files. A saved capture is a snapshot, not a live provider connection. |
+| Personal scene/configuration inputs | Ignored `config/xp.conf`, `config/xp.def`, `config/scenes/`, local resources, and explicit frozen captures | User-owned. Setup preserves existing personal files. A saved capture is a snapshot, not a live provider connection. |
 
 The renderer executable is separate from all these data files. This repository's
 scripts manage scenes and data; the [Homebrew tap](https://github.com/blogabe/homebrew-xplanet)
@@ -25,7 +25,7 @@ The Xplanet 1.3.1 package inspected for this guide includes these resource famil
 
 | Directory | Included example/data | Important limit |
 | --- | --- | --- |
-| `images/` | Stock Earth day/night maps, Sun image and several spacecraft/marker icons | Not a full planetary texture collection. Decoding needs the relevant image-format support. |
+| `images/` | Stock Earth day/night maps, Sun image, and several spacecraft/marker icons | Not a full planetary texture collection. Decoding needs the relevant image-format support. |
 | `fonts/` | `FreeMonoBold.ttf` and its README | A font file does not establish FreeType/Pango support or coverage for every glyph. |
 | `stars/` | `BSC` star catalogue | The native `-starmap` option selects a catalogue. Star catalogues are not geographic marker files. |
 | `markers/`, `arcs/`, `config/` | Earth/Moon/Mars and bright-star markers, constellation arcs, native examples | Match the resource to its coordinate system and use. Sky overlays and per-body geographic overlays are different roles. These are not current TotalMarker products. |
@@ -48,7 +48,7 @@ find "$package_root/share/xplanet" -type f -print
 
 This locates the Homebrew package, not necessarily the executable selected for a
 scene. Do not infer the selected binary's compiled data directory from its filename,
-parent directory or a symlink. Inspect its own manual and explicit lookup evidence.
+parent directory, or a symlink. Inspect its own manual and explicit lookup evidence.
 Installed resource READMEs describe formats; old sample URLs and dates are not
 assurances that a provider is available or the example remains current.
 
@@ -57,7 +57,7 @@ assurances that a provider is available or the example remains current.
 The numbered folders and `celestia-textures` collection under `maps/solarsystem/`
 are both tracked assets. `body-maps.txt` indexes the retained files; it is not a
 list of available templates or a configuration to run unchanged. Triton, Ariel, Umbriel,
-Titania and Oberon have JPEG maps in both the `lores/` and `medres/` Celestia folders.
+Titania, and Oberon have JPEG maps in both the `lores/` and `medres/` Celestia folders.
 The stock templates do not select every retained map.
 Nereid has no tracked texture. See [stock scenes](configurator/stock-scenes.md).
 
@@ -85,7 +85,7 @@ The reviewed Xplanet 1.3.1 manual describes this search order for relative resou
 5. The resource-type subdirectory of the compiled `DATADIR/xplanet` location.
 
 The relevant subdirectory depends on the request, such as `images`, `fonts`,
-`markers`, `arcs`, `stars`, `origin`, `satellites` or `ephemeris`; SPICE and
+`markers`, `arcs`, `stars`, `origin`, `satellites`, or `ephemeris`; SPICE and
 scattering have their own resource directories. This is not a recursive scan of
 every map folder. The build's platform support and compiled data location matter.
 Repeated search directories and unusual builds should be checked from actual
@@ -105,14 +105,14 @@ to check the actual render. See [diagnostic evidence and limits](configurator/di
 
 | Feature | Required data/configuration beyond a capable renderer | Current project boundary |
 | --- | --- | --- |
-| Texture maps and output images | Readable selected maps, matching image codecs, suitable layer dimensions and valid native paths | Stock and selected bundled maps are supported. PNG output support is needed for Configurator previews; other formats depend on selected textures. |
+| Texture maps and output images | Readable selected maps, matching image codecs, suitable layer dimensions, and valid native paths | Stock and selected bundled maps are supported. PNG output support is needed for Configurator previews; other formats depend on selected textures. |
 | Text labels and fonts | A usable font file, or a resolvable family when using Pango, with the required glyphs | Existing labels use renderer font behavior. Package font presence is not a font-picker or glyph-validation feature. |
 | Star maps and sky overlays | Star catalogue with declination/right-ascension/magnitude rows, or native sky marker/arc data selected by the relevant options | Normal stars retain the renderer's catalogue behavior. Authored scenes can use local [sky and planetary annotations](configurator/installed-annotations.md). No general resource picker is provided; sky coordinates are not Earth latitude/longitude markers. |
 | NORAD satellites/icons | Configured display file plus matching, sufficiently current TLE data; any referenced icon must also resolve | [Explicit icon import](installed-satellite-icons.md) copies selected installed PNGs with source receipts; it does not configure NORAD. Installing a sample icon or TLE does not enable provider refreshes or desktop handoff. |
 | JPL planetary ephemerides | A compatible binary ephemeris with coverage for the bodies and times requested | The 1.3.1 manual documents DE200/DE405/DE406 via `-ephemeris_file`; do not assume every newer DE file works. Configurator does not fetch JPL ephemerides. |
-| SPICE objects/ephemerides | Compiled SPICE support, object list, associated `.krn` list, actual compatible kernels and sufficient object/time coverage | Example lists are not kernels. Kernel order and reference bodies matter; Configurator does not manage or certify external kernels. |
+| SPICE objects/ephemerides | Compiled SPICE support, object list, associated `.krn` list, actual compatible kernels, and sufficient object/time coverage | Example lists are not kernels. Kernel order and reference bodies matter; Configurator does not manage or certify external kernels. |
 | Rayleigh scattering | Appropriate scattering configuration and generated lookup tables, selected by native configuration | Installed `earthRayleigh` is a table-generation input. This guide neither generates tables nor enables a scattering control. |
-| Observer trajectories | A valid native origin file with correct reference body, units and time behavior | Authored camera paths are separate from arbitrary trajectory import. Historical mission examples are not current tracking. |
+| Observer trajectories | A valid native origin file with correct reference body, units, and time behavior | Authored camera paths are separate from arbitrary trajectory import. Historical mission examples are not current tracking. |
 
 External JPL and SPICE data are optional for ordinary scenes: Xplanet has built-in
 position calculations. Neither those built-in calculations nor a high-resolution
@@ -127,9 +127,9 @@ texture certify scientific accuracy. See [planetary time and ephemeris limits](c
    not scene-resource availability. `diagnostics --show` only reads saved evidence.
 3. Confirm the selected files exist in the relevant lookup context. Use explicit asset paths to check what is missing; keep configuration/path errors
    separate from missing compiled support.
-4. Check format, image decoding, font/glyph availability, data freshness and body/date
+4. Check format, image decoding, font/glyph availability, data freshness, and body/date
    coverage as applicable. Exit zero alone is not proof of these properties.
-5. Preview the intended scene. Saving it, selecting it for next start and restarting
+5. Preview the intended scene. Saving it, selecting it for next start, and restarting
    remain separate actions. Do not change installed files or personal configuration
    as a side effect of inspection.
 

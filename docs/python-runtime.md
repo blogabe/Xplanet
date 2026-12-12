@@ -34,7 +34,7 @@ or validation keeps the previous selection. Noninteractive `install` retains its
 Homebrew provisioning behavior. Normal updates preserve the saved choice.
 
 Homebrew and uv own installation and upgrades. This project does not manage pip,
-packages, virtual environments, uv projects or lockfiles; migrate dependencies;
+packages, virtual environments, uv projects, or lockfiles; migrate dependencies;
 repair providers; relink Python; or edit shell/global PATH settings. The uv command
 avoids executable links in its bin directory. Provider download/cache and Python
 installation directories are still managed by uv itself.
@@ -74,7 +74,7 @@ For independent use without the macOS management/install flow, see
 [standalone TotalMarker](totalmarker-standalone.md).
 
 TotalMarker loads modules from the invoked checkout, ignoring inherited
-`PYTHONPATH`, the caller working directory and Python user-site packages. The
+`PYTHONPATH`, the caller working directory, and Python user-site packages. The
 interpreter probe uses the same isolation. `--test` additionally exposes
 that checkout’s root for its test package. Interpreter selection and CLI
 arguments are unchanged.

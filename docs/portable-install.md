@@ -1,14 +1,14 @@
 # Install the complete Xplanet archive
 
 Use an **Xplanet** release archive for the launcher, renderer, maps,
-Configurator, TotalMarker, examples and documentation in one download.
+Configurator, TotalMarker, examples, and documentation in one download.
 A renderer-only archive or GitHub's auto-generated source ZIP is not an
 Xplanet install. Download the archive for your OS and CPU and verify its
 SHA-256 against the release's checksum list before extracting. Extract
 to a new directory that you own. Do not extract over a working install.
 
 The archive includes all 12 months of each Earth map family (`world`,
-`world.topo`, `world.topo.bathy`), lights, bump and specular textures,
+`world.topo`, `world.topo.bathy`), lights, bump, and specular textures,
 and planetary maps. The renderer's smaller stock data is separate under
 `share/xplanet/`. See [map credits and terms](asset-credits.md). Supply
 SPICE kernels and any credentials needed by your chosen live providers
@@ -80,7 +80,7 @@ archive's `bin/xp` and `bin/xplanet2` in the documented command.
 ## Windows
 
 Use PowerShell in the extracted folder. The native renderer and stock
-scene do not require Git, zsh, Homebrew or Python:
+scene do not require Git, zsh, Homebrew, or Python:
 
 ```powershell
 .\xplanet2.exe --version

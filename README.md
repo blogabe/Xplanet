@@ -1,8 +1,8 @@
 # Xplanet
 
-Render Earth, planets and moons, explore scenes in the Configurator, or keep a
+Render Earth, planets, and moons, explore scenes in the Configurator, or keep a
 live Earth view on your desktop. This repository provides the launcher, maps,
-Configurator and TotalMarker overlays. The [Rust renderer](https://github.com/blogabe/xplanet-renderer)
+Configurator, and TotalMarker overlays. The [Rust renderer](https://github.com/blogabe/xplanet-renderer)
 is a separate project and installs as `xplanet2`.
 
 ## Platform support
@@ -15,12 +15,12 @@ is a separate project and installs as `xplanet2`.
 | Windows, x64 and ARM64 | Use the [unsigned complete Xplanet ZIP](docs/portable-install.md#windows). The native renderer writes images; no launcher-driven setup or managed wallpaper. |
 
 See [platform support by component](docs/platform-support.md) for launcher,
-wallpaper, automation, TotalMarker and Configurator support.
+wallpaper, automation, TotalMarker, and Configurator support.
 
 Use the named archive for your OS and CPU from
 [Xplanet releases](https://github.com/blogabe/Xplanet/releases), not GitHub’s
 generated source ZIP. The complete package includes the renderer, launcher
-files and seasonal maps. Older renderer-only downloads are in the
+files, and seasonal maps. Older renderer-only downloads are in the
 [renderer releases](https://github.com/blogabe/xplanet-renderer/releases).
 
 Xplanet 2 ships TOML setup examples. For an older installation, see the
@@ -34,7 +34,7 @@ Intel Mac users can skip Homebrew and [start from the complete archive](#first-r
 ### Install on Apple silicon
 
 You need [Homebrew](https://brew.sh/) with `trust --formula` support, plus Git,
-curl and zsh. Allow several gigabytes for maps, Git history and private runtimes.
+curl, and zsh. Allow several gigabytes for maps, Git history, and private runtimes.
 See [checkout size](docs/management.md#checkout-size) for the shallow-clone option.
 
 ```sh
@@ -75,7 +75,7 @@ this from PowerShell in the extracted folder:
 
 No Python is needed for these first renders. The
 [portable install guide](docs/portable-install.md) covers setup, seasonal
-maps and optional wallpaper automation where supported.
+maps, and optional wallpaper automation where supported.
 
 ## Update an existing installation
 
@@ -90,7 +90,7 @@ For a Homebrew-backed Git checkout on Apple silicon, run:
 ```
 
 This checks the configured Git upstream and the Homebrew tap. It only
-fast-forwards, keeps your installed formula and rebuilds it only if its
+fast-forwards, keeps your installed formula, and rebuilds it only if its
 recipe changed. It does not rerun setup. After a successful rebuild it
 attempts a validated restart only if Xplanet was already running.
 
@@ -101,13 +101,13 @@ and select the scene again. See [renderer updates and restart preflight](docs/ma
 
 ## Scenes and desktop
 
-Run `./scripts/xplanet.sh config` to browse, edit and preview TOML scenes.
+Run `./scripts/xplanet.sh config` to browse, edit, and preview TOML scenes.
 The Configurator and TotalMarker require Python 3.11+; the Configurator
 uses an isolated UI runtime. Preview and Save Copy leave the desktop
 alone. Review and select a saved scene to use it at the next desktop
 start or restart. See the [Configurator guide](docs/configurator/user-guide.md).
 
-Replay scenes at exact UTC times, keyframe camera changes and export numbered
+Replay scenes at exact UTC times, keyframe camera changes, and export numbered
 PNG frames. Start with the [April 2024 eclipse replay](docs/configurator/eclipse-replay.md),
 follow Voyager 1 from launch to the heliopause in the
 [offline mission atlas](docs/configurator/declarative-scenes.md), or use
@@ -131,7 +131,7 @@ in renderer file exports, set the scene's output to 7680 × 4320. Marker text
 inherits the label font and size unless the marker row overrides them;
 icons and symbols are unaffected.
 
-On supported macOS installs, `start`, `stop` and `restart` control the managed desktop.
+On supported macOS installs, `start`, `stop`, and `restart` control the managed desktop.
 The presenter leaves the system wallpaper in place underneath. A managed
 v2 restart waits for replacement frames before stopping the old display.
 See [desktop commands](docs/management.md#desktop-commands) for behavior
@@ -139,7 +139,7 @@ and limitations. Run `./scripts/xplanet.sh --help` for the full command list.
 
 ## Live data and troubleshooting
 
-TotalMarker fetches clouds and generates earthquake, storm and volcano
+TotalMarker fetches clouds and generates earthquake, storm, and volcano
 overlays. NORAD satellites and central solar-eclipse overlays are opt-in.
 [Aurora](docs/management.md#aurora) can add NOAA's forecast glow to the
 night map. Configure sources and styles in
@@ -156,7 +156,7 @@ refresh succeeds. See [data freshness and recovery](docs/technical-notes.md#fail
 
 If a scene previews correctly but the wallpaper does not appear, check
 [desktop troubleshooting](docs/management.md#troubleshooting). Previewing
-does not verify desktop permissions. For missing maps, fonts or optional
+does not verify desktop permissions. For missing maps, fonts, or optional
 layers, see [resources and prerequisites](docs/resources.md).
 
 The [offline Santa replay](docs/santa-replay.md) is an opt-in file render for
@@ -165,11 +165,11 @@ Christmas Eve. It does not change your desktop scene or fetch live data.
 ## Documentation and credits
 
 See the [documentation index](docs/README.md) for setup, scene authoring,
-scheduling and maintenance. Homebrew formulas are maintained in the
+scheduling, and maintenance. Homebrew formulas are maintained in the
 [Xplanet tap](https://github.com/blogabe/homebrew-xplanet).
 
 [Xplanet](https://xplanet.sourceforge.net/) is by Hari Nair. Michael Dear's
 original Perl TotalMarker inspired this Python version. Original project
 code and documentation are [GPL-2.0-or-later](LICENSE-NOTICE.md). Bundled
-assets, third-party data and upstream software retain their own terms;
+assets, third-party data, and upstream software retain their own terms;
 see [asset credits and source records](docs/asset-credits.md).

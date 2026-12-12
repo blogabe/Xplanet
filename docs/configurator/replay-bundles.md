@@ -31,7 +31,7 @@ review any nested references for absolute or machine-local paths.
 
 Replay is not a historical feed downloader. Snapshot active clouds and
 TotalMarker outputs into dated archive paths and refer to those copies in the
-scene. Known live paths, symlinks, non-regular files, paths outside the project
+scene. Known live paths, symlinks, non-regular files, paths outside the project,
 and existing output directories are refused. Verification reports unexpected
 or missing files and edits; a matching manifest establishes integrity, not
 who authored the files or how accurate the historical assets are.

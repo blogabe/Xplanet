@@ -3,12 +3,12 @@
 ## Use Xplanet
 
 - [Install](../README.md#install-on-macos) and [first-run sequence](management.md#quick-start)
-- [Platform support](platform-support.md): renderer, launcher, wallpaper, automation, TotalMarker and Configurator by OS
-- [Terminal management](management.md): setup, updates, desktop control and saved health
+- [Platform support](platform-support.md): renderer, launcher, wallpaper, automation, TotalMarker, and Configurator by OS
+- [Terminal management](management.md): setup, updates, desktop control, and saved health
 - [Python runtime](python-runtime.md): explicit Homebrew/uv interpreter selection
-- [Optional ISS and solar-eclipse overlays](management.md#optional-iss-and-solar-eclipse-overlays): enable, refresh and draw the native Earth overlays
+- [Optional ISS and solar-eclipse overlays](management.md#optional-iss-and-solar-eclipse-overlays): enable, refresh, and draw the native Earth overlays
 - [Installed satellite icons](installed-satellite-icons.md): explicit local import with source receipts
-- [Resources and prerequisites](resources.md): installed data, project assets, lookup and optional features
+- [Resources and prerequisites](resources.md): installed data, project assets, lookup, and optional features
 - [TotalMarker template](../config/totalmarker.example.toml) and [cloud provider selection](management.md#choose-a-cloud-provider)
 - [Offline Santa replay](santa-replay.md): opt-in seasonal rendering without live feeds or wallpaper changes
 - [TotalMarker independently](totalmarker-standalone.md): data generation without desktop setup
@@ -33,4 +33,4 @@
 - [V2 layer inventory](v2-layer-inventory.md): read-only discovery of saved TotalMarker outputs
 - [Asset credits and third-party terms](asset-credits.md) and [code license](../LICENSE)
 
-- [Portable Xplanet archives](portable-install.md): setup, seasonal maps and live overlays.
+- [Portable Xplanet archives](portable-install.md): setup, seasonal maps, and live overlays.
