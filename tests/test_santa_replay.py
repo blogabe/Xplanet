@@ -70,7 +70,7 @@ class SantaReplayTests(unittest.TestCase):
                 marker = (project / "santa-marker.txt").read_text()
                 trail = (project / "santa-trail.txt").read_text()
                 self.assertEqual(len(marker.splitlines()), 1)
-                self.assertIn('"Santa (replay)"', marker)
+                self.assertIn('"Santa"', marker)
                 self.assertEqual(bool(trail.splitlines()), seconds > 0)
                 if seconds:
                     self.assertEqual(trail.splitlines()[-1].split()[2:4], marker.split()[:2])

@@ -4,7 +4,7 @@ Replay the archived 2019 Santa itinerary during **December 24,
 2026 at 10:00 UTC through December 25 at 10:00 UTC**. The start is inclusive
 and the end is exclusive. The route begins when Christmas Day starts in
 UTC+14, so every viewer sees the same position at the same instant. The
-map labels the moving marker **Santa (replay)** and shows only the trail
+map labels the moving marker **Santa** and shows only the trail
 already traveled. No network or live tracking data is involved.
 
 From a portable macOS or Linux installation, with Python 3.11+ available:

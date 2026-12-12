@@ -23,7 +23,7 @@ FRAME_INTERVAL = 60
 WIDTH, HEIGHT = 1440, 720
 ROUTE = Path("config/replays/santa/route.toml")
 WORLD = Path("maps/world/world.200412.3x5400x2700.png")
-HEAD = ' "Santa (replay)" align={align} symbolsize=6 color=0xffecb3 fontsize=24\n'
+HEAD = ' "Santa" align={align} symbolsize=6 color=0xffecb3 fontsize=24\n'
 TRAIL_COLORS = ("0x56dce5", "0xffd26d", "0xf791c6", "0x82dba4")
 
 SCENE = """schema_version = 1
