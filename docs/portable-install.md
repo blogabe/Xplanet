@@ -53,9 +53,12 @@ map families. Under `[maps]` in `config/xplanet.toml`, replace
 ### Show and refresh live markers
 
 Review `config/totalmarker.toml`, then run a chosen refresh, for example
-`./bin/xp quake`. Under `[layers]` in the scene, add
-`optional_markers = ["markers/quake"]` (or add that path to the existing
-list). Refreshing data does not add it to a scene by itself. See
+`./bin/xp quake`. In your scene's `[layers]` section, add
+`markers = ["markers/quake"]`, or append the path to your existing
+`markers` list. Renderer 2.2.3 and later skip a missing marker file,
+so you can add the path before the first refresh. Keep existing scene
+settings if you are still using an older renderer. Refreshing data does
+not add it to a scene by itself. See
 [TotalMarker setup](totalmarker-standalone.md) and the
 [Configurator guide](configurator/user-guide.md) for optional feeds and
 scene editing. To prepare the isolated Configurator dependencies, run
