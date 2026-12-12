@@ -118,14 +118,21 @@ def frame_args(args, launcher_root, now):
 
 
 @contextmanager
-def fixed_file_frame(args, scene_time):
-    """Freeze this file-output render, never the user's authored configuration."""
+def private_earth_frame(args, *, scene_time=None, skip_meteor=False):
+    """Derive a frame without rewriting the user's authored configuration."""
     index = position(args, "--scene")
     root = Path(args[position(args, "--project-root")]).resolve(strict=True)
     scene = Path(args[index]).resolve(strict=True)
     document = read_document(scene)
-    document["clock"] = {"utc": scene_time}
+    if scene_time is not None:
+        document["clock"] = {"utc": scene_time}
+    if skip_meteor:
+        layers = document.get("layers", {})
+        for key, path in (("markers", meteor_frame.MARKER), ("arcs", meteor_frame.ARC)):
+            if key in layers:
+                layers[key] = [entry for entry in layers[key] if entry != path]
     state = root / ".state"
+    state.mkdir(mode=0o700, exist_ok=True)
     if state.is_symlink() or not state.is_dir():
         raise ValueError("A live Earth overlay needs a real project .state directory")
     with tempfile.TemporaryDirectory(prefix="earth-frame-", dir=state) as folder:
@@ -155,10 +162,16 @@ def run(args, renderer, launcher_root, now, **kwargs):
         try:
             refreshed, file_time = stack.enter_context(meteor_frame.frame_args(args, launcher_root, now))
             if file_time is not None:
-                effective = stack.enter_context(fixed_file_frame(effective, file_time))
+                effective = stack.enter_context(private_earth_frame(effective, scene_time=file_time))
         except (IndexError, OSError, TotalMarkerError, TypeError, ValueError) as error:
-            print(f"Xplanet meteor frame unavailable: {error}", file=sys.stderr)
-            raise subprocess.SubprocessError("meteor refresh did not complete") from error
+            print(f"Xplanet meteor overlay skipped: {error}", file=sys.stderr)
+            # Never hand a possibly partial pair to the renderer. Preserve
+            # all other scene inputs, including any private Santa overlay.
+            refreshed = args
+            try:
+                effective = stack.enter_context(private_earth_frame(effective, skip_meteor=True))
+            except (IndexError, OSError, TypeError, ValueError) as fallback_error:
+                raise subprocess.SubprocessError("cannot render without meteor overlay") from fallback_error
         if "--live" in effective and "--at" in refreshed and "--live" not in refreshed:
             effective = list(effective)
             index = effective.index("--live")

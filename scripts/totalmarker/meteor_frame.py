@@ -10,6 +10,7 @@ from .config import load
 from .errors import TotalMarkerError
 from .features.meteor import ARC, JOURNAL, MARKER, refresh_locked
 from .paths import RootFS
+from .state import load_state
 
 
 def selected(args, launcher_root):
@@ -52,10 +53,13 @@ def frame_args(args, launcher_root, now):
     fs, document = selected_scene
     config = "config/totalmarker.toml"
     settings = load(fs, config if (fs.root / config).exists() else None)
-    if not settings.meteor.enabled and not any(
-            (fs.root / path).exists() for path in (MARKER, ARC, JOURNAL)):
-        yield args, None
-        return
+    if not settings.meteor.enabled and not (fs.root / JOURNAL).exists():
+        # An existing user output with the same name is not meteor ownership.
+        if not any((fs.root / path).exists() for path in (MARKER, ARC)) or not (
+            load_state(fs, settings.state)["products"].get("meteor")
+        ):
+            yield args, None
+            return
     effective = list(args)
     file_time = None
     if "--live" in args:

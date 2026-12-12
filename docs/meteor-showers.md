@@ -27,7 +27,8 @@ Keep the marker and arc references in the scene when the option is off.
 Inactive or disabled refreshes remove the generated pair; no placeholders
 are needed. A failed refresh retains a verified pair only for the same
 scene time. TotalMarker will not overwrite or remove unrelated files at
-those paths.
+those paths. If another TotalMarker job holds the lock, the desktop still
+renders that frame without the meteor overlay.
 
 ## Catalog updates
 

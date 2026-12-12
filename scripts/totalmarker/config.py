@@ -1056,8 +1056,9 @@ def load_bytes(fs, raw, path):
                 quake.marker, quake.journal, storm.marker, storm.arc,
                 storm.journal, norad.satellite, norad.satellite + ".tle",
                 norad.journal, eclipse.marker, eclipse.arc,
-                eclipse.journal, santa.marker, santa.journal,
-                meteor.marker, meteor.arc, meteor.journal] if value]
+                eclipse.journal, santa.marker, santa.journal] if value]
+    if meteor.enabled:
+        outputs.extend((meteor.marker, meteor.arc, meteor.journal))
     if any(any(ord(char)<32 or ord(char)==127 for char in value) for value in outputs):
         raise ConfigError("Configured output paths must not contain control characters")
     if path is not None:

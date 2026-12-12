@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from totalmarker.errors import FeedError, StorageError
+from totalmarker.errors import ConfigError, FeedError, StorageError
 from totalmarker.features import meteor as draft
 from totalmarker.meteor_model import (CATALOG_PATH, DARK, HIGH, IRIS, IRIS_DIM, IRIS_LABEL,
                                       _lat_lon, boundary, dot, earth_vectors, leading_edge,
@@ -204,6 +204,58 @@ class MeteorDraftTests(unittest.TestCase):
         with self.assertRaisesRegex(StorageError, "Symlink"):
             self.refresh()
         self.assertEqual(self.fs.read("markers/personal"), b"custom")
+
+    def test_default_off_preserves_existing_custom_output(self):
+        (self.root / "config").mkdir()
+        (self.root / "config/totalmarker.toml").write_bytes(b'[storm]\narc_output="arcs/meteor"\n')
+        self.fs.write(draft.ARC, b"custom storm arc")
+        (self.root / "config/earth.toml").write_bytes(b'[layers]\narcs=["arcs/meteor"]\n')
+        settings = load(self.fs, "config/totalmarker.toml")
+        self.assertEqual(settings.storm.arc, draft.ARC)
+        self.assertEqual(draft.refresh(self.fs, settings, scene_time=PEAK).outcome, "unchanged")
+        args = ["--scene", str(self.root / "config/earth.toml"), "--project-root",
+                str(self.root), "--live"]
+        with self.fs.lock(settings.lock), frame_args(args, self.root, PEAK) as (actual, clock):
+            self.assertIs(actual, args)
+            self.assertIsNone(clock)
+        self.assertEqual(self.pair(), (None, b"custom storm arc"))
+        (self.root / "config/totalmarker.toml").write_bytes(
+            b'[storm]\narc_output="arcs/meteor"\n[meteor_showers]\nenabled=true\n')
+        with self.assertRaisesRegex(ConfigError, "must be distinct"):
+            load(self.fs, "config/totalmarker.toml")
+
+    def test_busy_totalmarker_lock_drops_only_meteors_and_renders(self):
+        original = (b'[layers]\nmarkers=["markers/storm","markers/meteor"]\n'
+                    b'arcs=["arcs/meteor","arcs/storm"]\n')
+        (self.root / "config").mkdir()
+        (self.root / "config/earth.toml").write_bytes(original)
+        (self.root / "config/totalmarker.toml").write_bytes(b'[meteor_showers]\nenabled=true\n')
+        self.fs.write(draft.MARKER, b"unpublished marker")
+        scene = self.root / "config/earth.toml"
+        arguments = ["--scene", str(scene), "--project-root", str(self.root)]
+        lock = RootFS.lock
+
+        def no_wait(fs, path, **_):
+            return lock(fs, path, timeout=0)
+
+        for output in (["--live"], ["--output", "frame.png"]):
+            seen = []
+
+            def observe(argv, **_):
+                self.assertEqual(argv[-len(output):], output)
+                private = Path(argv[2])
+                self.assertNotEqual(private, scene)
+                layers = tomllib.loads(private.read_text())["layers"]
+                self.assertEqual(layers, {"markers": ["markers/storm"], "arcs": ["arcs/storm"]})
+                seen.append(private)
+
+            with (self.fs.lock(self.settings.lock), patch.object(RootFS, "lock", no_wait),
+                  patch("totalmarker.santa_wallpaper.subprocess.run", side_effect=observe) as native):
+                run_frame(arguments + output, "/scratch/test-renderer", self.root, PEAK)
+                native.assert_called_once()
+            self.assertFalse(seen[0].exists())
+        self.assertEqual(scene.read_bytes(), original)
+        self.assertEqual(self.pair(), (b"unpublished marker", None))
 
     def test_live_frame_shares_whole_utc_and_disable_removes_pair(self):
         (self.root / "config").mkdir()

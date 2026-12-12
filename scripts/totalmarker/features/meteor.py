@@ -44,6 +44,8 @@ def refresh_locked(fs, settings, *, scene_time, catalog_reader=None):
     previous = state["products"].get("meteor", {})
     if not isinstance(previous, dict):
         raise StorageError("Invalid saved meteor state")
+    if not enabled and not previous:
+        return Result("unchanged", "Meteor overlay disabled")
     expected = tuple(previous.get(key) for key in DIGEST_KEYS)
     present = tuple(_sha(fs.read(path, publisher.LIMIT, follow_symlinks=False))
                     if fs.file_stat(path) else None for path in (MARKER, ARC))
