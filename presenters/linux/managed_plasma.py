@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import asdict
+from datetime import UTC, datetime
 import json
 import os
 from pathlib import Path
@@ -142,12 +143,16 @@ def render(args: argparse.Namespace, session: Session) -> bytes:
     session.remove(SCRATCH)
     frame = session.cache / SCRATCH
     try:
-        subprocess.run(
-            [str(args.renderer), "--scene", str(args.scene), "--project-root",
-             str(args.project_root), "--output", str(frame)],
-            check=True, timeout=90, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-            preexec_fn=limit_render_size, umask=0o077,
-        )
+        argv = ["--scene", str(args.scene), "--project-root",
+                str(args.project_root), "--output", str(frame)]
+        opts = dict(check=True, timeout=90, stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL, preexec_fn=limit_render_size, umask=0o077)
+        launcher = os.environ.get("XPLANET_SANTA_ROOT")
+        if launcher:
+            from totalmarker.santa_wallpaper import run
+            run(argv, args.renderer, Path(launcher), datetime.now(UTC), **opts)
+        else:
+            subprocess.run([str(args.renderer), *argv], **opts)
         data = read_regular(SCRATCH, MAX_BYTES, dir_fd=session.fd, verify_private=True)
         verify_png(data)
         return data

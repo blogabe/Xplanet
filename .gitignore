@@ -35,6 +35,7 @@
 !/scripts/lib/
 !/scripts/lib/xplanet/
 !/scripts/lib/xplanet/*.zsh
+!/scripts/lib/xplanet/santa-renderer
 !/scripts/lib/xplanet/volcano-setup.py
 !/scripts/lib/xplanet/wallpaper-cleanup.py
 !/scripts/launchd/
@@ -113,5 +114,5 @@
 
 # Versioned, original Santa replay only; output stays outside Git.
 !/docs/santa-replay.md
-!/config/replays/santa-2026/
-!/config/replays/santa-2026/route.toml
+!/config/replays/santa/
+!/config/replays/santa/route.toml

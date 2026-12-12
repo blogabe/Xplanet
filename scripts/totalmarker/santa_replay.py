@@ -1,4 +1,4 @@
-"""Render Xplanet's original, offline Santa replay in its own project."""
+"""Render the offline Santa replay in its own project."""
 from __future__ import annotations
 
 import argparse
@@ -21,10 +21,10 @@ END = datetime(2026, 12, 25, 10, tzinfo=UTC)
 DURATION = 24 * 60 * 60
 FRAME_INTERVAL = 60
 WIDTH, HEIGHT = 1440, 720
-ROUTE = Path("config/replays/santa-2026/route.toml")
+ROUTE = Path("config/replays/santa/route.toml")
 WORLD = Path("maps/world/world.200412.3x5400x2700.png")
-HEAD = ' "Santa (replay)" align={align} symbolsize=6 color=0xffecb3 fontsize=24\n'
-TRAIL = " color=0xff9e78 thickness=2\n"
+HEAD = ' "Santa" align={align} symbolsize=6 color=0xffecb3 fontsize=24\n'
+TRAIL_COLORS = ("0x56dce5", "0xffd26d", "0xf791c6", "0x82dba4")
 
 SCENE = """schema_version = 1
 [target]
@@ -59,6 +59,7 @@ class Place:
 @dataclass(frozen=True)
 class Stop:
     elapsed: int
+    departure: int
     place: Place
 
 
@@ -66,28 +67,32 @@ class Stop:
 class Frame:
     head: Place
     trail: tuple[tuple[Place, Place], ...]
+    trail_phases: tuple[int, ...]
 
 
 def read_route(path: Path) -> tuple[Stop, ...]:
     with path.open("rb") as source:
         route = tomllib.load(source)
     values = route.get("stops")
-    if not isinstance(values, list) or not 2 <= len(values) <= 256:
-        raise ValueError("Santa route needs 2 to 256 stops")
+    if not isinstance(values, list) or not 2 <= len(values) <= 512:
+        raise ValueError("Santa route needs 2 to 512 stops")
     stops = []
     last = -1
-    for stop in values:
-        if not isinstance(stop, dict) or set(stop) != {"seconds", "latitude", "longitude"}:
-            raise ValueError("Santa route stop must have seconds, latitude, and longitude")
-        elapsed, lat, lon = (stop[key] for key in ("seconds", "latitude", "longitude"))
-        if (type(elapsed) is not int or not last < elapsed <= DURATION
+    for row in values:
+        if not isinstance(row, dict) or set(row) != {"seconds", "departure_seconds", "latitude", "longitude"}:
+            raise ValueError("Santa stops must have arrival and departure offsets and coordinates")
+        elapsed, depart, lat, lon = (row[key] for key in
+                                    ("seconds", "departure_seconds", "latitude", "longitude"))
+        if (type(elapsed) is not int or type(depart) is not int
+                or not last < elapsed <= depart <= 48 * 60 * 60
+                or (stops and elapsed < stops[-1].departure)
                 or type(lat) not in (int, float) or not -90 <= lat <= 90
                 or type(lon) not in (int, float) or not -180 < lon < 180):
             raise ValueError("Invalid or unordered Santa route stop")
-        stops.append(Stop(elapsed, Place(lat, lon)))
+        stops.append(Stop(elapsed, depart, Place(lat, lon)))
         last = elapsed
-    if stops[0].elapsed != 0 or last != DURATION:
-        raise ValueError("Santa route must cover exactly 24 hours")
+    if stops[0].elapsed != 0 or stops[-1].departure != last:
+        raise ValueError("Santa route must begin at zero and end on arrival")
     return tuple(stops)
 
 
@@ -124,14 +129,22 @@ def frame_at(instant: datetime, route: tuple[Stop, ...]) -> Frame | None:
     instant = utc(instant)
     if not START <= instant < END:
         return None
-    elapsed = (instant - START).total_seconds()
+    # Replay the source's proportions in the existing worldwide window.
+    elapsed = (instant - START).total_seconds() * route[-1].elapsed / DURATION
     j = bisect_right([stop.elapsed for stop in route], elapsed) - 1
     a, b = route[j:j + 2]
-    head = interpolate(a.place, b.place, (elapsed - a.elapsed) / (b.elapsed - a.elapsed))
+    head = a.place
+    if elapsed > a.departure:
+        fraction = (elapsed - a.departure) / (b.elapsed - a.departure)
+        head = interpolate(a.place, b.place, fraction)
     traveled = [stop.place for stop in route[:j + 1]] + [head]
-    return Frame(head, tuple(
-        arc for p, q in zip(traveled, traveled[1:]) for arc in seam_segments(p, q)
-    ))
+    arcs, phases = [], []
+    for index, (p, q) in enumerate(zip(traveled, traveled[1:])):
+        segments = seam_segments(p, q)
+        phase = len(TRAIL_COLORS) * route[index].elapsed // route[-1].elapsed
+        arcs.extend(segments)
+        phases.extend([phase] * len(segments))
+    return Frame(head, tuple(arcs), tuple(phases))
 
 
 def coordinates(place: Place) -> str:
@@ -144,16 +157,21 @@ def prepare(project: Path, assets: Path) -> None:
     shutil.copyfile(assets / WORLD, project / "earth.png")
 
 
-def scene_at(project: Path, instant: datetime, frame: Frame) -> Path:
+def write_overlays(project: Path, frame: Frame) -> None:
     # Keep the label inward near the right seam rather than wrapping it.
     align = "left" if frame.head.lon > 90 else "right"
     (project / "santa-marker.txt").write_text(
         coordinates(frame.head) + HEAD.format(align=align), encoding="ascii"
     )
     (project / "santa-trail.txt").write_text(
-        "".join(coordinates(a) + " " + coordinates(b) + TRAIL for a, b in frame.trail),
+        "".join(f"{coordinates(a)} {coordinates(b)} color={TRAIL_COLORS[phase]} thickness=2\n"
+                for (a, b), phase in zip(frame.trail, frame.trail_phases)),
         encoding="ascii",
     )
+
+
+def scene_at(project: Path, instant: datetime, frame: Frame) -> Path:
+    write_overlays(project, frame)
     scene = project / "scene.toml"
     scene.write_text(SCENE.format(
         utc=utc(instant).isoformat(timespec="seconds").replace("+00:00", "Z"),

@@ -50,6 +50,16 @@ if ! /bin/sh "$script_dir/lib/xplanet/session-identity.sh" \
     "$project_root" "$XPLANET_BIN" "${desktop_renderer_report:-}" 2>/dev/null; then
     print -- "Xplanet desktop session: launcher_commit=unknown renderer_version=unknown renderer_commit=unknown"
 fi
+# Only a plain live v2 scene can get a runtime overlay. Reviewed/fixed
+# and reactive scenes retain their exact inputs. Never use the warm worker
+# for changing Santa data: it deliberately freezes a scene and its overlays.
+local frame_renderer="$XPLANET_BIN"
+if [[ "${V2_LIVE:-}" == true && -z "${V2_REVIEW_ROOT:-}${V2_REACTIVE:-}" &&
+      -z "${XPLANET_V2_WARM:-}" && -f "$project_root/config/totalmarker.toml" ]] &&
+    "$script_dir/run-totalmarker" --santa-wallpaper --enabled; then
+    export XPLANET_SANTA_RENDERER="$XPLANET_BIN"
+    frame_renderer="$script_dir/lib/xplanet/santa-renderer"
+fi
 # The helper owns pacing, per-frame rendering and the pipe protocol.
-exec "$XPLANET_DESKTOP_HELPER" "$XPLANET_BIN" "${XPLANET_SCENE_DIRECTORY:-$project_root}" \
+exec "$XPLANET_DESKTOP_HELPER" "$frame_renderer" "${XPLANET_SCENE_DIRECTORY:-$project_root}" \
     300 120 0 -- "${desktop_args[@]}"
