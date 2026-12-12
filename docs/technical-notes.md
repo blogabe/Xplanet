@@ -118,7 +118,7 @@ may be incomplete and does not establish provider conventions by itself.
 ## First-install bootstrap
 
 Bootstrap defaults to `xplanet2`. The `--homebrew-v2-cspice` option
-applies only to the historical 2.2.0 tap. For 2.2.1 use `xplanet2`, and
+applies only to the historical 2.2.0 tap. Use the current `xplanet2` formula, and
 follow [the explicit switch](management.md#switch-homebrew-variants) if
 the old keg is bound. Use a separate legacy checkout for 1.6.2.
 

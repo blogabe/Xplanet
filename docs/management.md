@@ -59,7 +59,7 @@ To avoid overlapping labels, only the strongest eligible cluster is shown
 within 50 km of a cluster already on the map. Its count is not enlarged.
 In your Earth scene TOML, add `"markers/quake-clusters"` to
 `[layers].markers`. Keep the existing `"markers/quake"` entry for ordinary
-events. Renderer 2.2.3 and later skip a missing cluster file before the
+events. Renderer 2.2.4 skips a missing cluster file before the
 first refresh. Keep existing scene settings if you are still using an
 older renderer. In `[quake]`, `clusters_size_px = 24` sets the cluster circle
 diameter (8–64), and `clusters_color = "0x865E50"` sets its RGB color.
@@ -1027,7 +1027,7 @@ with its own configuration for rollback.
 
 ### Switch Homebrew variants
 
-Starting with 2.2.1, `xplanet2-cspice` is no longer a tap formula.
+The `xplanet2-cspice` formula is retired.
 Switch to the current `xplanet2` formula. Keep the installed
 2.2.0 keg for rollback; the launcher does not unlink it or replace its
 saved binding automatically.

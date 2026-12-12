@@ -27,11 +27,11 @@ a separate platform check. An invalid desktop selection is not replaced
 with a PATH fallback. With no desktop config, PATH is marked as a fallback;
 `--renderer` tests only the explicit choice.
 
-A missing marker or arc is an input issue, not evidence of unsupported
-renderer features. For known generated overlays, check whether TotalMarker
-has published the file or remove the reference if the overlay is disabled.
-On 2.2.2, a direct render can skip a missing arc even though scene validation
-blocks desktop start. Diagnostics does not change the scene or run refresh.
+A missing marker or ground-arc file is an input issue, not evidence of
+unsupported renderer features. In 2.2.4, the renderer warns and skips an
+absent overlay in both scene validation and rendering. Check whether
+TotalMarker has published the file if you expected to see it. Diagnostics
+does not change the scene or run refresh.
 
 The probe passes only `-version` to the trusted local executable using a
 private temporary HOME and workspace. Version and presenter probes have a

@@ -14,8 +14,8 @@ For authored marker rows, an explicit numeric `fontsize=` wins even if
 
 1. In your Earth scene, append `"markers/meteor"` to `[layers].markers`
    and `"arcs/meteor"` to `[layers].arcs`. Keep the other entries in
-   each list. These paths require renderer 2.2.3 or newer; the
-   2.2.2 validator rejects the files when they are absent.
+   each list. Use the paired 2.2.4 renderer; absent generated files are
+   skipped before the first refresh or when there is no active shower.
 2. In `config/totalmarker.toml`, set `[meteor_showers]` and
    `enabled = true`. The default is off.
 3. For a live custom Earth scene on macOS, use the normal one-shot desktop
