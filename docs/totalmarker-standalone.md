@@ -51,6 +51,11 @@ for the portable subset. `xplanet.sh test` runs the supported macOS suite and is
 not the Linux entry point. Hosted CI currently covers macOS only; Linux standalone
 support is distinct from continuous Linux validation.
 
+## Offline Santa replay
+
+The seasonal [Santa replay](santa-replay.md) is a separate opt-in render.
+It does not read TotalMarker settings, refresh any feeds, or use live markers.
+
 ## Standalone aurora overlay
 
 With `[aurora] enabled = true` in your TOML, run:

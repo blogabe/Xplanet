@@ -70,6 +70,7 @@ Explore and configure
   preview      Render one custom Earth frame or the active v2 scene
                Legacy preview size: 1920x1080
                Output: output/preview/earth-manual.png
+  santa        Render an opt-in offline Santa replay (see santa --help)
   render       Render the current scene at its configured size
                Output: output/preview/earth-render.png
                TOML only: either command accepts --at YYYY-MM-DDTHH:MM:SSZ
@@ -155,6 +156,12 @@ Workflow notes (macOS)
   stopping the old display; a legacy restart stops before it starts.
 USAGE
 }
+
+# The offline replay never loads desktop control or the live feed runner.
+if [[ "${1:-}" == santa ]]; then
+    shift
+    exec "$script_dir/run-totalmarker" --santa-replay "$@"
+fi
 
 # This explicit Linux route never loads macOS lifecycle or Homebrew helpers.
 if [[ "${1:-}" == desktop-plasma ]]; then

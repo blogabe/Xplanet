@@ -8,6 +8,7 @@ SOURCE_PRIVATE_SUFFIXES = {".ini", ".log", ".key", ".pem", ".pyc", ".pyo", ".pyd
 SOURCE_PRIVATE_COMPONENTS = {name.casefold() for name in CLUTTER} | {".tmp", ".cache"}
 MANAGED_DESKTOP_TEMPLATE = "scripts/launchd/local.xplanet.desktop.plist.template"
 LAUNCHD_SOURCE = {"scripts/launchd/README.md", MANAGED_DESKTOP_TEMPLATE}
+SANTA_ROUTE = "config/replays/santa-2026/route.toml"
 PLANETARY_CONFIG = {
     "config/configurator-start.scene.toml",
     "config/replays/voyager-1/mission.toml",
@@ -37,6 +38,7 @@ def check_source_paths(entries):
     """Keep personal config, development history and runtime outputs out."""
     allowed_config = {"config/earth.example", "config/totalmarker.example.toml",
                       "config/xplanet.example.toml", "config/launcher.example.toml"}
+    reviewed_authored_config = PLANETARY_CONFIG | {SANTA_ROUTE}
     runtime = ("images/", "markers/", "arcs/", "satellites/", "logs/", ".state/", "output/")
     for name, metadata in entries.items():
         if (private_source_path(name) or metadata.startswith("120000 ") or
@@ -46,7 +48,7 @@ def check_source_paths(entries):
                   any(excluded_name(part) for part in PurePosixPath(name).parts[1:]))) or
                 name.startswith("examples/") or
                 (name.startswith("config/") and name not in allowed_config and
-                 (name not in PLANETARY_CONFIG or not metadata.startswith("100644 "))) or
+                 (name not in reviewed_authored_config or not metadata.startswith("100644 "))) or
                 name.startswith("dev/") or
                 (name.startswith("scripts/launchd/") and
                  not name.endswith(".plist.example") and name not in LAUNCHD_SOURCE)):

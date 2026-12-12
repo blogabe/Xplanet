@@ -1,0 +1,122 @@
+# Original fictional route authored for Xplanet. Times are seconds after the
+# start of the worldwide December 2026 replay, not actual visit predictions.
+
+[[stops]]
+seconds = 0
+latitude = 2
+longitude = -157
+
+[[stops]]
+seconds = 2400
+latitude = 1
+longitude = -179
+
+[[stops]]
+seconds = 4800
+latitude = 1
+longitude = 179
+
+[[stops]]
+seconds = 7800
+latitude = -17
+longitude = 178
+
+[[stops]]
+seconds = 10500
+latitude = -34
+longitude = 151
+
+[[stops]]
+seconds = 13800
+latitude = -32
+longitude = 116
+
+[[stops]]
+seconds = 18900
+latitude = 35
+longitude = 139
+
+[[stops]]
+seconds = 23300
+latitude = 22
+longitude = 114
+
+[[stops]]
+seconds = 27000
+latitude = 1
+longitude = 104
+
+[[stops]]
+seconds = 31600
+latitude = 28
+longitude = 77
+
+[[stops]]
+seconds = 36000
+latitude = 25
+longitude = 55
+
+[[stops]]
+seconds = 39900
+latitude = -1
+longitude = 37
+
+[[stops]]
+seconds = 44200
+latitude = -34
+longitude = 18
+
+[[stops]]
+seconds = 48700
+latitude = 6
+longitude = 3
+
+[[stops]]
+seconds = 52500
+latitude = 40
+longitude = -4
+
+[[stops]]
+seconds = 56400
+latitude = 57
+longitude = -5
+
+[[stops]]
+seconds = 60100
+latitude = 64
+longitude = -22
+
+[[stops]]
+seconds = 64400
+latitude = -23
+longitude = -43
+
+[[stops]]
+seconds = 68200
+latitude = -34
+longitude = -58
+
+[[stops]]
+seconds = 72000
+latitude = 10
+longitude = -75
+
+[[stops]]
+seconds = 76600
+latitude = 41
+longitude = -74
+
+[[stops]]
+seconds = 79900
+latitude = 19
+longitude = -99
+
+[[stops]]
+seconds = 83600
+latitude = 47
+longitude = -122
+
+[[stops]]
+seconds = 86400
+latitude = 65
+longitude = -149

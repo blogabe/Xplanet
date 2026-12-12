@@ -10,6 +10,7 @@
 - [Installed satellite icons](installed-satellite-icons.md): explicit local import with source receipts
 - [Resources and prerequisites](resources.md): installed data, project assets, lookup and optional features
 - [TotalMarker template](../config/totalmarker.example.toml) and [cloud provider selection](management.md#choose-a-cloud-provider)
+- [Offline Santa replay](santa-replay.md): opt-in seasonal rendering without live feeds or wallpaper changes
 - [TotalMarker independently](totalmarker-standalone.md): data generation without desktop setup
 - [Data operations](technical-notes.md) and [desktop troubleshooting](management.md#troubleshooting)
 
