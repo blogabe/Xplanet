@@ -14,6 +14,7 @@ from .errors import StorageError, TotalMarkerError
 from .features import aurora, clouds, eclipse, norad, quake, storm, volcano
 from .http import Fetcher
 from .labels import color_for
+from .meteor_model import EDITIONS as METEOR_EDITIONS
 from .paths import RootFS
 from .quake_geojson import feed_freshness, feed_max_age
 from .state import load_state
@@ -362,6 +363,11 @@ def check(fs, settings, *, live=False, now=None, fetcher_factory=Fetcher):
             report['meteor_recovery_error'] = (
                 'Pending meteor publication; preserve the journal and inspect meteor refresh errors'
             )
+    year = datetime.fromtimestamp(now, timezone.utc).year
+    if settings.meteor.enabled and year not in METEOR_EDITIONS:
+        report['meteor_catalog_notice'] = (
+            f'No reviewed IMO calendar for {year} UTC; the overlay is inactive'
+        )
     return report
 
 
@@ -508,6 +514,8 @@ def format_report(report, *, verbose=False, color=False):
         lines.append(report['warning'])
     if report.get('meteor_recovery_error'):
         lines.append('Meteor showers: ' + report['meteor_recovery_error'])
+    if report.get('meteor_catalog_notice'):
+        lines.append('Meteor showers: ' + report['meteor_catalog_notice'])
     if verbose:
         lines.append('\nDetails:')
         for row in report['products']:
@@ -566,6 +574,8 @@ def format_dashboard(report):
     warnings = [report['warning']] if report['warning'] else []
     if report.get('meteor_recovery_error'):
         warnings.append('Meteor showers: ' + report['meteor_recovery_error'])
+    if report.get('meteor_catalog_notice'):
+        warnings.append('Meteor showers: ' + report['meteor_catalog_notice'])
     if warnings:
         lines.append('note\t'+plain('; '.join(warnings)))
     return '\n'.join(lines)

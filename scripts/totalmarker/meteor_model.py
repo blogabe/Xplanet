@@ -35,7 +35,7 @@ class Catalog:
 
     def active_at(self, at):
         if at.year != self.edition:
-            raise FeedError("No reviewed IMO meteor calendar for the scene's UTC year")
+            raise CatalogCoverageError("No reviewed IMO meteor calendar for the scene's UTC year")
         return tuple(shower for shower in self.showers
                      if shower.active_from <= at < shower.active_until)
 
@@ -116,7 +116,7 @@ class CalendarWindow:
 
     def active_at(self, at):
         if not any(catalog.edition == at.year for catalog in self.editions):
-            raise FeedError("No reviewed IMO meteor calendar for the scene's UTC year")
+            raise CatalogCoverageError("No reviewed IMO meteor calendar for the scene's UTC year")
         return tuple(shower for catalog in self.editions for shower in catalog.showers
                      if shower.active_from <= at < shower.active_until)
 
@@ -127,10 +127,14 @@ class CalendarWindow:
 EDITIONS = (2026, 2027)
 
 
+class CatalogCoverageError(FeedError):
+    """The requested UTC year has no reviewed catalog, not a refresh failure."""
+
+
 def load_for_time(scene_time):
     year = utc(scene_time).year
     if year not in EDITIONS:
-        raise FeedError("No reviewed IMO meteor calendar for the scene's UTC year")
+        raise CatalogCoverageError("No reviewed IMO meteor calendar for the scene's UTC year")
     editions = (year,) if year + 1 not in EDITIONS else (year, year + 1)
     catalogs = []
     for edition in editions:

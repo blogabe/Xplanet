@@ -160,9 +160,11 @@ def run(args, renderer, launcher_root, now, **kwargs):
         # Meteor refresh must inspect the actual user scene, not the private
         # Santa derivative. Apply the identical time override to either scene.
         try:
-            refreshed, file_time = stack.enter_context(meteor_frame.frame_args(args, launcher_root, now))
-            if file_time is not None:
-                effective = stack.enter_context(private_earth_frame(effective, scene_time=file_time))
+            refreshed, file_time, skip_meteor = stack.enter_context(
+                meteor_frame.frame_args(args, launcher_root, now))
+            if file_time is not None or skip_meteor:
+                effective = stack.enter_context(private_earth_frame(
+                    effective, scene_time=file_time, skip_meteor=skip_meteor))
         except (IndexError, OSError, TotalMarkerError, TypeError, ValueError) as error:
             print(f"Xplanet meteor overlay skipped: {error}", file=sys.stderr)
             # Never hand a possibly partial pair to the renderer. Preserve

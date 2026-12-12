@@ -1,4 +1,6 @@
+from contextlib import redirect_stderr
 from datetime import datetime, timedelta, timezone
+from io import StringIO
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -212,6 +214,38 @@ class MeteorDraftTests(unittest.TestCase):
         self.assertEqual(self.pair(), (None, None))
         self.assertIsNone(self.fs.read(self.settings.meteor.state))
 
+    def test_expired_catalog_is_quiet_per_frame_and_visible_in_health(self):
+        self.refresh()
+        settings = replace(self.settings, meteor=replace(self.settings.meteor, enabled=True))
+        at = PEAK.replace(year=2028)
+        self.assertEqual(self.refresh(at).outcome, "unavailable")
+        self.assertEqual(self.pair(), (None, None))
+        (self.root / "config").mkdir()
+        scene = self.root / "config/earth.toml"
+        scene.write_text('[layers]\nmarkers=["markers/meteor"]\narcs=["arcs/meteor"]\n')
+        (self.root / "config/totalmarker.toml").write_text('[meteor_showers]\nenabled=true\n')
+        args = ["--scene", str(scene), "--project-root", str(self.root), "--live"]
+        stderr = StringIO()
+        def render_without_meteors(argv, **_):
+            copied = tomllib.loads(Path(argv[2]).read_text())
+            self.assertEqual(copied["layers"], {"markers": [], "arcs": []})
+            self.assertEqual(self.pair(), (None, None))
+
+        with (redirect_stderr(stderr), patch(
+            "totalmarker.santa_wallpaper.subprocess.run", side_effect=render_without_meteors
+        ) as native):
+            for second in (0, 1):
+                run_frame(args, "/scratch/test-renderer", self.root, at + timedelta(seconds=second))
+            self.assertEqual(native.call_count, 2)
+        self.assertEqual(stderr.getvalue(), "")
+        report = health.check(self.fs, settings, now=at.timestamp())
+        self.assertEqual(health.format_report(report).count("No reviewed IMO calendar for 2028"), 1)
+        self.assertIn("overlay is inactive", report["meteor_catalog_notice"])
+        self.assertNotIn("meteor_catalog_notice",
+                         health.check(self.fs, self.settings, now=at.timestamp()))
+        self.assertNotIn("meteor_catalog_notice",
+                         health.check(self.fs, settings, now=at.replace(year=2027).timestamp()))
+
     def test_health_reports_pending_meteor_recovery_without_replaying_it(self):
         before = health.check(self.fs, self.settings, now=STORM_NOW)
         self.interrupt_publication(draft.ARC, self.refresh)
@@ -293,9 +327,10 @@ class MeteorDraftTests(unittest.TestCase):
         self.assertEqual(draft.refresh(self.fs, settings, scene_time=PEAK).outcome, "unchanged")
         args = ["--scene", str(self.root / "config/earth.toml"), "--project-root",
                 str(self.root), "--live"]
-        with self.fs.lock(settings.lock), frame_args(args, self.root, PEAK) as (actual, clock):
+        with self.fs.lock(settings.lock), frame_args(args, self.root, PEAK) as (actual, clock, skipped):
             self.assertIs(actual, args)
             self.assertIsNone(clock)
+            self.assertFalse(skipped)
         self.assertEqual(self.pair(), (None, b"custom storm arc"))
         (self.root / "config/totalmarker.toml").write_bytes(
             b'[storm]\narc_output="arcs/meteor"\n[meteor_showers]\nenabled=true\n')
@@ -341,14 +376,16 @@ class MeteorDraftTests(unittest.TestCase):
         (self.root / "config/totalmarker.toml").write_bytes(b'[meteor_showers]\nenabled=true\n')
         args = ["--scene", str(self.root / "config/earth.toml"), "--project-root",
                 str(self.root), "--live"]
-        with frame_args(args, self.root, PEAK.replace(microsecond=900000)) as (actual, private_clock):
+        with frame_args(args, self.root, PEAK.replace(microsecond=900000)) as (actual, private_clock, skipped):
             self.assertIsNone(private_clock)
+            self.assertFalse(skipped)
             self.assertEqual(actual[-2:], ["--at", "2026-12-14T07:00:00Z"])
             want = render(load_catalog(), PEAK)
             self.assertEqual(self.pair(), (want.markers, want.arcs))
         (self.root / "config/totalmarker.toml").write_bytes(b'[meteor_showers]\nenabled=false\n')
-        with frame_args(args, self.root, PEAK) as (actual, private_clock):
+        with frame_args(args, self.root, PEAK) as (actual, private_clock, skipped):
             self.assertIsNone(private_clock)
+            self.assertFalse(skipped)
             self.assertEqual(actual[-2:], ["--at", "2026-12-14T07:00:00Z"])
             self.assertEqual(self.pair(), (None, None))
 

@@ -4,7 +4,7 @@ import hashlib
 
 from ..errors import FeedError, StorageError
 from ..config import MeteorOptions
-from ..meteor_model import load_for_time, render, utc
+from ..meteor_model import CatalogCoverageError, load_for_time, render, utc
 from ..state import PairPublisher, load_meteor_state, validate_meteor_state
 
 MARKER = MeteorOptions.marker
@@ -64,6 +64,9 @@ def refresh_locked(fs, settings, *, scene_time, catalog_reader=None):
         return Result(withdraw(), "Meteor overlay disabled")
     try:
         overlay = render(catalog_reader() if catalog_reader else load_for_time(scene_time), scene_time)
+    except CatalogCoverageError as error:
+        withdraw()
+        return Result("unavailable", str(error))
     except FeedError as error:
         # Pin the fallback to the same effective instant. A moving edge
         # from an earlier scene clock is not established for this scene.

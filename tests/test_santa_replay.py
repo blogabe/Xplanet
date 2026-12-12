@@ -30,6 +30,26 @@ class SantaReplayTests(unittest.TestCase):
                     self.assertEqual(santa.frame_at(start + delta, self.route),
                                      santa.frame_at(START + delta, self.route))
 
+    def test_utc_window_when_the_local_calendar_is_a_day_ahead(self):
+        pacific = timezone(timedelta(hours=-8))
+        farther_east = timezone(timedelta(hours=14))
+        for year in (2026, 2027):
+            with self.subTest(year=year):
+                start = datetime(year, 12, 24, 10, tzinfo=UTC)
+                end = datetime(year, 12, 25, 10, tzinfo=UTC)
+                self.assertEqual(start.astimezone(farther_east).day, 25)
+                self.assertEqual(start.astimezone(pacific).day, 24)
+                for zone in (pacific, farther_east):
+                    before = (start - timedelta(seconds=1)).astimezone(zone)
+                    self.assertIsNone(santa.frame_at(before, self.route))
+                    self.assertEqual(santa.frame_at(start.astimezone(zone), self.route),
+                                     santa.frame_at(start, self.route))
+                    self.assertIsNone(santa.frame_at(end.astimezone(zone), self.route))
+        local_new_year = datetime(2028, 1, 1, tzinfo=farther_east)
+        with patch.object(santa, "season_window", wraps=santa.season_window) as choose:
+            self.assertIsNone(santa.frame_at(local_new_year, self.route))
+        choose.assert_called_once_with(2027)
+
     def test_half_open_window_and_fixed_offsets(self):
         second = timedelta(seconds=1)
         self.assertIsNone(santa.frame_at(START - second, self.route))

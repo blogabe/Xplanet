@@ -52,4 +52,5 @@ edition to `EDITIONS` and the portable content tests. Include a year-end
 turnover test when a shower starts in December and peaks in January.
 This is a launcher-only data update. Neither desktop rendering nor a manual
 refresh fetches the calendar. A year outside the reviewed editions reports
-unavailable data and does not replay an older year's dates.
+an inactive overlay and a note in `totalmarker health`, without repeating
+a warning at each desktop redraw or replaying an older year's dates.

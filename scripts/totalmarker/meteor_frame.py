@@ -48,7 +48,7 @@ def utc_arg(value):
 def frame_args(args, launcher_root, now):
     selected_scene = selected(args, launcher_root)
     if selected_scene is None:
-        yield args, None
+        yield args, None, False
         return
     fs, document = selected_scene
     config = "config/totalmarker.toml"
@@ -58,7 +58,7 @@ def frame_args(args, launcher_root, now):
         if not any((fs.root / path).exists() for path in (MARKER, ARC)) or not (
             load_meteor_state(fs, settings.meteor.state)["products"].get("meteor")
         ):
-            yield args, None
+            yield args, None, False
             return
     effective = list(args)
     file_time = None
@@ -83,6 +83,10 @@ def frame_args(args, launcher_root, now):
         result = refresh_locked(fs, settings, scene_time=clock)
         if result.outcome == "failed":
             print(f"Xplanet meteor overlay: {result.message}", file=sys.stderr)
-        # The renderer reads two independently published files. Keep the
-        # shared lock until this finite cooperating render has consumed both.
-        yield effective, file_time
+        if result.outcome != "unavailable":
+            # Keep published inputs paired until the renderer consumes them.
+            yield effective, file_time, False
+            return
+    # The uncovered year has no pair to render. Omit its scene references so
+    # the renderer also stays quiet about missing files.
+    yield effective, file_time, True
