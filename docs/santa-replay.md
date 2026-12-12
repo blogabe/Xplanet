@@ -1,6 +1,6 @@
 # Offline Santa replay
 
-Follow an original, fictional route around the world during **December 24,
+Replay the archived 2019 Santa itinerary during **December 24,
 2026 at 10:00 UTC through December 25 at 10:00 UTC**. The start is inclusive
 and the end is exclusive. The route begins when Christmas Day starts in
 UTC+14, so every viewer sees the same position at the same instant. The
@@ -40,9 +40,13 @@ renderer, without installing `xp` or enabling wallpaper integration:
 py -3 .\scripts\totalmarker\santa_replay.py --output-dir "$HOME\Santa-Replay" --watch
 ```
 
-The fixed route in [route.toml](../config/replays/santa/route.toml) was
-authored for Xplanet and is not a copy of a public tracker. It is used
-to generate ordinary renderer marker and arc files.
+[route.toml](../config/replays/santa/route.toml) contains 420 stops from the
+[Google Santa Tracker 2019 itinerary](https://firebasestorage.googleapis.com/v0/b/santa-api.appspot.com/o/route%2Fsanta_en.json?alt=media).
+The original 25 hours are scaled to the 24-hour Xplanet window. Stop order,
+coordinates, and relative arrival and departure timing are preserved,
+including time spent at stops. The replay generates its own marker and
+cyan, gold, pink, and green trail. It does not bundle tracker images,
+branding, or live tracking.
 
 
 ## On the normal desktop
@@ -58,7 +62,7 @@ enabled = true
 It is off by default. Restart the existing desktop session after first
 enabling it. The macOS feature uses the configured TotalMarker Python
 3.11+ and the default one-shot transport. Fixed, reviewed, reactive,
-and explicitly warm scenes keep their exact inputs. The regular Earth wallpaper shows the original
+and explicitly warm scenes keep their exact inputs. The regular Earth wallpaper shows the archived
 offline replay only during the window above. It uses the existing redraw
 interval, not a separate job. The head and traveled trail are generated
 per frame from the same bundled route as the foreground preview. No
