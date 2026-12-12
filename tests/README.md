@@ -48,8 +48,29 @@ UI fixtures are plain helpers; blocking PTY tests use synchronous runners with
 explicit geometry. File-identity tests use local `/tmp` storage with nanosecond
 ctime/mtime evidence; a filesystem without that evidence is outside those fixtures
 (the production safety checks are not weakened to make the tests pass).
-Hosted CI runs the core and isolated Textual suites on macOS. The Ubuntu job
-reports the combined Textual results; it does not run Linux runtime tests.
+## Pull request checks
+
+`Launcher PR gate` reports the combined PR result. Only regular additions
+or edits to the root README and lower-case Markdown paths under `docs/`
+(including the `README.md` indexes) qualify for the docs-only lane. Deletes,
+mode changes, mixed changes, and changes to the release verification record
+use the full lane. If the exact tested merge and its parents cannot be
+classified, run the full lane. The gate refuses a missing plan, a failed or
+cancelled required check, or a skip that the plan did not authorize.
+
+The docs-only lane uses Linux and runs the documented bootstrap commands with
+test doubles, checks local links and anchors, reads the Configurator guide
+through its command, and checks the release index and exact monthly-map
+example with the real shipped files. Reproduce it in a complete checkout:
+
+```sh
+PYTHONPATH=scripts:. TZ=UTC python3 -B -m tests.run_docs
+```
+
+The full PR lane adds the existing macOS, Plasma, Configurator UI and style,
+and renderer integration checks. Main-branch pushes and manual dispatches
+retain their full suites. The release qualification process and published
+renderer pin are unchanged.
 
 ## Indexed privacy and fixture receipts
 
