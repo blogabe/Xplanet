@@ -1,0 +1,14 @@
+# One reviewed entry from IMO 2026 (IMO INFO(3-25), table 5, p. 25).
+# Uses the peak radiant and converts the inclusive dates into a UTC half-open interval.
+# Original calendar tables, prose, and rates are not bundled.
+schema = 1
+publisher = "International Meteor Organization"
+edition = 2026
+source = "https://www.imo.net/files/meteor-shower/cal2026.pdf"
+
+[[showers]]
+name = "Geminids"
+active_from = 2026-12-04T00:00:00Z
+active_until = 2026-12-21T00:00:00Z
+ra_deg = 112.0
+dec_deg = 33.0

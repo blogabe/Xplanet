@@ -500,20 +500,36 @@ class PairPublisher:
     LIMIT = 1024 * 1024
 
     def __init__(self, fs, settings, product, first_path, second_path,
-                 first_digest, second_digest, *, now=None):
+                 first_digest, second_digest, *, now=None, verify_ownership=False):
         self.now = now
+        self.verify_ownership = verify_ownership
         self.fs, self.settings, self.product = fs, settings, product
         self.first_path, self.second_path = first_path, second_path
         self.first_digest, self.second_digest = first_digest, second_digest
         self.journal = getattr(settings, product).journal
 
     def paths(self):
-        return {
-            "first": str(self.fs.resolve(self.first_path, write=True).relative_to(self.fs.root)),
-            "second": str(self.fs.resolve(self.second_path, write=True).relative_to(self.fs.root)),
-            "state": str(self.fs.resolve(self.settings.state, write=True).relative_to(self.fs.root)),
-            "labels": str(self.fs.resolve(self.settings.labels, write=True).relative_to(self.fs.root)),
-        }
+        write_args = {"write": True, "follow_symlinks": not self.verify_ownership}
+        return {name: str(self.fs.resolve(path, **write_args).relative_to(self.fs.root))
+                for name, path in (("first", self.first_path), ("second", self.second_path),
+                                   ("state", self.settings.state), ("labels", self.settings.labels))}
+
+    def _validate_expected(self, expected):
+        if (not isinstance(expected, (list, tuple)) or len(expected) != 2
+                or (expected[0] is None) != (expected[1] is None)
+                or any(item is not None and (not isinstance(item, str)
+                       or not re.fullmatch("[0-9a-f]{64}", item)) for item in expected)):
+            raise StorageError("Invalid expected paired digests")
+
+    def _verify_existing(self, expected, replacement=(None, None)):
+        for path, old, new in zip((self.first_path, self.second_path),
+                                  expected, replacement, strict=True):
+            self.fs.resolve(path, write=True, follow_symlinks=False)
+            if self.fs.file_stat(path) is None:
+                continue
+            raw = self.fs.read(path, self.LIMIT, follow_symlinks=False)
+            if raw is not None and hashlib.sha256(raw).hexdigest() not in (old, new):
+                raise StorageError("Refusing to replace or remove an unverified paired output")
 
     def _payload(self, raw):
         if raw is None:
@@ -538,6 +554,8 @@ class PairPublisher:
         return raw
 
     def recover(self):
+        if self.verify_ownership:
+            self.fs.resolve(self.journal, write=True, follow_symlinks=False)
         intent = read_json(self.fs, self.journal, 4 * 1024 * 1024)
         if intent is None:
             return False
@@ -552,26 +570,52 @@ class PairPublisher:
         first, second = self._decode(intent.get("first")), self._decode(intent.get("second"))
         if (first is None) != (second is None):
             raise StorageError("Pending paired outputs are incomplete")
+        expected = intent.get("expected")
+        remove = intent.get("remove", False)
+        if (type(remove) is not bool or (remove and first is not None)
+                or (self.verify_ownership != ("expected" in intent))
+                or (remove and not self.verify_ownership)
+                or (self.verify_ownership and label is not None)):
+            raise StorageError("Invalid pending paired operation")
+        new = ((hashlib.sha256(first).hexdigest(), hashlib.sha256(second).hexdigest())
+               if first is not None else (None, None))
+        record = next_state["products"].get(self.product, {})
+        if (first is not None or remove) and (
+                record.get(self.first_digest), record.get(self.second_digest)) != new:
+            raise StorageError("Pending paired state digests disagree with outputs")
+        if self.verify_ownership:
+            self._validate_expected(expected)
+            self._verify_existing(expected, new)
+        follow = not self.verify_ownership
         if first is not None:
-            record = next_state["products"].get(self.product, {})
-            if (record.get(self.first_digest) != hashlib.sha256(first).hexdigest()
-                    or record.get(self.second_digest) != hashlib.sha256(second).hexdigest()):
-                raise StorageError("Pending paired state digests disagree with outputs")
-            self.fs.write(self.first_path, first)
-            self.fs.write(self.second_path, second)
-        self.fs.write(self.settings.state, json_bytes(next_state))
+            self.fs.write(self.first_path, first, follow_symlinks=follow)
+            self.fs.write(self.second_path, second, follow_symlinks=follow)
+        if remove:
+            self.fs.unlink(self.first_path, follow_symlinks=follow)
+            self.fs.unlink(self.second_path, follow_symlinks=follow)
+        self.fs.write(self.settings.state, json_bytes(next_state), follow_symlinks=follow)
         if label is not None:
             write_labels(self.fs, self.settings, label, next_state, now=self.now)
-        self.fs.unlink(self.journal)
+        self.fs.unlink(self.journal, follow_symlinks=follow)
         return True
 
-    def publish(self, state, label, *, first=None, second=None):
+    def publish(self, state, label, *, first=None, second=None, remove=False, expected=None):
         if (first is None) != (second is None):
             raise StorageError("Paired outputs must publish together")
+        if (type(remove) is not bool or (remove and first is not None)
+                or self.verify_ownership != (expected is not None)
+                or (remove and not self.verify_ownership)
+                or (self.verify_ownership and label is not None)):
+            raise StorageError("Invalid paired operation")
         intent = {"schema": 1, "product": self.product, "paths": self.paths(),
                   "state": validate_state(copy.deepcopy(state)), "label": label,
                   "first": self._payload(first), "second": self._payload(second)}
-        self.fs.write(self.journal, publication_bytes(intent, PAIR_JOURNAL_LIMIT))
+        if self.verify_ownership:
+            self._validate_expected(expected)
+            self._verify_existing(expected)
+            intent.update(expected=expected, remove=remove)
+        self.fs.write(self.journal, publication_bytes(intent, PAIR_JOURNAL_LIMIT),
+                      follow_symlinks=not self.verify_ownership)
         return self.recover()
 
 
