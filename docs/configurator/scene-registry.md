@@ -20,7 +20,7 @@ PYTHONPATH=scripts python3 -m configurator.scene_registry \
   --root /absolute/local-library --sort time
 ```
 
-Use `--sort name`, `kind`, `body` or `time`. Use `--kind scene`
+Use `--sort name`, `kind`, `body`, or `time`. Use `--kind scene`
 or `--kind pack` to inspect only that scope. Both subdirectories
 may be absent. The scanner reads only directly named
 `scenes/*.scene.toml`, `scenes/*.scene.json`, the fixed names
@@ -31,7 +31,7 @@ links at every opened component and does not follow document asset
 references or read an adjacent receipt just because it is present.
 
 The JSON envelope has `schema: "xplanet.local-scene-registry"`,
-integer `version: 1`, a sort name, matching entries and structured
+integer `version: 1`, a sort name, matching entries, and structured
 refusals. Each entry has a case-preserving display name and a
 library-relative path, content-derived identity, body, projection,
 authored scene time when usable, and frame dimensions up to native 8K.
@@ -53,12 +53,12 @@ license claim was authenticated. Inspect first, and explicitly
 validate/run only what you intend.
 
 The registry scans up to 512 names per scope, admits up to 96
-candidate paths and budgets 64 MiB of file contents across a scan.
-Individual assets, paths and manifests have their normal pack or
+candidate paths, and budgets 64 MiB of file contents across a scan.
+Individual assets, paths, and manifests have their normal pack or
 scene size limits. Oversized/unsafe sources are refused without
 blocking other readable entries; an oversize index root is refused
 instead of silently dropping arbitrary results. Descriptions and
 paths can themselves contain user-chosen names; nothing sends them
 anywhere. The local CLI does not persist an index, launch a renderer,
 enable a scene, or provide a hosted registry, synchronization,
-account search or AI authoring.
+account search, or AI authoring.

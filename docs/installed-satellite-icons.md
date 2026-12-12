@@ -49,7 +49,7 @@ its bytes. Each requested icon creates exactly three new files:
 - `images/iss.png`: the original PNG bytes, unchanged.
 - `images/iss.png.source-readme.txt`: the installed `images/README`, verbatim.
 - `images/iss.png.import.json`: original and normalized PNG hashes, attribution
-  hash, logical source name and the original-terms notice. It omits local paths.
+  hash, logical source name, and the original-terms notice. It omits local paths.
 
 The same naming applies to Hubble and Shuttle. Retain the sidecars with the image.
 The receipt records a local copy, not proof of upstream authorship or a license
@@ -74,8 +74,8 @@ Importing an icon alone does not make a scene's orbital elements current.
 
 ## Bounds and failure behavior
 
-- The initial allowlist is ISS, Hubble and Shuttle only. Specify each at most
-  once. Other installed icons, arbitrary paths, directories and archives are not
+- The initial allowlist is ISS, Hubble, and Shuttle only. Specify each at most
+  once. Other installed icons, arbitrary paths, directories, and archives are not
   accepted.
 - Each icon must be a noninterlaced PNG of at most 1 MiB and 512 × 512 pixels,
   passing the same bounded container/pixel-stream checks as frozen NORAD icons.

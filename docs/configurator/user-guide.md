@@ -36,7 +36,7 @@ TOML. The current editor does not run native 1.x scenes.
 configured renderer and selects it for the next supported desktop start
 or restart. It does not restart a running desktop. The
 [editing and selection guide](declarative-scenes.md) explains the clock,
-preview limits, stale review and custom-scene recovery.
+preview limits, stale review, and custom-scene recovery.
 
 Use **Replay** to preview or export a sequence at explicit UTC times.
 It does not download historical data. See the [eclipse example](eclipse-replay.md)

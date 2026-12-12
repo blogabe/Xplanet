@@ -96,7 +96,7 @@ execute it. Move the settings you still need by hand:
 | `EARTH_MAP_PRE=world.topo/world.topo` | Set `monthly_set = "world.topo"` under `[maps]` in `launcher.toml` and `day = "images/earth.png"` under `[maps]` in the scene. |
 
 Preview the TOML before selecting it for the desktop. Keep your
-1.6.2 config, checkout and installed package until you have verified
+1.6.2 config, checkout, and installed package until you have verified
 the new setup and can switch back if needed.
 
 After a Configurator review, Apply stores a native versioned receipt for

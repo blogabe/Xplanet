@@ -396,7 +396,12 @@ class DesktopAgentTests(unittest.TestCase):
                 self.register(self.plist, **modification)
                 job = self.state.read_bytes()
                 for command in ('start', 'stop', 'restart'):
-                    self.assertEqual(self.invoke(command).returncode, 2)
+                    result = self.invoke(command)
+                    self.assertEqual(result.returncode, 2)
+                    if command == "stop":
+                        self.assertIn("could not be verified; no job was stopped", result.stderr)
+                        self.assertIn("launchctl print gui/", result.stderr)
+                        self.assertFalse(self.renders.exists())
                     self.assertEqual(self.state.read_bytes(), job)
                     self.assertEqual(self.snapshot(self.plist), original)
         self.assert_not_started_or_stopped()

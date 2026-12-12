@@ -13,6 +13,8 @@ from .features.volcano import run as run_volcano
 from .features.quake import run as run_quake
 from .features.storm import run as run_storm
 from .features.norad import run as run_norad
+from .features.meteor import refresh as run_meteor
+from .meteor_frame import utc_arg
 from .features.eclipse import run as run_eclipse
 from .features.aurora import run as run_aurora
 from .paths import RootFS
@@ -67,10 +69,11 @@ def _main(argv=None):
     parser.add_argument("--root", required=True, help="Existing isolated project root")
     parser.add_argument("--config", help="INI or TOML path within root (never rewritten)")
     public_commands = ("clouds", "labels", "quake", "storm", "volcano", "norad",
-                       "eclipse", "aurora", "health", "log-trim", "log-view")
+                       "eclipse", "meteor", "aurora", "health", "log-trim", "log-view")
     # The launcher uses setup-options internally; keep public help unchanged.
     parser.add_argument("command", choices=(*public_commands, "setup-options"),
                         metavar="{" + ",".join(public_commands) + "}")
+    parser.add_argument("--scene-utc", help="Meteor: the same effective UTC as the matching scene render")
     parser.add_argument("--live", action="store_true", help="Health: validate sources in a temporary root")
     parser.add_argument("--json", action="store_true", help="Health: output structured JSON")
     parser.add_argument("--verbose", action="store_true", help="Health: include source and diagnostic details")
@@ -94,6 +97,14 @@ def _main(argv=None):
         parser.error("--dashboard requires saved health without --live, --json or --verbose")
     if args.command != "health" and (args.live or args.json or args.verbose or args.dashboard):
         parser.error("--live, --json, --verbose and --dashboard are health options")
+    if (args.command == "meteor") != (args.scene_utc is not None):
+        parser.error("meteor requires --scene-utc; other commands do not accept it")
+    scene_time = None
+    if args.scene_utc is not None:
+        try:
+            scene_time = utc_arg(args.scene_utc)
+        except ValueError:
+            parser.error("--scene-utc must use YYYY-MM-DDTHH:MM:SSZ")
     try:
         fs = RootFS(args.root)
         if args.command == "log-view":
@@ -131,6 +142,8 @@ def _main(argv=None):
             result = run_norad(fs, settings)
         elif args.command == "eclipse":
             result = run_eclipse(fs, settings)
+        elif args.command == "meteor":
+            result = run_meteor(fs, settings, scene_time=scene_time)
         else:
             result = run(fs, settings, label_only=args.command == "labels")
         fields = asdict(result)

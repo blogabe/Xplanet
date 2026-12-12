@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import asdict
+from datetime import UTC, datetime
 import json
 import os
 from pathlib import Path
@@ -12,6 +13,7 @@ import signal
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 from typing import Callable
 
@@ -76,7 +78,7 @@ class Session:
 
     def open(self) -> Picture:
         if self.receipt() is not None:
-            raise Refusal("a prior session needs explicit restore; run restore against this cache")
+            raise Refusal("a prior session needs explicit restore; use desktop-plasma restore --cache with this same cache")
         original = self.backend.read()
         if original.plugin != PICTURE or original.image in self.slots.values():
             raise Refusal("the active wallpaper is not an unmanaged static picture")
@@ -125,7 +127,7 @@ class Session:
         if now in owned:
             self.backend.restore(now, original)
         elif now != original:
-            raise Refusal("wallpaper changed outside Xplanet; restore not attempted")
+            raise Refusal("wallpaper changed outside Xplanet; restore not attempted. Keep the cache and choose the wallpaper manually in Plasma Settings")
         self.remove(RECEIPT)
         os.fsync(self.fd)
         # Retain the two bounded slots. Another activity might still refer to
@@ -141,12 +143,16 @@ def render(args: argparse.Namespace, session: Session) -> bytes:
     session.remove(SCRATCH)
     frame = session.cache / SCRATCH
     try:
-        subprocess.run(
-            [str(args.renderer), "--scene", str(args.scene), "--project-root",
-             str(args.project_root), "--output", str(frame)],
-            check=True, timeout=90, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-            preexec_fn=limit_render_size, umask=0o077,
-        )
+        argv = ["--scene", str(args.scene), "--project-root",
+                str(args.project_root), "--output", str(frame)]
+        opts = dict(check=True, timeout=90, stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL, preexec_fn=limit_render_size, umask=0o077)
+        launcher = os.environ.get("XPLANET_SANTA_ROOT")
+        if launcher:
+            from totalmarker.santa_wallpaper import run
+            run(argv, args.renderer, Path(launcher), datetime.now(UTC), **opts)
+        else:
+            subprocess.run([str(args.renderer), *argv], **opts)
         data = read_regular(SCRATCH, MAX_BYTES, dir_fd=session.fd, verify_private=True)
         verify_png(data)
         return data
@@ -156,8 +162,47 @@ def render(args: argparse.Namespace, session: Session) -> bytes:
         session.remove(SCRATCH)
 
 
+def log_identity(args: argparse.Namespace) -> None:
+    """One bounded, optional startup probe; never touch an installed session."""
+    root = Path(__file__).resolve().parents[2]
+    script = root / "scripts/lib/xplanet/session-identity.sh"
+    fallback = (
+        "Xplanet desktop session: launcher_commit=unknown "
+        "renderer_version=unknown renderer_commit=unknown"
+    )
+
+    def limit_version_output():
+        resource.setrlimit(resource.RLIMIT_FSIZE, (8192, 8192))
+
+    report = ""
+    try:
+        renderer = args.renderer.resolve(strict=True)
+        with tempfile.TemporaryDirectory(prefix="xplanet-plasma-version-") as folder:
+            with tempfile.TemporaryFile(dir=folder) as output:
+                result = subprocess.run(
+                    [str(renderer), "-version"], stdin=subprocess.DEVNULL,
+                    stdout=output, stderr=subprocess.DEVNULL, timeout=3,
+                    cwd=folder, env={**os.environ, "HOME": folder, "TMPDIR": folder,
+                                     "XDG_CACHE_HOME": folder, "LC_ALL": "C"},
+                    preexec_fn=limit_version_output,
+                )
+                if result.returncode == 0:
+                    output.seek(0)
+                    report = output.read(8192).decode("utf-8", "replace").replace("\x00", "")
+        result = subprocess.run(
+            ["/bin/sh", str(script), str(root), str(renderer), report],
+            stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3, check=False,
+        )
+        if result.returncode == 0:
+            return
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+        pass
+    print(fallback, flush=True)
+
+
 def run(args: argparse.Namespace, session: Session, stopped: Callable[[], bool]) -> None:
     original = session.open()
+    log_identity(args)
     current = None
     try:
         while not stopped():

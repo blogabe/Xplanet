@@ -24,15 +24,15 @@ parent. Existing destinations are never overwritten.
 - `layer-inventory.json`, written last, is the existing v1 inventory
   filtered to the selected layers. It retains body, kind, provider,
   publication/observation times, coverage when known, count, freshness,
-  retention and original asset hashes. Operational producer paths are
+  retention, and original asset hashes. Operational producer paths are
   redacted. It is an export receipt, not an input to the renderer.
 - Both verified geometry and **verified empty** output can be frozen.
   A missing/unverified file is never an empty event set. Stale output is
   refused by default; `--allow-stale` explicitly preserves it as stale
   and does not fetch data. Unknown age stays unknown. Invalid freshness,
-  unstable publications, pending journals and unexpected files fail closed.
+  unstable publications, pending journals, and unexpected files fail closed.
 - This slice refuses nested marker images (the inventory does not verify
-  their bytes), quake-cluster sprites, clouds, NORAD, eclipse and aurora.
+  their bytes), quake-cluster sprites, clouds, NORAD, eclipse, and aurora.
   Those products need separate dependency/clock policies; it does not
   substitute products or derive filenames from text. Normalization and
   256 KiB/4096-row limits are inherited from the existing capture adapter.

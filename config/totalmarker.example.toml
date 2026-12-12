@@ -202,3 +202,8 @@ trail = [-30, 30, 5]
 # transparent = [0, 0, 0]
 # altcirc = 0
 # align = "Above"
+
+[meteor_showers]
+# Optional offline meteor viewing zones; enable only after adding the paths
+# to the ordinary marker and arc lists in your Earth scene.
+enabled = false

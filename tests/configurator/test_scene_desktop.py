@@ -173,7 +173,12 @@ class SceneDesktopTests(unittest.TestCase):
             timeout=20,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        args = result.stdout.split(b"\0")
+        startup, _, argv = result.stdout.partition(b"\n")
+        self.assertEqual(
+            startup,
+            b"Xplanet desktop session: launcher_commit=unknown renderer_version=unknown renderer_commit=unknown",
+        )
+        args = argv.split(b"\0")
         self.assertEqual(args[args.index(b"-body") + 1], b"moon")
         self.assertEqual(
             args[0].decode(), str(self.root / REVISIONS / inspect_selection(self.root).revision)
@@ -221,7 +226,12 @@ class SceneDesktopTests(unittest.TestCase):
             'exec /bin/zsh "$script_dir/lib/xplanet/desktop.zsh"'
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        args = result.stdout.split(b"\0")[:-1]
+        startup, _, argv = result.stdout.partition(b"\n")
+        self.assertEqual(
+            startup,
+            b"Xplanet desktop session: launcher_commit=unknown renderer_version=1.6.0 renderer_commit=unknown",
+        )
+        args = argv.split(b"\0")[:-1]
         self.assertEqual(
             args[:7],
             [

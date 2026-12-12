@@ -273,6 +273,21 @@ def validate_state(value):
     _validate_storm_state(value["products"].get("storm", {}))
     _validate_norad_state(value["products"].get("norad", {}))
     _validate_eclipse_state(value["products"].get("eclipse", {}))
+    meteor = value["products"].get("meteor", {})
+    if not isinstance(meteor, dict):
+        raise StorageError("Invalid meteor state")
+    _validate_product_digests(meteor, ("marker_sha256", "arc_sha256"),
+                              "Invalid meteor state digest")
+    _validate_product_count(meteor, 32, "Invalid meteor state count")
+    if meteor:
+        try:
+            if any(not meteor.get(key) for key in ("marker_sha256", "arc_sha256")):
+                raise ValueError
+            clock = datetime.fromisoformat(meteor["scene_time"])
+            if clock.utcoffset() != timedelta():
+                raise ValueError
+        except (KeyError, TypeError, ValueError):
+            raise StorageError("Invalid meteor scene clock") from None
     santa = value["products"].get("santa", {})
     if not isinstance(santa, dict):
         raise StorageError("Invalid Santa state")
@@ -628,8 +643,11 @@ def recover_pending(fs, settings):
     norad_pending = fs.read(settings.norad.journal, 4 * 1024 * 1024) is not None
     eclipse_pending = fs.read(settings.eclipse.journal, 4 * 1024 * 1024) is not None
     santa_pending = fs.read(settings.santa.journal, 2 * 1024 * 1024) is not None
+    meteor = getattr(settings, "meteor", None)
+    meteor_pending = meteor is not None and fs.read(
+        meteor.journal, PAIR_JOURNAL_LIMIT, follow_symlinks=False) is not None
     if sum([cloud_pending, volcano_pending, quake_pending, storm_pending,
-            norad_pending, eclipse_pending, santa_pending]) > 1:
+            norad_pending, eclipse_pending, santa_pending, meteor_pending]) > 1:
         raise StorageError("Multiple pending product journals require explicit inspection; preserve all journals before recovery")
     if cloud_pending:
         Publisher(fs, settings).recover()
@@ -649,3 +667,6 @@ def recover_pending(fs, settings):
                       "arc_sha256").recover()
     if santa_pending:
         MarkerPublisher(fs, settings, "santa").recover()
+    if meteor_pending:
+        PairPublisher(fs, settings, "meteor", meteor.marker, meteor.arc,
+                      "marker_sha256", "arc_sha256", verify_ownership=True).recover()

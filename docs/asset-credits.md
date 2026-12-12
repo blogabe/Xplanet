@@ -2,7 +2,7 @@
 
 The [project license](../LICENSE-NOTICE.md), GPL-2.0-or-later, applies to this project’s original code and
 documentation, including the current Python implementation. It does not relicense
-third-party code, imagery, datasets or provider fixtures. Those retain their own
+third-party code, imagery, datasets, or provider fixtures. Those retain their own
 copyrights and applicable terms. Source attribution below is not itself a license
 grant, and no single license is asserted for the complete asset collection.
 
@@ -14,7 +14,7 @@ Neither upstream work is relicensed by this project’s license.
 ## Bundled runtime assets
 
 The bundled textures include optional planetary maps. The original map guide,
-source archive notes and the references below record attribution and terms. The retired guide URLs are recorded
+source archive notes, and the references below record attribution and terms. The retired guide URLs are recorded
 at the end of this page for provenance, not as current instructions.
 
 | Files / family | Source and credit | Terms / mapping limits |
@@ -24,7 +24,7 @@ at the end of this page for provenance, not as current instructions.
 | `maps/bump/gebco_08_rev_elev_21600x10800.png`, `maps/bathymetry/gebco_bathy.21601x10801.jpg` | Filenames identify GEBCO-derived elevation/bathymetry; the guide describes the bump layer. | [GEBCO terms](https://www.gebco.net/data-products/gridded-bathymetry/terms-of-use) allow copying/adaptation with acknowledgement and disclaimers. The local images' original conversion/producer and applicable historical attribution still need exact mapping; do not infer rights from the filename alone. |
 | `maps/specular/specular.png` | Assembled for the guide from Jestr's Celestia Motherlode tiles using ImageMagick. All 512 renamed source tiles match level 4 of the preserved `JestrEarthSpecular PNG.zip`. Its README identifies NASA landcover inputs and Jestr's manual edits. | Credit **Jestr**, the NASA landcover source, and the guide's assembly. [Motherlode's legal page](https://celestiamotherlode.net/legal.html) retains creator copyrights and describes qualified noncommercial distribution; the README is attribution, not a separate blanket license grant. |
 | `maps/clouds/clouds_26Aug2011_*.jpeg` (three static sizes) | The guide distinguishes [NASA Blue Marble static clouds](https://science.nasa.gov/earth/earth-observatory/collections/blue-marble/) from live subscription imagery. | Exact download/producer mapping of these three 2011 JPEGs remains unconfirmed. Do not classify them as MIT or assume that subscription terms apply to them. |
-| `maps/solarsystem/` (204 files, including `celestia-textures/`) | Preserved optional planetary texture collection, including a Celestia-named stock-texture subset in `celestia-textures/`, distinct from community Motherlode additions. Its exact source release and per-file terms are not established by the directory name. Xplanet's [map-source directory](https://xplanet.sourceforge.net/maps.php.html) and [Celestia Motherlode](https://celestiamotherlode.net/) are source references, not per-file licenses. | Individual creator/version mapping is incomplete. Filename initials are not sufficient attribution or license evidence; no blanket NASA, GPL or MIT license is asserted for these textures. |
+| `maps/solarsystem/` (204 files, including `celestia-textures/`) | Preserved optional planetary texture collection, including a Celestia-named stock-texture subset in `celestia-textures/`, distinct from community Motherlode additions. Its exact source release and per-file terms are not established by the directory name. Xplanet's [map-source directory](https://xplanet.sourceforge.net/maps.php.html) and [Celestia Motherlode](https://celestiamotherlode.net/) are source references, not per-file licenses. | Individual creator/version mapping is incomplete. Filename initials are not sufficient attribution or license evidence; no blanket NASA, GPL, or MIT license is asserted for these textures. |
 | `maps/xplanet projections.jpg` | Preserved projection reference image. | Original image credit/terms are not yet mapped. |
 | `scripts/totalmarker/data/gdacs_volcano_coordinates_20261019.json` | GDACS coordinate-only responses, transformed as documented in the adjacent [data README](../scripts/totalmarker/data/README.md). | Retain [GDACS terms/disclaimer](https://www.gdacs.org/About/termofuse.aspx); public access alone is not an MIT grant. Provider fixtures likewise retain their respective source terms. |
 
@@ -66,10 +66,10 @@ and `body-maps.txt` retain their names. These are collection names, not NAIF IDs
 
 Among the retained moons, the order follows increasing mean orbital distance
 within each system, checked against [JPL's satellite mean elements](https://ssd.jpl.nasa.gov/sats/elem/sep.html).
-It is not a complete list of satellites, a display order requirement or an
+It is not a complete list of satellites, a display order requirement, or an
 ephemeris. Directory names do not certify image provenance. Empty numbered-folder
 placeholders are not packaged. Separately, the retained `celestia-textures/lores/`
-and `medres/` collections contain Ariel, Umbriel, Titania, Oberon and Triton maps;
+and `medres/` collections contain Ariel, Umbriel, Titania, Oberon, and Triton maps;
 these are not currently offered as configurator targets. Nereid has no tracked
 texture. See [resources and prerequisites](resources.md) for the distinction
 between an included file and a configured feature. No new imagery or scientific
@@ -78,7 +78,7 @@ certification is implied.
 ## Explicit installed-resource imports
 
 The [satellite icon importer](installed-satellite-icons.md) copies only explicitly
-chosen ISS, Hubble and Shuttle PNGs from a physical installed resource directory.
+chosen ISS, Hubble, and Shuttle PNGs from a physical installed resource directory.
 It preserves their original bytes and `images/README`, with SHA-256 source receipts.
 That README may identify upstream contributors and license terms; local package
 files can differ, so hashes establish consistency rather than upstream authenticity.
@@ -86,6 +86,6 @@ The [installed annotation importer](configurator/installed-annotations.md) inste
 preserves source hashes and attribution comments alongside canonical bounded text
 rows. Neither workflow edits the installed package or vendors its files here.
 
-Imported files keep their upstream/contributor terms. A local import, saved scene
+Imported files keep their upstream/contributor terms. A local import, saved scene,
 or exported archive is not a new license grant or permission to redistribute them.
-Review the retained attribution, comments and applicable terms before sharing.
+Review the retained attribution, comments, and applicable terms before sharing.

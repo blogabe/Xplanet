@@ -107,8 +107,8 @@ Inspect and troubleshoot
   health       Read saved health; --live probes without updating outputs
                --verbose shows details; --json returns structured results
                --wallpaper reports macOS gallery and cache sizes (read-only)
-  diagnostics  Capture selected renderer support; --show reads saved evidence
-               --renderer /absolute/path/to/xplanet works before setup
+  diagnostics  Check the next-start renderer and scene (read only)
+               --verbose for detail; --save records it; --show reads it
 
 Housekeeping and development
   cleanup      Manually remove old macOS wallpaper caches; --dry-run
@@ -156,12 +156,19 @@ Workflow notes (macOS)
 USAGE
 }
 
+# The offline replay never loads desktop control or the live feed runner.
+if [[ "${1:-}" == santa ]]; then
+    shift
+    exec "$script_dir/run-totalmarker" --santa-replay "$@"
+fi
+
 # This explicit Linux route never loads macOS lifecycle or Homebrew helpers.
 if [[ "${1:-}" == desktop-plasma ]]; then
     [[ "$OSTYPE" == linux* ]] || fail "desktop-plasma requires Linux with Plasma Wayland"
     shift
     plasma_python=$(command -v python3) || fail "desktop-plasma requires Python 3.11 or later"
-    exec "$plasma_python" -B "$project_root/presenters/linux/managed_plasma.py" "$@"
+    PYTHONPATH="$script_dir" XPLANET_SANTA_ROOT="$project_root" \
+        exec "$plasma_python" -B "$project_root/presenters/linux/managed_plasma.py" "$@"
 fi
 
 if (( $# > 1 )) && [[ "$1" != setup && "$1" != health && "$1" != log-trim && "$1" != log-view && "$1" != config && "$1" != diagnostics && "$1" != install && "$1" != update && "$1" != aurora && "$1" != cleanup && "$1" != restart && "$1" != preview && "$1" != render ]]; then

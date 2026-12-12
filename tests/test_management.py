@@ -992,7 +992,7 @@ class ManagementTests(Sandbox):
         self.enhanced_terminal()
         self.write_script(self.scripts/'lib/xplanet/diagnostics.zsh',
             'renderer_diagnostics() { echo diagnostics >> "$TRACE"; print -- "fixture support evidence"; return "$DIAGNOSTIC_RESULT"; }\n')
-        for status,message in (('0','Renderer support captured'),('1','renderer support remains unknown'),('2','Renderer inspection failed (exit 2)')):
+        for status,message in (('0','Renderer support captured'),('1','Diagnostic found a scene or desktop issue'),('2','Renderer inspection failed (exit 2)')):
             self.env['DIAGNOSTIC_RESULT']=status
             if self.trace.exists():
                 self.trace.unlink()

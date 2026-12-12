@@ -8,7 +8,7 @@ requested workflow:
 - `lib/xplanet/install.zsh`: Homebrew installation and setup handoff.
 - `lib/xplanet/build-options.zsh`: select and validate renderer build options.
 - `lib/xplanet/update.zsh`: Git fast-forward and formula comparison/rebuild.
-- `lib/xplanet/display.zsh`: render, process lifecycle and monthly map selection.
+- `lib/xplanet/display.zsh`: render, process lifecycle, and monthly map selection.
 - `lib/xplanet/desktop.zsh`: private foreground renderer entrypoint for launchd.
 - `lib/xplanet/desktop-agent.zsh`: prepare and inspect the desktop LaunchAgent.
 - `lib/xplanet/lifecycle.zsh`: per-user native lock and lifecycle serialization.
@@ -27,20 +27,20 @@ requested workflow:
 
 Bootstrap and setup remain separately executable alongside `xplanet.sh`. A
 complete checkout supplies the private helper files; a downloaded bootstrap entry
-does not depend on them. Help, product refreshes and health load no macOS helpers.
+does not depend on them. Help, product refreshes, and health load no macOS helpers.
 The separate Homebrew tap builds upstream Xplanet; this project does not own the
 renderer or consolidate its formula patches.
 
 ## Data and diagnostics
 
-Python TotalMarker owns provider retrieval, parsing, freshness and output
+Python TotalMarker owns provider retrieval, parsing, freshness, and output
 publication. `features/` orchestrates products; parsers/models validate provider
 meaning. `paths.py` constrains I/O to the installation root. `state.py` supplies
 shared locking and recoverable publication, including paired marker/arc outputs.
 Existing last-good output survives download or validation failure.
 
 `diagnostics.py` projects a common view from existing schema-1 product records:
-check, actual client attempt, successful check, publication, source date, coverage
+check, actual client attempt, successful check, publication, source date, coverage,
 and historical error. New checks persist bounded errors even without event logs.
 Labels and health share success-time interpretation; cloud labels still display
 embedded image creation time. No configuration migration or duplicate timestamp
@@ -104,11 +104,11 @@ release review guards, not an exhaustive credential or rights audit.
 
 ## Verification boundaries
 
-Offline tests use saved/synthetic HTTP fixtures, temporary roots and stub system
+Offline tests use saved/synthetic HTTP fixtures, temporary roots, and stub system
 commands. Calendar fixtures use fixed dates and cover all twelve months plus the
 same instant in UTC and a non-UTC timezone, preserving host-local month selection.
 The normal suite runs in UTC. These tests verify contracts, publication recovery,
-source/packaged file boundaries and live-probe isolation. Isolated finite renders
+source/packaged file boundaries, and live-probe isolation. Isolated finite renders
 can provide additional local evidence; live installation, Homebrew builds and
 GUI/login/launchd behavior still require their own native validation.
 The desktop is a foreground process owned by `local.xplanet.desktop`; the separate
@@ -147,9 +147,9 @@ Interactive entry with a TotalMarker configuration starts the selected Python
 for one local saved-health assessment. A disposable worker group and bounded
 capture impose a five-second menu budget, including interpreter discovery.
 Failure or timeout leaves health unknown; no provider access, publication recovery,
-installation or renderer execution occurs. Without configuration or a terminal,
+installation, or renderer execution occurs. Without configuration or a terminal,
 entry does not run health. The explicit Saved health action repeats assessment.
-Navigation, action return and resize reuse the dated snapshot. `health --dashboard`
+Navigation, action return, and resize reuse the dated snapshot. `health --dashboard`
 is an internal presentation format; direct health/verbose/JSON/live behavior is
 unchanged. There is no idle input or status polling.
 
@@ -162,7 +162,7 @@ Continuation prompts ignore queued submission newlines. Arrow/function-key escap
 sequences are consumed as one key with a bounded 50 ms wait per continuation byte;
 ordinary input never advances on a timer. Subsequent input belongs to the next
 menu choice. Direct commands do not acquire an interactive pause. Exit, EOF,
-interruption and fatal errors restore the alternate screen and terminal modes;
+interruption, and fatal errors restore the alternate screen and terminal modes;
 zsh single-key reads make no persistent mode changes. `NO_COLOR`, including an
 empty value, disables color. Limited terminals use plain output without requiring
 Unicode or emoji support.
@@ -170,7 +170,7 @@ Unicode or emoji support.
 ## Asset and license boundary
 
 Finished runtime textures, including all planetary maps, remain committed and
-bundled. Source tiles, stitching work, a duplicate composite and source archives
+bundled. Source tiles, stitching work, a duplicate composite, and source archives
 are preserved locally under ignored `dev/`; they are not runtime inputs or public
 inputs. See
 [asset credits](asset-credits.md) for third-party terms separate from the project's
@@ -188,11 +188,11 @@ keeps the lock across its stop/start pair. Runtime files are private and local,
 shared across checkouts, and persistent lock files are not deleted on release.
 
 Desktop plist preparation validates the complete generated schema, owner, real
-parent directories and loaded registration pathname. It preserves existing
+parent directories, and loaded registration pathname. It preserves existing
 permissions; new directories and plists use 0700 and 0600 respectively. Foreign,
-linked or modified same-name files/jobs are refused. Plain start leaves an old
+linked, or modified same-name files/jobs are refused. Plain start leaves an old
 `.state/xplanet/desktop.plist` registration running and requests explicit restart.
-Restart checks configuration, selected scene, map, destination and job identity
+Restart checks configuration, selected scene, map, destination, and job identity
 before stopping. It can transfer a recognized desktop from another checkout.
 The old `.state` file is left untouched; migration changes the loaded path by
 bootout/bootstrap, not by moving a file beneath a live registration. All CLI

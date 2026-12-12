@@ -678,14 +678,16 @@ _stop_xplanet() {
     for desktop_label in local.xplanet.desktop local.xplanet.desktop.alt; do
         desktop_agent_paths read
         if job_info=$(launchctl print "$desktop_domain/$desktop_label" 2>/dev/null); then
-            desktop_job_owned "$job_info" || fail "desktop job is foreign or unverified; refusing to stop it"
+            desktop_job_owned "$job_info" ||
+                fail "ownership of $desktop_domain/$desktop_label could not be verified; no job was stopped. Inspect it with: launchctl print $desktop_domain/$desktop_label. See Disable desktop automation in docs/management.md."
             loaded_slots+=("$desktop_label")
         fi
     done
     for desktop_label in "${loaded_slots[@]}"; do
         desktop_agent_paths read
         job_info=$(launchctl print "$desktop_domain/$desktop_label" 2>/dev/null) || continue
-        desktop_job_owned "$job_info" || fail "desktop job changed before stop"
+        desktop_job_owned "$job_info" ||
+            fail "$desktop_domain/$desktop_label changed before stop and was left untouched. Inspect it with: launchctl print $desktop_domain/$desktop_label. See Disable desktop automation in docs/management.md."
         if launchctl bootout "$desktop_domain/$desktop_label"; then
             for ((attempt = 0; attempt < 20; attempt++)); do
                 launchctl print "$desktop_domain/$desktop_label" >/dev/null 2>&1 || break
@@ -698,7 +700,7 @@ _stop_xplanet() {
     done
     listing=$(xplanet_pids) || fail "could not inspect this user's Xplanet processes"
     if [[ -z "$listing" ]]; then
-        (( job_error == 0 )) || fail "Xplanet processes stopped, but desktop job removal failed; review launchctl before starting again"
+        (( job_error == 0 )) || fail "Xplanet processes stopped, but desktop job removal failed; inspect the loaded registration with launchctl print before starting again (see docs/management.md)"
         [[ "${1:-}" == quiet ]] ||
             interactive_note "No Xplanet display for this user is running."
         return 0
@@ -715,7 +717,7 @@ _stop_xplanet() {
         sleep 0.25
     done
     [[ -z "$remaining" ]] || fail "Xplanet is still running after stop"
-    (( job_error == 0 )) || fail "Xplanet processes stopped, but desktop job removal failed; review launchctl before starting again"
+    (( job_error == 0 )) || fail "Xplanet processes stopped, but desktop job removal failed; inspect the loaded registration with launchctl print before starting again (see docs/management.md)"
     [[ "${1:-}" == quiet ]] || interactive_note "Xplanet display stopped."
 }
 

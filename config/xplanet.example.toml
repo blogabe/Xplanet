@@ -46,6 +46,8 @@ height = 720
 # [layers]
 # markers = ["markers/earth", "markers/quake", "markers/updatelabel-compact"]
 # arcs = ["arcs/storm"]
+# If enabling meteor_showers in totalmarker.toml, append "markers/meteor"
+# to markers and "arcs/meteor" to arcs. Keep the rest of each list.
 # satellites = ["satellites/totalmarker"]
 
 # Optional renderer timestamp label, separate from the TotalMarker labels.

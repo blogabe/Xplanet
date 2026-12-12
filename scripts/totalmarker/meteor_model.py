@@ -110,6 +110,37 @@ def load_catalog(path=CATALOG_PATH):
         raise FeedError("Cannot read the pinned meteor catalog") from None
 
 
+@dataclass(frozen=True)
+class CalendarWindow:
+    editions: tuple[Catalog, ...]
+
+    def active_at(self, at):
+        if not any(catalog.edition == at.year for catalog in self.editions):
+            raise FeedError("No reviewed IMO meteor calendar for the scene's UTC year")
+        return tuple(shower for catalog in self.editions for shower in catalog.showers
+                     if shower.active_from <= at < shower.active_until)
+
+
+# Include only reviewed editions; a catalog-only launcher update extends
+# coverage without changing the renderer. The following edition may describe
+# the December start of a shower that peaks in January.
+EDITIONS = (2026, 2027)
+
+
+def load_for_time(scene_time):
+    year = utc(scene_time).year
+    if year not in EDITIONS:
+        raise FeedError("No reviewed IMO meteor calendar for the scene's UTC year")
+    editions = (year,) if year + 1 not in EDITIONS else (year, year + 1)
+    catalogs = []
+    for edition in editions:
+        catalog = load_catalog(CATALOG_PATH.with_name(f"meteor-imo-{edition}.toml"))
+        if catalog.edition != edition:
+            raise FeedError("Meteor catalog edition does not match its filename")
+        catalogs.append(catalog)
+    return CalendarWindow(tuple(catalogs))
+
+
 def vector(lat, lon):
     a, b = radians(lat), radians(lon)
     return cos(a) * cos(b), cos(a) * sin(b), sin(a)
@@ -225,10 +256,16 @@ def short_segment(head, edges):
 def render(catalog, scene_time):
     """Return an attributed native pair, or None if no viewing zone is drawn."""
     at = utc(scene_time)
-    header = (f"# International Meteor Organization (IMO), {catalog.edition} calendar; "
-              f"modeled viewing geometry at {at.isoformat()}")
+    active = catalog.active_at(at)
+    if not active:
+        return None
+    sources = (catalog,) if isinstance(catalog, Catalog) else catalog.editions
+    editions = ", ".join(str(source.edition) for source in sources
+                         if any(shower in active for shower in source.showers))
+    header = (f"# Source: International Meteor Organization (IMO) - www.imo.net; "
+              f"calendar edition(s): {editions}; modeled viewing geometry at {at.isoformat()}")
     markers, arcs = [header], [header]
-    for shower in catalog.active_at(at):
+    for shower in active:
         radiant, dark = earth_vectors(at, shower.ra_deg, shower.dec_deg)
         head = leading_edge(radiant, dark)
         if head is None:

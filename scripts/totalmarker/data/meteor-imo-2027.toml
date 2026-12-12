@@ -1,0 +1,64 @@
+# Source: International Meteor Organization (IMO) – www.imo.net
+# IMO Meteor Shower Calendar 2027, table 5, https://www.imo.net/files/meteor-shower/cal2027.pdf#page=25
+# Selected showers and peak radiant only. Xplanet interprets inclusive activity
+# days as half-open UTC intervals and computes the overlay independently.
+schema = 1
+edition = 2027
+publisher = "International Meteor Organization"
+source = "https://www.imo.net/files/meteor-shower/cal2027.pdf"
+
+[[showers]]
+name = "Quadrantids"
+active_from = 2026-12-28T00:00:00Z
+active_until = 2027-01-13T00:00:00Z
+ra_deg = 230.0
+dec_deg = 49.0
+
+[[showers]]
+name = "Lyrids"
+active_from = 2027-04-14T00:00:00Z
+active_until = 2027-05-01T00:00:00Z
+ra_deg = 271.0
+dec_deg = 34.0
+
+[[showers]]
+name = "Eta Aquariids"
+active_from = 2027-04-19T00:00:00Z
+active_until = 2027-05-29T00:00:00Z
+ra_deg = 338.0
+dec_deg = -1.0
+
+[[showers]]
+name = "Perseids"
+active_from = 2027-07-17T00:00:00Z
+active_until = 2027-08-25T00:00:00Z
+ra_deg = 48.0
+dec_deg = 58.0
+
+[[showers]]
+name = "Orionids"
+active_from = 2027-10-02T00:00:00Z
+active_until = 2027-11-08T00:00:00Z
+ra_deg = 95.0
+dec_deg = 16.0
+
+[[showers]]
+name = "Leonids"
+active_from = 2027-11-06T00:00:00Z
+active_until = 2027-12-01T00:00:00Z
+ra_deg = 152.0
+dec_deg = 22.0
+
+[[showers]]
+name = "Geminids"
+active_from = 2027-12-04T00:00:00Z
+active_until = 2027-12-21T00:00:00Z
+ra_deg = 112.0
+dec_deg = 33.0
+
+[[showers]]
+name = "Ursids"
+active_from = 2027-12-17T00:00:00Z
+active_until = 2027-12-27T00:00:00Z
+ra_deg = 217.0
+dec_deg = 76.0

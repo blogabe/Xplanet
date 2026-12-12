@@ -3,11 +3,11 @@
 The shell entry point `scripts/xplanet.sh config` dispatches through
 `scripts/run-configurator`. Help and the bundled guide need no Python.
 The editor uses Textual in a project-private, lock-checked Python
-environment. The headless review, selection and pack helpers do not
+environment. The headless review, selection, and pack helpers do not
 require Textual.
 
 - `renderer_discovery.py` resolves the checkout renderer and scene.
-- `declarative_ui.py` handles drafts, scene browsing, preview and saved
+- `declarative_ui.py` handles drafts, scene browsing, preview, and saved
   TOML copies. `declarative.py` delegates scene interpretation and rendering
   to xplanet2. It bounds image and diagnostic output and retains the last
   successful preview if a new render fails.
@@ -22,4 +22,4 @@ require Textual.
   and the renderer's [legacy import path](import.md).
 
 The editor trusts local scene references; it is not a security sandbox.
-Pack and bundle boundaries have separate path, integrity and size checks.
+Pack and bundle boundaries have separate path, integrity, and size checks.

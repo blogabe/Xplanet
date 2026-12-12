@@ -1,0 +1,2522 @@
+# Google Santa Tracker 2019: ordered locations and elapsed arrival/departure
+# seconds from the archived itinerary. Not live tracking.
+
+[[stops]]
+seconds = 0
+departure_seconds = 0
+latitude = 84.6
+longitude = 168
+
+[[stops]]
+seconds = 540
+departure_seconds = 600
+latitude = 64.436249
+longitude = -173.233337
+
+[[stops]]
+seconds = 900
+departure_seconds = 960
+latitude = 64.736656
+longitude = 177.477371
+
+[[stops]]
+seconds = 1260
+departure_seconds = 1320
+latitude = 53.061562
+longitude = 158.622482
+
+[[stops]]
+seconds = 1620
+departure_seconds = 1680
+latitude = 11.626074
+longitude = 165.545318
+
+[[stops]]
+seconds = 1920
+departure_seconds = 1980
+latitude = 7.110464
+longitude = 171.13456
+
+[[stops]]
+seconds = 2040
+departure_seconds = 2100
+latitude = 1.4518171
+longitude = 172.9716617
+
+[[stops]]
+seconds = 2160
+departure_seconds = 2220
+latitude = -8.5211471
+longitude = 179.1961926
+
+[[stops]]
+seconds = 2280
+departure_seconds = 2340
+latitude = -8.55543
+longitude = -172.47252
+
+[[stops]]
+seconds = 2400
+departure_seconds = 2460
+latitude = -13.834225
+longitude = -171.767476
+
+[[stops]]
+seconds = 2520
+departure_seconds = 2580
+latitude = -18.08769
+longitude = 178.3841
+
+[[stops]]
+seconds = 2700
+departure_seconds = 2760
+latitude = -21.1393418
+longitude = -175.204947
+
+[[stops]]
+seconds = 2880
+departure_seconds = 2940
+latitude = -36.847385
+longitude = 174.765735
+
+[[stops]]
+seconds = 3240
+departure_seconds = 3300
+latitude = -39.502581
+longitude = 176.89863
+
+[[stops]]
+seconds = 3600
+departure_seconds = 3660
+latitude = -41.28648
+longitude = 174.776217
+
+[[stops]]
+seconds = 3780
+departure_seconds = 3840
+latitude = -43.531637
+longitude = 172.636645
+
+[[stops]]
+seconds = 4380
+departure_seconds = 4440
+latitude = -77.8418779
+longitude = 166.6863447
+
+[[stops]]
+seconds = 5100
+departure_seconds = 5160
+latitude = -45.03052
+longitude = 168.669199
+
+[[stops]]
+seconds = 5280
+departure_seconds = 5340
+latitude = -22.270994
+longitude = 166.443273
+
+[[stops]]
+seconds = 5460
+departure_seconds = 5520
+latitude = -15.51268
+longitude = 167.151993
+
+[[stops]]
+seconds = 5940
+departure_seconds = 6000
+latitude = -9.426761
+longitude = 159.948735
+
+[[stops]]
+seconds = 6300
+departure_seconds = 6360
+latitude = -8.1
+longitude = 156.85
+
+[[stops]]
+seconds = 6480
+departure_seconds = 6540
+latitude = -0.5466857
+longitude = 166.9210913
+
+[[stops]]
+seconds = 6660
+departure_seconds = 6720
+latitude = 6.9608
+longitude = 158.208795
+
+[[stops]]
+seconds = 7020
+departure_seconds = 7080
+latitude = 45.89974
+longitude = 149.982132
+
+[[stops]]
+seconds = 7380
+departure_seconds = 7440
+latitude = 49.445231
+longitude = 154.765861
+
+[[stops]]
+seconds = 7800
+departure_seconds = 7860
+latitude = 59.55632
+longitude = 150.81308
+
+[[stops]]
+seconds = 8220
+departure_seconds = 8280
+latitude = 50.157665
+longitude = 143.18821
+
+[[stops]]
+seconds = 8460
+departure_seconds = 8520
+latitude = 48.783333
+longitude = 132.933333
+
+[[stops]]
+seconds = 8700
+departure_seconds = 8760
+latitude = 43.13137
+longitude = 131.923828
+
+[[stops]]
+seconds = 9060
+departure_seconds = 9120
+latitude = 27.094
+longitude = 142.192
+
+[[stops]]
+seconds = 9300
+departure_seconds = 9360
+latitude = 24.783305
+longitude = 141.319448
+
+[[stops]]
+seconds = 9600
+departure_seconds = 9660
+latitude = 15.208083
+longitude = 145.75101
+
+[[stops]]
+seconds = 9780
+departure_seconds = 9840
+latitude = 13.46671
+longitude = 144.746506
+
+[[stops]]
+seconds = 9900
+departure_seconds = 9960
+latitude = 9.537352
+longitude = 138.124779
+
+[[stops]]
+seconds = 10080
+departure_seconds = 10140
+latitude = -2.570388
+longitude = 150.808103
+
+[[stops]]
+seconds = 10260
+departure_seconds = 10320
+latitude = -6.72367
+longitude = 146.990906
+
+[[stops]]
+seconds = 10440
+departure_seconds = 10500
+latitude = -9.481553
+longitude = 147.190242
+
+[[stops]]
+seconds = 10560
+departure_seconds = 10620
+latitude = -16.923151
+longitude = 145.773897
+
+[[stops]]
+seconds = 10740
+departure_seconds = 10800
+latitude = -19.258106
+longitude = 146.818351
+
+[[stops]]
+seconds = 10920
+departure_seconds = 10980
+latitude = -21.14342
+longitude = 149.186845
+
+[[stops]]
+seconds = 11100
+departure_seconds = 11160
+latitude = -27.46758
+longitude = 153.027892
+
+[[stops]]
+seconds = 11280
+departure_seconds = 11340
+latitude = -33.867139
+longitude = 151.207114
+
+[[stops]]
+seconds = 11400
+departure_seconds = 11460
+latitude = -34.424984
+longitude = 150.8931239
+
+[[stops]]
+seconds = 11520
+departure_seconds = 11580
+latitude = -35.28204
+longitude = 149.12858
+
+[[stops]]
+seconds = 11640
+departure_seconds = 11700
+latitude = -37.814251
+longitude = 144.963169
+
+[[stops]]
+seconds = 11820
+departure_seconds = 11880
+latitude = -42.882743
+longitude = 147.330234
+
+[[stops]]
+seconds = 12000
+departure_seconds = 12060
+latitude = -34.92577
+longitude = 138.599732
+
+[[stops]]
+seconds = 12180
+departure_seconds = 12240
+latitude = -23.700358
+longitude = 133.880889
+
+[[stops]]
+seconds = 12360
+departure_seconds = 12420
+latitude = -12.461334
+longitude = 130.841904
+
+[[stops]]
+seconds = 12480
+departure_seconds = 12540
+latitude = -8.5568557
+longitude = 125.5603143
+
+[[stops]]
+seconds = 12600
+departure_seconds = 12660
+latitude = -3.692929
+longitude = 128.181697
+
+[[stops]]
+seconds = 12840
+departure_seconds = 12900
+latitude = 7.343782
+longitude = 134.484604
+
+[[stops]]
+seconds = 13080
+departure_seconds = 13140
+latitude = 26.228759
+longitude = 127.688942
+
+[[stops]]
+seconds = 13320
+departure_seconds = 13380
+latitude = 33.657471
+longitude = 130.432725
+
+[[stops]]
+seconds = 13560
+departure_seconds = 13620
+latitude = 35.158148
+longitude = 129.037455
+
+[[stops]]
+seconds = 13740
+departure_seconds = 13800
+latitude = 35.011636
+longitude = 135.768029
+
+[[stops]]
+seconds = 13920
+departure_seconds = 13980
+latitude = 35.36497
+longitude = 138.731275
+
+[[stops]]
+seconds = 14040
+departure_seconds = 14100
+latitude = 35.443708
+longitude = 139.638026
+
+[[stops]]
+seconds = 14220
+departure_seconds = 14280
+latitude = 35.678451
+longitude = 139.682282
+
+[[stops]]
+seconds = 14400
+departure_seconds = 14460
+latitude = 37.912579
+longitude = 139.060832
+
+[[stops]]
+seconds = 14700
+departure_seconds = 14760
+latitude = 41.768274
+longitude = 140.72972
+
+[[stops]]
+seconds = 15060
+departure_seconds = 15120
+latitude = 37.566535
+longitude = 126.977969
+
+[[stops]]
+seconds = 15420
+departure_seconds = 15480
+latitude = 39.014916
+longitude = 125.71106
+
+[[stops]]
+seconds = 15840
+departure_seconds = 15900
+latitude = 62.039261
+longitude = 129.746399
+
+[[stops]]
+seconds = 16260
+departure_seconds = 16320
+latitude = 52.275261
+longitude = 104.30864
+
+[[stops]]
+seconds = 16680
+departure_seconds = 16740
+latitude = 47.919535
+longitude = 106.917655
+
+[[stops]]
+seconds = 17100
+departure_seconds = 17160
+latitude = 40.847236
+longitude = 111.744899
+
+[[stops]]
+seconds = 17340
+departure_seconds = 17400
+latitude = 39.904214
+longitude = 116.407413
+
+[[stops]]
+seconds = 17580
+departure_seconds = 17640
+latitude = 34.25144
+longitude = 108.946749
+
+[[stops]]
+seconds = 17760
+departure_seconds = 17820
+latitude = 29.552778
+longitude = 106.545833
+
+[[stops]]
+seconds = 17940
+departure_seconds = 18000
+latitude = 31.222222
+longitude = 121.475
+
+[[stops]]
+seconds = 18180
+departure_seconds = 18240
+latitude = 28.228296
+longitude = 112.937529
+
+[[stops]]
+seconds = 18420
+departure_seconds = 18480
+latitude = 22.321423
+longitude = 114.169003
+
+[[stops]]
+seconds = 18660
+departure_seconds = 18720
+latitude = 25.091818
+longitude = 121.559601
+
+[[stops]]
+seconds = 18780
+departure_seconds = 18840
+latitude = 16.403072
+longitude = 120.597017
+
+[[stops]]
+seconds = 18900
+departure_seconds = 18960
+latitude = 14.583333
+longitude = 120.966667
+
+[[stops]]
+seconds = 19020
+departure_seconds = 19080
+latitude = 10.30978
+longitude = 123.892273
+
+[[stops]]
+seconds = 19140
+departure_seconds = 19200
+latitude = 4.805784
+longitude = 114.646698
+
+[[stops]]
+seconds = 19260
+departure_seconds = 19320
+latitude = 3.193499
+longitude = 113.467076
+
+[[stops]]
+seconds = 19440
+departure_seconds = 19500
+latitude = -8.669407
+longitude = 115.215809
+
+[[stops]]
+seconds = 19680
+departure_seconds = 19740
+latitude = -17.955123
+longitude = 122.241457
+
+[[stops]]
+seconds = 19860
+departure_seconds = 19920
+latitude = -35.023873
+longitude = 117.883543
+
+[[stops]]
+seconds = 20040
+departure_seconds = 20100
+latitude = -31.9554
+longitude = 115.85859
+
+[[stops]]
+seconds = 20220
+departure_seconds = 20280
+latitude = -10.428593
+longitude = 105.680687
+
+[[stops]]
+seconds = 20400
+departure_seconds = 20460
+latitude = -6.211544
+longitude = 106.845172
+
+[[stops]]
+seconds = 20580
+departure_seconds = 20640
+latitude = -2.988213
+longitude = 104.76537
+
+[[stops]]
+seconds = 20760
+departure_seconds = 20820
+latitude = 1.370414
+longitude = 103.822861
+
+[[stops]]
+seconds = 20940
+departure_seconds = 21000
+latitude = 3.140215
+longitude = 101.69317
+
+[[stops]]
+seconds = 21120
+departure_seconds = 21180
+latitude = 11.618338
+longitude = 92.722088
+
+[[stops]]
+seconds = 21420
+departure_seconds = 21480
+latitude = 13.723419
+longitude = 100.476232
+
+[[stops]]
+seconds = 21780
+departure_seconds = 21840
+latitude = 13.437159
+longitude = 103.858892
+
+[[stops]]
+seconds = 22140
+departure_seconds = 22200
+latitude = 10.777152
+longitude = 106.700174
+
+[[stops]]
+seconds = 22380
+departure_seconds = 22440
+latitude = 17.962769
+longitude = 102.614429
+
+[[stops]]
+seconds = 22620
+departure_seconds = 22680
+latitude = 21.033333
+longitude = 105.85
+
+[[stops]]
+seconds = 22860
+departure_seconds = 22920
+latitude = 24.878769
+longitude = 102.829941
+
+[[stops]]
+seconds = 23280
+departure_seconds = 23340
+latitude = 29.647222
+longitude = 91.145833
+
+[[stops]]
+seconds = 23700
+departure_seconds = 23760
+latitude = 43.825645
+longitude = 87.616823
+
+[[stops]]
+seconds = 24120
+departure_seconds = 24180
+latitude = 56.001251
+longitude = 92.88559
+
+[[stops]]
+seconds = 24480
+departure_seconds = 24540
+latitude = 69.330406
+longitude = 88.220482
+
+[[stops]]
+seconds = 24600
+departure_seconds = 24660
+latitude = 69.408341
+longitude = 86.181664
+
+[[stops]]
+seconds = 24720
+departure_seconds = 24780
+latitude = 54.970902
+longitude = 73.393753
+
+[[stops]]
+seconds = 24840
+departure_seconds = 24900
+latitude = 51.168841
+longitude = 71.467147
+
+[[stops]]
+seconds = 24960
+departure_seconds = 25020
+latitude = 42.880747
+longitude = 74.576073
+
+[[stops]]
+seconds = 25080
+departure_seconds = 25140
+latitude = 38.554718
+longitude = 68.777447
+
+[[stops]]
+seconds = 25200
+departure_seconds = 25260
+latitude = 27.4727924
+longitude = 89.6392863
+
+[[stops]]
+seconds = 25320
+departure_seconds = 25380
+latitude = 27.983333
+longitude = 86.933333
+
+[[stops]]
+seconds = 25440
+departure_seconds = 25500
+latitude = 28.2025654
+longitude = 83.985008
+
+[[stops]]
+seconds = 25560
+departure_seconds = 25620
+latitude = 22.572646
+longitude = 88.363895
+
+[[stops]]
+seconds = 25680
+departure_seconds = 25740
+latitude = 23.709921
+longitude = 90.407143
+
+[[stops]]
+seconds = 25800
+departure_seconds = 25860
+latitude = 18.780217
+longitude = 98.96759
+
+[[stops]]
+seconds = 25920
+departure_seconds = 25980
+latitude = 16.849022
+longitude = 96.187598
+
+[[stops]]
+seconds = 26040
+departure_seconds = 26100
+latitude = -7.336367
+longitude = 72.422489
+
+[[stops]]
+seconds = 26160
+departure_seconds = 26220
+latitude = 3.202778
+longitude = 73.22068
+
+[[stops]]
+seconds = 26340
+departure_seconds = 26400
+latitude = 6.029592
+longitude = 80.217144
+
+[[stops]]
+seconds = 26520
+departure_seconds = 26580
+latitude = 15.491921
+longitude = 73.820409
+
+[[stops]]
+seconds = 26700
+departure_seconds = 26760
+latitude = 19.017656
+longitude = 72.856178
+
+[[stops]]
+seconds = 26880
+departure_seconds = 26940
+latitude = 27.174858
+longitude = 78.042383
+
+[[stops]]
+seconds = 27060
+departure_seconds = 27120
+latitude = 28.635308
+longitude = 77.22496
+
+[[stops]]
+seconds = 27180
+departure_seconds = 27240
+latitude = 30.449895
+longitude = 78.080006
+
+[[stops]]
+seconds = 27360
+departure_seconds = 27420
+latitude = 24.893379
+longitude = 67.028061
+
+[[stops]]
+seconds = 27660
+departure_seconds = 27720
+latitude = 33.718151
+longitude = 73.060547
+
+[[stops]]
+seconds = 27900
+departure_seconds = 27960
+latitude = 34.547392
+longitude = 69.204575
+
+[[stops]]
+seconds = 28080
+departure_seconds = 28140
+latitude = 37.962404
+longitude = 58.302483
+
+[[stops]]
+seconds = 28260
+departure_seconds = 28320
+latitude = 41.578861
+longitude = 64.19313
+
+[[stops]]
+seconds = 28440
+departure_seconds = 28500
+latitude = 50.270931
+longitude = 57.23138
+
+[[stops]]
+seconds = 28740
+departure_seconds = 28800
+latitude = 58.596081
+longitude = 49.662659
+
+[[stops]]
+seconds = 29040
+departure_seconds = 29100
+latitude = 53.20216
+longitude = 50.159618
+
+[[stops]]
+seconds = 29340
+departure_seconds = 29400
+latitude = 41.725649
+longitude = 44.829205
+
+[[stops]]
+seconds = 29640
+departure_seconds = 29700
+latitude = 40.405388
+longitude = 49.867367
+
+[[stops]]
+seconds = 29940
+departure_seconds = 30000
+latitude = 40.15959
+longitude = 44.508999
+
+[[stops]]
+seconds = 30240
+departure_seconds = 30300
+latitude = 35.696111
+longitude = 51.423056
+
+[[stops]]
+seconds = 30420
+departure_seconds = 30480
+latitude = 29.3697222
+longitude = 47.9783333
+
+[[stops]]
+seconds = 30540
+departure_seconds = 30600
+latitude = 26.1226062
+longitude = 50.534262
+
+[[stops]]
+seconds = 30660
+departure_seconds = 30720
+latitude = 25.2854473
+longitude = 51.5310398
+
+[[stops]]
+seconds = 30780
+departure_seconds = 30840
+latitude = 24.457818
+longitude = 54.400728
+
+[[stops]]
+seconds = 31140
+departure_seconds = 31200
+latitude = 22.568
+longitude = 59.5269
+
+[[stops]]
+seconds = 31560
+departure_seconds = 31620
+latitude = -4.6309
+longitude = 55.4466
+
+[[stops]]
+seconds = 31860
+departure_seconds = 31920
+latitude = -20.8906596
+longitude = 55.4550536
+
+[[stops]]
+seconds = 31980
+departure_seconds = 32040
+latitude = -20.4069809
+longitude = 57.70042
+
+[[stops]]
+seconds = 32220
+departure_seconds = 32280
+latitude = -67.5
+longitude = 53
+
+[[stops]]
+seconds = 32400
+departure_seconds = 32460
+latitude = -46.413245
+longitude = 51.800537
+
+[[stops]]
+seconds = 32520
+departure_seconds = 32580
+latitude = -46.642847
+longitude = 37.93647
+
+[[stops]]
+seconds = 32640
+departure_seconds = 32700
+latitude = -25.0245
+longitude = 46.9886
+
+[[stops]]
+seconds = 32760
+departure_seconds = 32820
+latitude = -18.903084
+longitude = 47.521305
+
+[[stops]]
+seconds = 32880
+departure_seconds = 32940
+latitude = -12.7809488
+longitude = 45.227872
+
+[[stops]]
+seconds = 33000
+departure_seconds = 33060
+latitude = -11.7004
+longitude = 43.2412
+
+[[stops]]
+seconds = 33120
+departure_seconds = 33180
+latitude = -6.097406
+longitude = 39.3822
+
+[[stops]]
+seconds = 33240
+departure_seconds = 33300
+latitude = -4.053054
+longitude = 39.672859
+
+[[stops]]
+seconds = 33360
+departure_seconds = 33420
+latitude = 1.7174656
+longitude = 44.7686135
+
+[[stops]]
+seconds = 33480
+departure_seconds = 33540
+latitude = 0.314482
+longitude = 32.580986
+
+[[stops]]
+seconds = 33600
+departure_seconds = 33660
+latitude = -1.292197
+longitude = 36.811676
+
+[[stops]]
+seconds = 33720
+departure_seconds = 33780
+latitude = 7.916667
+longitude = 40.033333
+
+[[stops]]
+seconds = 33840
+departure_seconds = 33900
+latitude = 11.7913106
+longitude = 42.8796227
+
+[[stops]]
+seconds = 33960
+departure_seconds = 34020
+latitude = 13.5775886
+longitude = 44.0177989
+
+[[stops]]
+seconds = 34080
+departure_seconds = 34140
+latitude = 15.3228767
+longitude = 38.9250517
+
+[[stops]]
+seconds = 34200
+departure_seconds = 34260
+latitude = 16.884389
+longitude = 42.567816
+
+[[stops]]
+seconds = 34380
+departure_seconds = 34440
+latitude = 33.3157
+longitude = 44.3922
+
+[[stops]]
+seconds = 34980
+departure_seconds = 35040
+latitude = 47.229309
+longitude = 39.717074
+
+[[stops]]
+seconds = 35400
+departure_seconds = 35460
+latitude = 55.755786
+longitude = 37.617633
+
+[[stops]]
+seconds = 35820
+departure_seconds = 35880
+latitude = 59.939039
+longitude = 30.315785
+
+[[stops]]
+seconds = 35940
+departure_seconds = 36000
+latitude = 66.543708
+longitude = 25.847187
+
+[[stops]]
+seconds = 36180
+departure_seconds = 36240
+latitude = 60.17294
+longitude = 24.936218
+
+[[stops]]
+seconds = 36660
+departure_seconds = 36720
+latitude = 58.370884
+longitude = 26.714828
+
+[[stops]]
+seconds = 36960
+departure_seconds = 37020
+latitude = 56.948455
+longitude = 24.097415
+
+[[stops]]
+seconds = 37140
+departure_seconds = 37200
+latitude = 54.901215
+longitude = 23.909478
+
+[[stops]]
+seconds = 37260
+departure_seconds = 37320
+latitude = 52.434005
+longitude = 30.999845
+
+[[stops]]
+seconds = 37380
+departure_seconds = 37440
+latitude = 46.490499
+longitude = 30.741077
+
+[[stops]]
+seconds = 37500
+departure_seconds = 37560
+latitude = 47.016717
+longitude = 28.849742
+
+[[stops]]
+seconds = 37620
+departure_seconds = 37680
+latitude = 46.772348
+longitude = 23.596055
+
+[[stops]]
+seconds = 37740
+departure_seconds = 37800
+latitude = 44.430785
+longitude = 26.098053
+
+[[stops]]
+seconds = 37860
+departure_seconds = 37920
+latitude = 42.696777
+longitude = 23.321888
+
+[[stops]]
+seconds = 37980
+departure_seconds = 38040
+latitude = 40.635488
+longitude = 22.937113
+
+[[stops]]
+seconds = 38100
+departure_seconds = 38160
+latitude = 38.3209
+longitude = 26.3051
+
+[[stops]]
+seconds = 38280
+departure_seconds = 38340
+latitude = 41.012379
+longitude = 28.975926
+
+[[stops]]
+seconds = 38640
+departure_seconds = 38700
+latitude = 36.258908
+longitude = 29.984556
+
+[[stops]]
+seconds = 39000
+departure_seconds = 39060
+latitude = 35.166932
+longitude = 33.366508
+
+[[stops]]
+seconds = 39120
+departure_seconds = 39180
+latitude = 33.8937913
+longitude = 35.5017767
+
+[[stops]]
+seconds = 39240
+departure_seconds = 39300
+latitude = 33.5138073
+longitude = 36.2765279
+
+[[stops]]
+seconds = 39360
+departure_seconds = 39420
+latitude = 32.0608187
+longitude = 36.0941795
+
+[[stops]]
+seconds = 39480
+departure_seconds = 39540
+latitude = 31.777577
+longitude = 35.235772
+
+[[stops]]
+seconds = 39780
+departure_seconds = 39840
+latitude = 31.208137
+longitude = 29.919844
+
+[[stops]]
+seconds = 40140
+departure_seconds = 40200
+latitude = 13.159
+longitude = 32.6594
+
+[[stops]]
+seconds = 40500
+departure_seconds = 40560
+latitude = 4.848364
+longitude = 31.609121
+
+[[stops]]
+seconds = 40740
+departure_seconds = 40800
+latitude = -1.9705786
+longitude = 30.1044288
+
+[[stops]]
+seconds = 40860
+departure_seconds = 40920
+latitude = -3.361378
+longitude = 29.3598782
+
+[[stops]]
+seconds = 40980
+departure_seconds = 41040
+latitude = -2.92075
+longitude = 25.915138
+
+[[stops]]
+seconds = 41220
+departure_seconds = 41280
+latitude = -8.568496
+longitude = 29.562201
+
+[[stops]]
+seconds = 41340
+departure_seconds = 41400
+latitude = -11.4389649
+longitude = 34.0084395
+
+[[stops]]
+seconds = 41460
+departure_seconds = 41520
+latitude = -17.933113
+longitude = 25.827452
+
+[[stops]]
+seconds = 41640
+departure_seconds = 41700
+latitude = -24.628545
+longitude = 25.914042
+
+[[stops]]
+seconds = 41820
+departure_seconds = 41880
+latitude = -26.201452
+longitude = 28.045488
+
+[[stops]]
+seconds = 41940
+departure_seconds = 42000
+latitude = -26.3054482
+longitude = 31.1366715
+
+[[stops]]
+seconds = 42060
+departure_seconds = 42120
+latitude = -25.965453
+longitude = 32.583733
+
+[[stops]]
+seconds = 42180
+departure_seconds = 42240
+latitude = -29.3150767
+longitude = 27.4869229
+
+[[stops]]
+seconds = 42300
+departure_seconds = 42360
+latitude = -33.918292
+longitude = 18.424072
+
+[[stops]]
+seconds = 42420
+departure_seconds = 42480
+latitude = -22.647148
+longitude = 14.578359
+
+[[stops]]
+seconds = 42540
+departure_seconds = 42600
+latitude = -8.815502
+longitude = 13.227097
+
+[[stops]]
+seconds = 42660
+departure_seconds = 42720
+latitude = -4.768636
+longitude = 11.855747
+
+[[stops]]
+seconds = 42780
+departure_seconds = 42840
+latitude = 0.1578
+longitude = 10.102
+
+[[stops]]
+seconds = 42900
+departure_seconds = 42960
+latitude = 5.7566
+longitude = 20.6665
+
+[[stops]]
+seconds = 43020
+departure_seconds = 43080
+latitude = 4.0445
+longitude = 9.6977
+
+[[stops]]
+seconds = 43140
+departure_seconds = 43200
+latitude = 3.753382
+longitude = 8.777732
+
+[[stops]]
+seconds = 43260
+departure_seconds = 43320
+latitude = 0.3301924
+longitude = 6.733343
+
+[[stops]]
+seconds = 43380
+departure_seconds = 43440
+latitude = 6.453
+longitude = 3.3958
+
+[[stops]]
+seconds = 43500
+departure_seconds = 43560
+latitude = 9.058533
+longitude = 7.488899
+
+[[stops]]
+seconds = 43620
+departure_seconds = 43680
+latitude = 12.130897
+longitude = 15.040981
+
+[[stops]]
+seconds = 43740
+departure_seconds = 43800
+latitude = 16.9893
+longitude = 7.9886
+
+[[stops]]
+seconds = 43860
+departure_seconds = 43920
+latitude = 27.0521
+longitude = 14.4161
+
+[[stops]]
+seconds = 43980
+departure_seconds = 44040
+latitude = 36.070905
+longitude = 4.756993
+
+[[stops]]
+seconds = 44100
+departure_seconds = 44160
+latitude = 36.8064948
+longitude = 10.1815316
+
+[[stops]]
+seconds = 44220
+departure_seconds = 44280
+latitude = 36.044907
+longitude = 14.239278
+
+[[stops]]
+seconds = 44340
+departure_seconds = 44400
+latitude = 38.115681
+longitude = 13.361159
+
+[[stops]]
+seconds = 44460
+departure_seconds = 44520
+latitude = 40.6262925
+longitude = 14.3757985
+
+[[stops]]
+seconds = 44580
+departure_seconds = 44640
+latitude = 41.895466
+longitude = 12.482324
+
+[[stops]]
+seconds = 44700
+departure_seconds = 44760
+latitude = 41.902916
+longitude = 12.453389
+
+[[stops]]
+seconds = 44820
+departure_seconds = 44880
+latitude = 43.9810089
+longitude = 12.4896372
+
+[[stops]]
+seconds = 44940
+departure_seconds = 45000
+latitude = 45.434961
+longitude = 12.338505
+
+[[stops]]
+seconds = 45060
+departure_seconds = 45120
+latitude = 43.515996
+longitude = 16.446622
+
+[[stops]]
+seconds = 45180
+departure_seconds = 45240
+latitude = 42.4304196
+longitude = 19.2593642
+
+[[stops]]
+seconds = 45300
+departure_seconds = 45360
+latitude = 41.3275459
+longitude = 19.8186982
+
+[[stops]]
+seconds = 45420
+departure_seconds = 45480
+latitude = 44.786568
+longitude = 20.4489216
+
+[[stops]]
+seconds = 45540
+departure_seconds = 45600
+latitude = 44.762885
+longitude = 17.186565
+
+[[stops]]
+seconds = 45660
+departure_seconds = 45720
+latitude = 46.051426
+longitude = 14.505965
+
+[[stops]]
+seconds = 45780
+departure_seconds = 45840
+latitude = 47.185014
+longitude = 18.423275
+
+[[stops]]
+seconds = 45900
+departure_seconds = 45960
+latitude = 48.148376
+longitude = 17.10731
+
+[[stops]]
+seconds = 46020
+departure_seconds = 46080
+latitude = 50.087811
+longitude = 14.42046
+
+[[stops]]
+seconds = 46140
+departure_seconds = 46200
+latitude = 50.264003
+longitude = 19.033466
+
+[[stops]]
+seconds = 46320
+departure_seconds = 46380
+latitude = 47.81014
+longitude = 13.052607
+
+[[stops]]
+seconds = 46500
+departure_seconds = 46560
+latitude = 47.1410303
+longitude = 9.5209277
+
+[[stops]]
+seconds = 46680
+departure_seconds = 46740
+latitude = 47.051741
+longitude = 8.308391
+
+[[stops]]
+seconds = 46980
+departure_seconds = 47040
+latitude = 49.451605
+longitude = 11.078814
+
+[[stops]]
+seconds = 47280
+departure_seconds = 47340
+latitude = 52.52348
+longitude = 13.411494
+
+[[stops]]
+seconds = 47460
+departure_seconds = 47520
+latitude = 53.559073
+longitude = 9.990692
+
+[[stops]]
+seconds = 47640
+departure_seconds = 47700
+latitude = 55.677004
+longitude = 12.568016
+
+[[stops]]
+seconds = 47820
+departure_seconds = 47880
+latitude = 59.33389
+longitude = 18.06427
+
+[[stops]]
+seconds = 47940
+departure_seconds = 48000
+latitude = 63.178579
+longitude = 14.635339
+
+[[stops]]
+seconds = 48060
+departure_seconds = 48120
+latitude = 63.43028
+longitude = 10.396853
+
+[[stops]]
+seconds = 48300
+departure_seconds = 48360
+latitude = 52.373812
+longitude = 4.890951
+
+[[stops]]
+seconds = 48540
+departure_seconds = 48600
+latitude = 51.219773
+longitude = 4.394649
+
+[[stops]]
+seconds = 48720
+departure_seconds = 48780
+latitude = 48.856667
+longitude = 2.350987
+
+[[stops]]
+seconds = 49020
+departure_seconds = 49080
+latitude = 49.610004
+longitude = 6.129596
+
+[[stops]]
+seconds = 49320
+departure_seconds = 49380
+latitude = 43.740439
+longitude = 7.425577
+
+[[stops]]
+seconds = 49680
+departure_seconds = 49740
+latitude = 42.536331
+longitude = 1.58311
+
+[[stops]]
+seconds = 50100
+departure_seconds = 50160
+latitude = 41.387917
+longitude = 2.169919
+
+[[stops]]
+seconds = 50340
+departure_seconds = 50400
+latitude = 40.416691
+longitude = -3.700345
+
+[[stops]]
+seconds = 50580
+departure_seconds = 50640
+latitude = 37.389022
+longitude = -5.98454
+
+[[stops]]
+seconds = 50820
+departure_seconds = 50880
+latitude = 31.510357
+longitude = -9.772413
+
+[[stops]]
+seconds = 51060
+departure_seconds = 51120
+latitude = 16.617
+longitude = -11.3987
+
+[[stops]]
+seconds = 51300
+departure_seconds = 51360
+latitude = 16.7688
+longitude = -3.0073
+
+[[stops]]
+seconds = 51420
+departure_seconds = 51480
+latitude = 12.2562183
+longitude = -2.3517526
+
+[[stops]]
+seconds = 51540
+departure_seconds = 51600
+latitude = 9.7080916
+longitude = 1.6663523
+
+[[stops]]
+seconds = 51660
+departure_seconds = 51720
+latitude = 6.128357
+longitude = 1.22745
+
+[[stops]]
+seconds = 51780
+departure_seconds = 51840
+latitude = 5.55824
+longitude = -0.196724
+
+[[stops]]
+seconds = 51960
+departure_seconds = 52020
+latitude = 5.8478
+longitude = -5.3628
+
+[[stops]]
+seconds = 52140
+departure_seconds = 52200
+latitude = 7.0024321
+longitude = -9.4728244
+
+[[stops]]
+seconds = 52260
+departure_seconds = 52320
+latitude = 7.9551791
+longitude = -11.7409946
+
+[[stops]]
+seconds = 52440
+departure_seconds = 52500
+latitude = 11.323278
+longitude = -12.298036
+
+[[stops]]
+seconds = 52620
+departure_seconds = 52680
+latitude = 11.8632196
+longitude = -15.5843227
+
+[[stops]]
+seconds = 52800
+departure_seconds = 52860
+latitude = 12.8135
+longitude = -16.2386
+
+[[stops]]
+seconds = 53100
+departure_seconds = 53160
+latitude = 13.4502991
+longitude = -16.6880841
+
+[[stops]]
+seconds = 53340
+departure_seconds = 53400
+latitude = 14.751311
+longitude = -17.333336
+
+[[stops]]
+seconds = 53880
+departure_seconds = 53940
+latitude = 28.46981
+longitude = -16.254856
+
+[[stops]]
+seconds = 54360
+departure_seconds = 54420
+latitude = 38.708286
+longitude = -9.136162
+
+[[stops]]
+seconds = 54780
+departure_seconds = 54840
+latitude = 43.2569629
+longitude = -2.9234409
+
+[[stops]]
+seconds = 55020
+departure_seconds = 55080
+latitude = 43.600443
+longitude = 1.450444
+
+[[stops]]
+seconds = 55260
+departure_seconds = 55320
+latitude = 48.635899
+longitude = -1.511551
+
+[[stops]]
+seconds = 55500
+departure_seconds = 55560
+latitude = 51.500152
+longitude = -0.126236
+
+[[stops]]
+seconds = 55800
+departure_seconds = 55860
+latitude = 51.620069
+longitude = -3.943367
+
+[[stops]]
+seconds = 55920
+departure_seconds = 55980
+latitude = 53.406759
+longitude = -2.993663
+
+[[stops]]
+seconds = 56100
+departure_seconds = 56160
+latitude = 55.950176
+longitude = -3.187536
+
+[[stops]]
+seconds = 56280
+departure_seconds = 56340
+latitude = 54.152981
+longitude = -4.48579
+
+[[stops]]
+seconds = 56400
+departure_seconds = 56460
+latitude = 53.343865
+longitude = -6.254954
+
+[[stops]]
+seconds = 56520
+departure_seconds = 56580
+latitude = 54.596471
+longitude = -5.930117
+
+[[stops]]
+seconds = 56640
+departure_seconds = 56700
+latitude = 52.710743
+longitude = -8.878969
+
+[[stops]]
+seconds = 56760
+departure_seconds = 56820
+latitude = 65.681097
+longitude = -18.090022
+
+[[stops]]
+seconds = 57540
+departure_seconds = 57600
+latitude = 38.472124
+longitude = -28.288376
+
+[[stops]]
+seconds = 57840
+departure_seconds = 57900
+latitude = 14.895901
+longitude = -24.500119
+
+[[stops]]
+seconds = 58380
+departure_seconds = 58440
+latitude = -54.274151
+longitude = -36.511219
+
+[[stops]]
+seconds = 58920
+departure_seconds = 58980
+latitude = -51.8311
+longitude = -58.969021
+
+[[stops]]
+seconds = 59280
+departure_seconds = 59340
+latitude = -53.160207
+longitude = -70.90555
+
+[[stops]]
+seconds = 59640
+departure_seconds = 59700
+latitude = -34.608418
+longitude = -58.373161
+
+[[stops]]
+seconds = 59940
+departure_seconds = 60000
+latitude = -34.881988
+longitude = -56.182022
+
+[[stops]]
+seconds = 60060
+departure_seconds = 60120
+latitude = -31.36628
+longitude = -64.201534
+
+[[stops]]
+seconds = 60180
+departure_seconds = 60240
+latitude = -23.548943
+longitude = -46.638818
+
+[[stops]]
+seconds = 60360
+departure_seconds = 60420
+latitude = -22.903539
+longitude = -43.209587
+
+[[stops]]
+seconds = 60540
+departure_seconds = 60600
+latitude = 4.92242
+longitude = -52.3134531
+
+[[stops]]
+seconds = 60660
+departure_seconds = 60720
+latitude = 5.8520355
+longitude = -55.2038278
+
+[[stops]]
+seconds = 60780
+departure_seconds = 60840
+latitude = 6.804611
+longitude = -58.154831
+
+[[stops]]
+seconds = 60960
+departure_seconds = 61020
+latitude = 10.304254
+longitude = -61.17115
+
+[[stops]]
+seconds = 61080
+departure_seconds = 61140
+latitude = 12.053968
+longitude = -61.748614
+
+[[stops]]
+seconds = 61440
+departure_seconds = 61500
+latitude = 13.155111
+longitude = -61.228854
+
+[[stops]]
+seconds = 61560
+departure_seconds = 61620
+latitude = 14.011044
+longitude = -60.990031
+
+[[stops]]
+seconds = 61680
+departure_seconds = 61740
+latitude = 13.192174
+longitude = -59.636538
+
+[[stops]]
+seconds = 61800
+departure_seconds = 61860
+latitude = 14.5456332
+longitude = -60.8391304
+
+[[stops]]
+seconds = 61920
+departure_seconds = 61980
+latitude = 15.3091676
+longitude = -61.3793554
+
+[[stops]]
+seconds = 62040
+departure_seconds = 62100
+latitude = 16.2444738
+longitude = -61.571718
+
+[[stops]]
+seconds = 62160
+departure_seconds = 62220
+latitude = 17.1592525
+longitude = -61.8262956
+
+[[stops]]
+seconds = 62280
+departure_seconds = 62340
+latitude = 18.46646
+longitude = -66.118302
+
+[[stops]]
+seconds = 62400
+departure_seconds = 62460
+latitude = 64.18362
+longitude = -51.721407
+
+[[stops]]
+seconds = 62520
+departure_seconds = 62580
+latitude = 48.929001
+longitude = -55.65049
+
+[[stops]]
+seconds = 62820
+departure_seconds = 62880
+latitude = 52.945175
+longitude = -66.909417
+
+[[stops]]
+seconds = 63000
+departure_seconds = 63060
+latitude = 46.235419
+longitude = -63.126521
+
+[[stops]]
+seconds = 63120
+departure_seconds = 63180
+latitude = 44.670089
+longitude = -63.577491
+
+[[stops]]
+seconds = 63240
+departure_seconds = 63300
+latitude = 45.272938
+longitude = -66.063243
+
+[[stops]]
+seconds = 63420
+departure_seconds = 63480
+latitude = 10.503259
+longitude = -66.918161
+
+[[stops]]
+seconds = 63660
+departure_seconds = 63720
+latitude = -3.107192
+longitude = -60.026127
+
+[[stops]]
+seconds = 63840
+departure_seconds = 63900
+latitude = -15.600754
+longitude = -56.096769
+
+[[stops]]
+seconds = 63960
+departure_seconds = 64020
+latitude = -24.091369
+longitude = -56.446724
+
+[[stops]]
+seconds = 64140
+departure_seconds = 64200
+latitude = -17.783169
+longitude = -63.182461
+
+[[stops]]
+seconds = 64260
+departure_seconds = 64320
+latitude = -20.210988
+longitude = -70.151469
+
+[[stops]]
+seconds = 64380
+departure_seconds = 64440
+latitude = -13.163737
+longitude = -72.545777
+
+[[stops]]
+seconds = 64500
+departure_seconds = 64560
+latitude = -12.043333
+longitude = -77.028333
+
+[[stops]]
+seconds = 64620
+departure_seconds = 64680
+latitude = -2.171583
+longitude = -79.926286
+
+[[stops]]
+seconds = 64740
+departure_seconds = 64800
+latitude = 4.605172
+longitude = -74.075317
+
+[[stops]]
+seconds = 64860
+departure_seconds = 64920
+latitude = 9.368985
+longitude = -79.879913
+
+[[stops]]
+seconds = 64980
+departure_seconds = 65040
+latitude = 18.471293
+longitude = -77.924042
+
+[[stops]]
+seconds = 65100
+departure_seconds = 65160
+latitude = 21.379674
+longitude = -77.91529
+
+[[stops]]
+seconds = 65220
+departure_seconds = 65280
+latitude = 18.549651
+longitude = -72.339052
+
+[[stops]]
+seconds = 65400
+departure_seconds = 65460
+latitude = 20.95027
+longitude = -73.682953
+
+[[stops]]
+seconds = 65520
+departure_seconds = 65580
+latitude = 18.4860575
+longitude = -69.9312117
+
+[[stops]]
+seconds = 65640
+departure_seconds = 65700
+latitude = 28.540384
+longitude = -81.379227
+
+[[stops]]
+seconds = 65940
+departure_seconds = 66000
+latitude = 33.754487
+longitude = -84.389663
+
+[[stops]]
+seconds = 66180
+departure_seconds = 66240
+latitude = 32.793053
+longitude = -79.941294
+
+[[stops]]
+seconds = 66300
+departure_seconds = 66360
+latitude = 35.776246
+longitude = -78.641057
+
+[[stops]]
+seconds = 66420
+departure_seconds = 66480
+latitude = 38.353298
+longitude = -81.635375
+
+[[stops]]
+seconds = 66540
+departure_seconds = 66600
+latitude = 37.088631
+longitude = -76.487343
+
+[[stops]]
+seconds = 66660
+departure_seconds = 66720
+latitude = 38.908412
+longitude = -77.03172
+
+[[stops]]
+seconds = 66780
+departure_seconds = 66840
+latitude = 39.294255
+longitude = -76.614275
+
+[[stops]]
+seconds = 66900
+departure_seconds = 66960
+latitude = 39.742961
+longitude = -75.538493
+
+[[stops]]
+seconds = 67020
+departure_seconds = 67080
+latitude = 40.285521
+longitude = -76.651852
+
+[[stops]]
+seconds = 67140
+departure_seconds = 67200
+latitude = 40.220598
+longitude = -74.011741
+
+[[stops]]
+seconds = 67260
+departure_seconds = 67320
+latitude = 40.75604
+longitude = -73.986941
+
+[[stops]]
+seconds = 67380
+departure_seconds = 67440
+latitude = 41.766059
+longitude = -72.674078
+
+[[stops]]
+seconds = 67500
+departure_seconds = 67560
+latitude = 41.489675
+longitude = -71.316599
+
+[[stops]]
+seconds = 67620
+departure_seconds = 67680
+latitude = 42.35888
+longitude = -71.056896
+
+[[stops]]
+seconds = 67740
+departure_seconds = 67800
+latitude = 42.991007
+longitude = -71.463082
+
+[[stops]]
+seconds = 67860
+departure_seconds = 67920
+latitude = 44.476188
+longitude = -73.211815
+
+[[stops]]
+seconds = 68040
+departure_seconds = 68100
+latitude = 43.65467
+longitude = -70.262434
+
+[[stops]]
+seconds = 68280
+departure_seconds = 68340
+latitude = 46.813919
+longitude = -71.206137
+
+[[stops]]
+seconds = 68400
+departure_seconds = 68460
+latitude = 45.545447
+longitude = -73.639076
+
+[[stops]]
+seconds = 68520
+departure_seconds = 68580
+latitude = 45.422552
+longitude = -75.697517
+
+[[stops]]
+seconds = 68640
+departure_seconds = 68700
+latitude = 63.74676
+longitude = -68.517898
+
+[[stops]]
+seconds = 68760
+departure_seconds = 68820
+latitude = 44.231173
+longitude = -76.495647
+
+[[stops]]
+seconds = 68880
+departure_seconds = 68940
+latitude = 43.670233
+longitude = -79.386755
+
+[[stops]]
+seconds = 69000
+departure_seconds = 69060
+latitude = 46.514413
+longitude = -84.332533
+
+[[stops]]
+seconds = 69120
+departure_seconds = 69180
+latitude = 42.330165
+longitude = -83.045913
+
+[[stops]]
+seconds = 69240
+departure_seconds = 69300
+latitude = 41.458086
+longitude = -82.711054
+
+[[stops]]
+seconds = 69480
+departure_seconds = 69540
+latitude = 39.962208
+longitude = -83.000676
+
+[[stops]]
+seconds = 69780
+departure_seconds = 69840
+latitude = 39.767016
+longitude = -86.156255
+
+[[stops]]
+seconds = 70080
+departure_seconds = 70140
+latitude = 38.120243
+longitude = -86.914129
+
+[[stops]]
+seconds = 70200
+departure_seconds = 70260
+latitude = 38.254552
+longitude = -85.759486
+
+[[stops]]
+seconds = 70380
+departure_seconds = 70440
+latitude = 36.165416
+longitude = -86.783382
+
+[[stops]]
+seconds = 70500
+departure_seconds = 70560
+latitude = 38.627522
+longitude = -90.19841
+
+[[stops]]
+seconds = 70920
+departure_seconds = 70980
+latitude = 32.380246
+longitude = -86.309184
+
+[[stops]]
+seconds = 71220
+departure_seconds = 71280
+latitude = 17.5045661
+longitude = -88.1962133
+
+[[stops]]
+seconds = 71460
+departure_seconds = 71520
+latitude = 15.511452
+longitude = -88.025662
+
+[[stops]]
+seconds = 71640
+departure_seconds = 71700
+latitude = 12.9290069
+longitude = -85.9151211
+
+[[stops]]
+seconds = 71880
+departure_seconds = 71940
+latitude = 9.927128
+longitude = -84.082012
+
+[[stops]]
+seconds = 72300
+departure_seconds = 72360
+latitude = -0.378108
+longitude = -91.518932
+
+[[stops]]
+seconds = 72540
+departure_seconds = 72600
+latitude = 13.6757837
+longitude = -89.2894733
+
+[[stops]]
+seconds = 72780
+departure_seconds = 72840
+latitude = 14.836156
+longitude = -91.521959
+
+[[stops]]
+seconds = 73200
+departure_seconds = 73260
+latitude = 29.943073
+longitude = -90.070381
+
+[[stops]]
+seconds = 73560
+departure_seconds = 73620
+latitude = 32.312208
+longitude = -90.177951
+
+[[stops]]
+seconds = 73920
+departure_seconds = 73980
+latitude = 36.063829
+longitude = -94.157254
+
+[[stops]]
+seconds = 74280
+departure_seconds = 74340
+latitude = 41.978766
+longitude = -91.673638
+
+[[stops]]
+seconds = 74640
+departure_seconds = 74700
+latitude = 41.879535
+longitude = -87.624333
+
+[[stops]]
+seconds = 75000
+departure_seconds = 75060
+latitude = 43.040658
+longitude = -87.906131
+
+[[stops]]
+seconds = 75360
+departure_seconds = 75420
+latitude = 44.977482
+longitude = -93.264351
+
+[[stops]]
+seconds = 75600
+departure_seconds = 75660
+latitude = 49.895591
+longitude = -97.138341
+
+[[stops]]
+seconds = 75780
+departure_seconds = 75840
+latitude = 46.875
+longitude = -96.798263
+
+[[stops]]
+seconds = 76080
+departure_seconds = 76140
+latitude = 43.54599
+longitude = -96.731291
+
+[[stops]]
+seconds = 76440
+departure_seconds = 76500
+latitude = 40.813628
+longitude = -96.70262
+
+[[stops]]
+seconds = 76800
+departure_seconds = 76860
+latitude = 38.94261
+longitude = -95.260632
+
+[[stops]]
+seconds = 77280
+departure_seconds = 77340
+latitude = 36.133354
+longitude = -95.975663
+
+[[stops]]
+seconds = 77820
+departure_seconds = 77880
+latitude = 32.775146
+longitude = -96.792098
+
+[[stops]]
+seconds = 78240
+departure_seconds = 78300
+latitude = 25.67464
+longitude = -100.309639
+
+[[stops]]
+seconds = 78480
+departure_seconds = 78540
+latitude = 20.659649
+longitude = -103.349625
+
+[[stops]]
+seconds = 78720
+departure_seconds = 78780
+latitude = 19.42705
+longitude = -99.127571
+
+[[stops]]
+seconds = 78840
+departure_seconds = 78900
+latitude = -27.130829
+longitude = -109.342495
+
+[[stops]]
+seconds = 78960
+departure_seconds = 79020
+latitude = 22.890533
+longitude = -109.916737
+
+[[stops]]
+seconds = 79080
+departure_seconds = 79140
+latitude = 24.028313
+longitude = -104.651842
+
+[[stops]]
+seconds = 79200
+departure_seconds = 79260
+latitude = 31.76745
+longitude = -106.483691
+
+[[stops]]
+seconds = 79380
+departure_seconds = 79440
+latitude = 33.370915
+longitude = -104.532024
+
+[[stops]]
+seconds = 79740
+departure_seconds = 79800
+latitude = 38.838114
+longitude = -104.82136
+
+[[stops]]
+seconds = 79920
+departure_seconds = 79980
+latitude = 40.018949
+longitude = -105.275239
+
+[[stops]]
+seconds = 80100
+departure_seconds = 80160
+latitude = 41.311255
+longitude = -105.59514
+
+[[stops]]
+seconds = 80280
+departure_seconds = 80340
+latitude = 51.053728
+longitude = -114.062474
+
+[[stops]]
+seconds = 80640
+departure_seconds = 80700
+latitude = 53.544698
+longitude = -113.492614
+
+[[stops]]
+seconds = 81000
+departure_seconds = 81060
+latitude = 52.129322
+longitude = -106.670527
+
+[[stops]]
+seconds = 81420
+departure_seconds = 81480
+latitude = 66.092607
+longitude = -118.026662
+
+[[stops]]
+seconds = 81840
+departure_seconds = 81900
+latitude = 64.45
+longitude = -140.55
+
+[[stops]]
+seconds = 82320
+departure_seconds = 82380
+latitude = 46.874495
+longitude = -114.001853
+
+[[stops]]
+seconds = 82740
+departure_seconds = 82800
+latitude = 43.602071
+longitude = -116.212539
+
+[[stops]]
+seconds = 83040
+departure_seconds = 83100
+latitude = 40.832862
+longitude = -115.764251
+
+[[stops]]
+seconds = 83400
+departure_seconds = 83460
+latitude = 40.761949
+longitude = -111.891219
+
+[[stops]]
+seconds = 83760
+departure_seconds = 83820
+latitude = 33.453214
+longitude = -112.07428
+
+[[stops]]
+seconds = 84120
+departure_seconds = 84180
+latitude = 32.227832
+longitude = -110.943784
+
+[[stops]]
+seconds = 84600
+departure_seconds = 84660
+latitude = 32.718834
+longitude = -117.163841
+
+[[stops]]
+seconds = 84960
+departure_seconds = 85020
+latitude = 34.052234
+longitude = -118.243685
+
+[[stops]]
+seconds = 85260
+departure_seconds = 85320
+latitude = 36.117142
+longitude = -115.173159
+
+[[stops]]
+seconds = 85380
+departure_seconds = 85440
+latitude = 37.743938
+longitude = -119.595463
+
+[[stops]]
+seconds = 85500
+departure_seconds = 85560
+latitude = 37.775196
+longitude = -122.419204
+
+[[stops]]
+seconds = 85620
+departure_seconds = 85680
+latitude = 40.572284
+longitude = -122.374268
+
+[[stops]]
+seconds = 85740
+departure_seconds = 85800
+latitude = 44.0520691
+longitude = -123.0867536
+
+[[stops]]
+seconds = 85860
+departure_seconds = 85920
+latitude = 45.523927
+longitude = -122.676101
+
+[[stops]]
+seconds = 85980
+departure_seconds = 86040
+latitude = 47.255124
+longitude = -122.441014
+
+[[stops]]
+seconds = 86160
+departure_seconds = 86220
+latitude = 47.620973
+longitude = -122.347276
+
+[[stops]]
+seconds = 86460
+departure_seconds = 86520
+latitude = 49.303188
+longitude = -123.145065
+
+[[stops]]
+seconds = 86760
+departure_seconds = 86820
+latitude = 53.917306
+longitude = -122.749806
+
+[[stops]]
+seconds = 87420
+departure_seconds = 87480
+latitude = 57.054969
+longitude = -135.331327
+
+[[stops]]
+seconds = 87660
+departure_seconds = 87720
+latitude = 61.215603
+longitude = -149.897568
+
+[[stops]]
+seconds = 88020
+departure_seconds = 88080
+latitude = 62.947563
+longitude = -155.555283
+
+[[stops]]
+seconds = 88320
+departure_seconds = 88380
+latitude = 64.502118
+longitude = -165.406729
+
+[[stops]]
+seconds = 88860
+departure_seconds = 88920
+latitude = 21.973295
+longitude = -159.353758
+
+[[stops]]
+seconds = 89100
+departure_seconds = 89160
+latitude = 21.386441
+longitude = -158.010761
+
+[[stops]]
+seconds = 89220
+departure_seconds = 89280
+latitude = 21.139263
+longitude = -157.010468
+
+[[stops]]
+seconds = 89340
+departure_seconds = 89400
+latitude = 20.804858
+longitude = -156.337974
+
+[[stops]]
+seconds = 89460
+departure_seconds = 89520
+latitude = 19.693225
+longitude = -155.090423
+
+[[stops]]
+seconds = 90000
+departure_seconds = 90000
+latitude = 84.6
+longitude = 168

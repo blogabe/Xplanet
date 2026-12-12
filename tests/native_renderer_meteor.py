@@ -1,11 +1,13 @@
 """Opt-in finite Lambert pixel check for the meteor draft; no live setup."""
 import argparse
+from dataclasses import replace
 import os
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 
 from totalmarker.features import meteor
+from totalmarker.config import load
 from totalmarker.paths import RootFS
 
 from .native_renderer_cwd import solid_png
@@ -13,7 +15,7 @@ from .native_renderer_overlays import pixels
 from .test_meteor_draft import PEAK
 
 
-def verify(renderer):
+def verify(renderer, *, missing_overlay=False, font=None):
     if not renderer.is_absolute() or not renderer.is_file() or not os.access(renderer, os.X_OK):
         raise ValueError("renderer must be an absolute executable file")
     with TemporaryDirectory(prefix="xplanet-native-meteor-", dir="/tmp") as directory:
@@ -21,6 +23,9 @@ def verify(renderer):
         for name in ("home", "scratch"):
             (root / name).mkdir()
         (root / "day.png").write_bytes(solid_png((30, 37, 47)))
+        if font is not None:
+            (root / "fonts").mkdir()
+            (root / "fonts/FreeMonoBold.ttf").write_bytes(font.read_bytes())
         env = {"PATH": "/usr/bin:/bin", "HOME": str(root / "home"),
                "TMPDIR": str(root / "scratch"), "LC_ALL": "C"}
         config = root / "scene.toml"
@@ -59,21 +64,34 @@ star_frequency = 0
             return pixels(output)
 
         fs = RootFS(root)
+        settings = load(fs)
+        enabled = replace(settings, meteor=replace(settings.meteor, enabled=True))
         off = frame("baseline")
-        assert meteor.refresh(fs, enabled=True, scene_time=PEAK).outcome == "changed"
         arc_line = f'arcs = ["{meteor.ARC}"]'
+        marker_line = f'markers = ["{meteor.MARKER}"]'
+        if missing_overlay:
+            assert frame("first-run", arc_line, marker_line) == off
+        assert meteor.refresh(fs, enabled, scene_time=PEAK).outcome == "changed"
         arc_only = frame("arc", arc_line)
         on = frame("active", arc_line, f'markers = ["{meteor.MARKER}"]')
         arc_px = sum(a != b for a, b in zip(off[2], arc_only[2], strict=True))
         label_px = sum(a != b for a, b in zip(arc_only[2], on[2], strict=True))
         assert arc_px > 25 and label_px > 25, (arc_px, label_px)
-        assert meteor.refresh(fs, enabled=False, scene_time=PEAK).outcome == "removed"
+        assert meteor.refresh(fs, settings, scene_time=PEAK).outcome == "removed"
         assert fs.read(meteor.MARKER) is None and fs.read(meteor.ARC) is None
-        assert frame("off-again") == off
+        if missing_overlay:
+            assert frame("off-again", arc_line, f'markers = ["{meteor.MARKER}"]') == off
+        else:
+            assert frame("off-again") == off
         print(f"Lambert 960x680: {arc_px} arc pixels; {label_px} additional marker/label pixels; disabled equals baseline")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("renderer", type=Path)
-    verify(parser.parse_args().renderer)
+    parser.add_argument("--missing-overlay", action="store_true",
+                        help="Require the coordinated renderer to validate absent configured overlays")
+    parser.add_argument("--font", type=Path,
+                        help="FreeMonoBold font if the scratch renderer has no bundled share directory")
+    args = parser.parse_args()
+    verify(args.renderer, missing_overlay=args.missing_overlay, font=args.font)

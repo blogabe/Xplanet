@@ -638,20 +638,7 @@ class Workspace:
                 probe_code = None
                 try:
                     probe_code = await self._run_child(
-                        [
-                            str(binary),
-                            "-version",
-                            "-output",
-                            str(work / "version-probe.png"),
-                            "-num_times",
-                            "1",
-                            "-tmpdir",
-                            str(work),
-                            "-config",
-                            str(config),
-                            "-searchdir",
-                            str(ROOT),
-                        ],
+                        [str(binary), "-version"],
                         work,
                         env,
                         version_log,

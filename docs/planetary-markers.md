@@ -8,8 +8,8 @@ TotalMarker's provider inventory and Earth jobs are unchanged.
 
 | Body | Mission Sites | Landmarks |
 | --- | --- | --- |
-| Moon | All six crewed Apollo landings, Surveyor 1, Luna 16/17, Chang'e 4 and Chandrayaan-3 | A selection of maria and craters |
-| Mars | Viking 1/2, Pathfinder, Spirit, Opportunity, Phoenix, Curiosity, InSight, Perseverance and Zhurong | Olympus Mons, Valles Marineris, Gale and Jezero |
+| Moon | All six crewed Apollo landings, Surveyor 1, Luna 16/17, Chang'e 4, and Chandrayaan-3 | A selection of maria and craters |
+| Mars | Viking 1/2, Pathfinder, Spirit, Opportunity, Phoenix, Curiosity, InSight, Perseverance, and Zhurong | Olympus Mons, Valles Marineris, Gale, and Jezero |
 | Titan | Huygens | Not included |
 | Venus | Approximate historical Venera 13 and 14 sites | Not included |
 
@@ -58,13 +58,13 @@ the selected files only when that scene requests them.
 
 This bundled overlay is separate from the Configurator's [installed
 sky and planetary annotation import](configurator/installed-annotations.md).
-That workflow can still snapshot a user's existing Moon, Mars or sky
+That workflow can still snapshot a user's existing Moon, Mars, or sky
 annotations without substituting these files.
 
 ## Coordinates, provenance and maintenance
 
 [The versioned catalog](../config/planetary-markers/catalog.toml) retains
-the original decimal values, directions and per-record source citations.
+the original decimal values, directions, and per-record source citations.
 Names and coordinate facts are curated, not a redistributed source
 database. These entries do not contain NASA or ESA images, logos, or
 photography from the linked records. Markers retain concise source comments

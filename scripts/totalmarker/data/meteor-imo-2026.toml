@@ -1,3 +1,4 @@
+# Source: International Meteor Organization (IMO) – www.imo.net
 # One reviewed entry from IMO 2026 (IMO INFO(3-25), table 5, p. 25).
 # Uses the peak radiant and converts the inclusive dates into a UTC half-open interval.
 # Original calendar tables, prose, and rates are not bundled.

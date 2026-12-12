@@ -50,6 +50,7 @@ ZSH_BOUNDARY_SKIPS = {
     'tests.configurator.test_binary_diagnostics.BinaryDiagnosticTests.test_shell_explicit_renderer_and_missing_configuration_are_isolated': 'path',
     'tests.configurator.test_binary_diagnostics.BinaryDiagnosticTests.test_selected_resolution_is_authoritative_and_invalid_selector_has_no_path_fallback': 'path',
     'tests.configurator.test_binary_diagnostics.BinaryDiagnosticTests.test_shell_help_needs_no_interpreter_config_or_evidence': 'path',
+    'tests.configurator.test_binary_diagnostics.BinaryDiagnosticTests.test_xp_222_selected_scene_before_first_overlay_refresh': 'path',
 }
 
 def unexpected_skips(result, *, portable=False):

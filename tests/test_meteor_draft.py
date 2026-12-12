@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -10,6 +11,11 @@ from totalmarker.meteor_model import (CATALOG_PATH, DARK, HIGH, IRIS, IRIS_DIM, 
                                       _lat_lon, boundary, dot, earth_vectors, leading_edge,
                                       load_catalog, parse_catalog, render, short_segment, vector)
 from totalmarker.paths import RootFS
+from totalmarker.config import load
+from totalmarker.meteor_frame import frame_args
+from totalmarker.santa_wallpaper import run as run_frame
+import tomllib
+from totalmarker.meteor_model import load_for_time
 
 PEAK = datetime(2026, 12, 14, 7, tzinfo=timezone.utc)
 
@@ -36,6 +42,13 @@ class MeteorGeometryTests(unittest.TestCase):
                              (b"2026-12-21T00:00:00Z", b"2026-12-21T00:00:00")):
             with self.subTest(invalid=invalid), self.assertRaises(FeedError):
                 parse_catalog(raw.replace(old, invalid))
+
+    def test_reviewed_edition_turnover_and_unavailable_year(self):
+        for when in (PEAK.replace(day=31), datetime(2027, 1, 1, tzinfo=timezone.utc)):
+            calendar = load_for_time(when)
+            self.assertEqual([row.name for row in calendar.active_at(when)], ["Quadrantids"])
+        with self.assertRaisesRegex(FeedError, "No reviewed"):
+            load_for_time(PEAK.replace(year=2028))
 
     def test_same_utc_renders_same_pair_and_next_frame_moves(self):
         catalog = load_catalog()
@@ -76,9 +89,11 @@ class MeteorDraftTests(unittest.TestCase):
         directory = self.enterContext(TemporaryDirectory())
         self.root = Path(directory).resolve()
         self.fs = RootFS(self.root)
+        self.settings = load(self.fs)
 
     def refresh(self, at=PEAK, enable=True, **kwargs):
-        return draft.refresh(self.fs, enabled=enable, scene_time=at, **kwargs)
+        settings = replace(self.settings, meteor=replace(self.settings.meteor, enabled=enable))
+        return draft.refresh(self.fs, settings, scene_time=at, **kwargs)
 
     def pair(self):
         return self.fs.read(draft.MARKER), self.fs.read(draft.ARC)
@@ -189,3 +204,45 @@ class MeteorDraftTests(unittest.TestCase):
         with self.assertRaisesRegex(StorageError, "Symlink"):
             self.refresh()
         self.assertEqual(self.fs.read("markers/personal"), b"custom")
+
+    def test_live_frame_shares_whole_utc_and_disable_removes_pair(self):
+        (self.root / "config").mkdir()
+        (self.root / "config/earth.toml").write_bytes(b'[layers]\nmarkers=["markers/meteor"]\narcs=["arcs/meteor"]\n')
+        (self.root / "config/totalmarker.toml").write_bytes(b'[meteor_showers]\nenabled=true\n')
+        args = ["--scene", str(self.root / "config/earth.toml"), "--project-root",
+                str(self.root), "--live"]
+        with frame_args(args, self.root, PEAK.replace(microsecond=900000)) as (actual, private_clock):
+            self.assertIsNone(private_clock)
+            self.assertEqual(actual[-2:], ["--at", "2026-12-14T07:00:00Z"])
+            want = render(load_catalog(), PEAK)
+            self.assertEqual(self.pair(), (want.markers, want.arcs))
+        (self.root / "config/totalmarker.toml").write_bytes(b'[meteor_showers]\nenabled=false\n')
+        with frame_args(args, self.root, PEAK) as (actual, private_clock):
+            self.assertIsNone(private_clock)
+            self.assertEqual(actual[-2:], ["--at", "2026-12-14T07:00:00Z"])
+            self.assertEqual(self.pair(), (None, None))
+
+    def test_live_file_output_uses_private_fixed_clock_without_changing_source(self):
+        (self.root / "config").mkdir()
+        scene = self.root / "config/earth.toml"
+        original = b'[layers]\nmarkers=["markers/meteor"]\narcs=["arcs/meteor"]\n'
+        scene.write_bytes(original)
+        (self.root / "config/totalmarker.toml").write_bytes(b'[meteor_showers]\nenabled=true\n')
+        args = ["--scene", str(scene), "--project-root", str(self.root),
+                "--output", str(self.root / "test.png")]
+        seen = []
+
+        def observed(argv, **_):
+            private = Path(argv[2])
+            self.assertNotEqual(private, scene)
+            self.assertEqual(tomllib.loads(private.read_text())["clock"]["utc"],
+                             "2026-12-14T07:00:00Z")
+            want = render(load_catalog(), PEAK)
+            self.assertEqual(self.pair(), (want.markers, want.arcs))
+            seen.append(private)
+
+        with patch("totalmarker.santa_wallpaper.subprocess.run", side_effect=observed):
+            run_frame(args, "/scratch/test-renderer", self.root, PEAK)
+        self.assertEqual(scene.read_bytes(), original)
+        self.assertEqual(len(seen), 1)
+        self.assertFalse(seen[0].exists())

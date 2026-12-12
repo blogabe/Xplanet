@@ -17,7 +17,7 @@ The config is relative to the explicit root. Add `--at UNIX_SECONDS` to
 evaluate age at a controlled time in a fixture. This is not historical
 lookup; the command always reads the current saved publication. It does not
 execute the launcher, acquire the publication lock, replay pending journals,
-read credentials or contact providers. It returns exit 0 on a readable
+read credentials, or contact providers. It returns exit 0 on a readable
 inventory regardless of individual availability; invalid configuration or
 corrupt global state gives exit 2. The inventory goes to stdout only.
 
@@ -25,7 +25,7 @@ corrupt global state gives exit 2. The inventory goes to stdout only.
 
 The top-level object has `schema: "xplanet.layer-inventory"`, integer
 `version: 1`, a UTC Unix-second `checked_at`, and a `layers` array. Rows
-identify the stable layer `id`, its `kind` and target `body` (currently
+identify the stable layer `id`, its `kind`, and target `body` (currently
 `earth`). One layer can have several artifacts, such as storm markers and
 arcs or a satellite definition and its TLE companion.
 
@@ -70,7 +70,7 @@ a complete redistributable bundle.
 Provenance includes source/published UTC times and coverage where recorded.
 Provider identifiers are coarse names, not URLs or a guarantee that an
 active configuration is the one that produced older bytes. The inventory
-does not export URLs, credentials, request headers or raw error messages.
+does not export URLs, credentials, request headers, or raw error messages.
 
 ## Scene consumers
 

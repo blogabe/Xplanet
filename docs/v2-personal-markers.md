@@ -1,7 +1,7 @@
 # Private personal markers
 
 Make an optional marker layer from points you provide yourself. The tool
-does not search for addresses, infer coordinates, import contacts or photos,
+does not search for addresses, infer coordinates, import contacts, or photos,
 fetch live locations, or send telemetry. It does not register a provider,
 modify setup, schedule anything, or add the generated markers to a scene.
 Personal layers are separate from saved public-source TotalMarker receipts.

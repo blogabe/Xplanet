@@ -79,9 +79,10 @@ class SessionTests(unittest.TestCase):
         self.assertTrue((self.cache / RECEIPT).exists())
 
     def test_initial_failure_does_not_write(self):
-        with patch("managed_plasma.render", side_effect=RenderFailure):
+        with patch("managed_plasma.render", side_effect=RenderFailure), patch("managed_plasma.log_identity") as log:
             with self.assertRaisesRegex(Refusal, "initial render failed"):
                 run(Namespace(interval=1), self.session, lambda: False)
+        log.assert_called_once()
         self.assertEqual(self.backend.now, ORIGINAL)
         self.assertFalse((self.cache / RECEIPT).exists())
 
@@ -92,13 +93,14 @@ class SessionTests(unittest.TestCase):
             self.assertEqual(self.backend.now.image, (self.cache / "frame-a.png").as_uri())
             stopped = True
             raise RenderFailure
-        with patch("managed_plasma.render", side_effect=[b"frame"]) as renderer:
+        with patch("managed_plasma.render", side_effect=[b"frame"]) as renderer, patch("managed_plasma.log_identity") as log:
             def next_turn(_delay):
                 renderer.side_effect = lambda *_: failure()
             with patch("managed_plasma.time.sleep", side_effect=next_turn), patch(
                 "managed_plasma.time.monotonic", side_effect=[0, 0, 1, 2]
             ):
                 run(Namespace(interval=1), self.session, lambda: stopped)
+        log.assert_called_once()
         self.assertTrue(stopped)
         self.assertEqual(self.backend.now, ORIGINAL)
 

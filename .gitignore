@@ -11,6 +11,7 @@
 !/docs/technical-notes.md
 !/docs/architecture.md
 !/docs/management.md
+!/docs/meteor-showers.md
 !/docs/python-runtime.md
 !/docs/totalmarker-standalone.md
 !/docs/v2-layer-inventory.md
@@ -35,6 +36,7 @@
 !/scripts/lib/
 !/scripts/lib/xplanet/
 !/scripts/lib/xplanet/*.zsh
+!/scripts/lib/xplanet/santa-renderer
 !/scripts/lib/xplanet/volcano-setup.py
 !/scripts/lib/xplanet/wallpaper-cleanup.py
 !/scripts/launchd/
@@ -110,3 +112,8 @@
 # Complete portable Xplanet release recipe and user guide.
 !/scripts/assemble-portable.py
 !/docs/portable-install.md
+
+# Versioned, original Santa replay only; output stays outside Git.
+!/docs/santa-replay.md
+!/config/replays/santa/
+!/config/replays/santa/route.toml

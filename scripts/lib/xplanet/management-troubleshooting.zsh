@@ -101,11 +101,11 @@ management_troubleshooting() {
                    management_set_result cancelled "Renderer diagnostic was not run."
                    continue
                fi
-               "$script_dir/xplanet.sh" diagnostics
+               "$script_dir/xplanet.sh" diagnostics --save --verbose
                result=$?
                case "$result" in
                    0) management_set_result success "Renderer support captured; running process not identified." ;;
-                   1) management_set_result warning "Diagnostic completed; renderer support remains unknown." ;;
+                   1) management_set_result warning "Diagnostic found a scene or desktop issue, or renderer support remains unknown. See the details above." ;;
                    *) management_set_result error "Renderer inspection failed (exit $result); review details above." ;;
                esac ;;
             4) management_section "Wallpaper storage"
