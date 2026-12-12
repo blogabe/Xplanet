@@ -38,8 +38,8 @@ def publication_bytes(intent, journal_limit):
     return raw
 
 
-def read_json(fs, path, limit=2 * 1024 * 1024):
-    raw = fs.read(path, limit)
+def read_json(fs, path, limit=2 * 1024 * 1024, *, follow_symlinks=True):
+    raw = fs.read(path, limit, follow_symlinks=follow_symlinks)
     if raw is None:
         return None
     try:
@@ -273,21 +273,6 @@ def validate_state(value):
     _validate_storm_state(value["products"].get("storm", {}))
     _validate_norad_state(value["products"].get("norad", {}))
     _validate_eclipse_state(value["products"].get("eclipse", {}))
-    meteor = value["products"].get("meteor", {})
-    if not isinstance(meteor, dict):
-        raise StorageError("Invalid meteor state")
-    _validate_product_digests(meteor, ("marker_sha256", "arc_sha256"),
-                              "Invalid meteor state digest")
-    _validate_product_count(meteor, 32, "Invalid meteor state count")
-    if meteor:
-        try:
-            if any(not meteor.get(key) for key in ("marker_sha256", "arc_sha256")):
-                raise ValueError
-            clock = datetime.fromisoformat(meteor["scene_time"])
-            if clock.utcoffset() != timedelta():
-                raise ValueError
-        except (KeyError, TypeError, ValueError):
-            raise StorageError("Invalid meteor scene clock") from None
     santa = value["products"].get("santa", {})
     if not isinstance(santa, dict):
         raise StorageError("Invalid Santa state")
@@ -312,6 +297,36 @@ def validate_state(value):
         except FeedError:
             raise StorageError("Invalid saved Santa snapshot") from None
     return value
+
+
+def validate_meteor_state(value):
+    """Accept only the meteor record, never a shared-state snapshot."""
+    if (not isinstance(value, dict) or set(value) != {"schema", "products"}
+            or type(value["schema"]) is not int or value["schema"] != 1
+            or not isinstance(value["products"], dict)
+            or value["products"].keys() - {"meteor"}):
+        raise StorageError("Invalid isolated meteor state")
+    meteor = value["products"].get("meteor", {})
+    if not isinstance(meteor, dict):
+        raise StorageError("Invalid meteor state")
+    _validate_product_digests(meteor, ("marker_sha256", "arc_sha256"),
+                              "Invalid meteor state digest")
+    _validate_product_count(meteor, 32, "Invalid meteor state count")
+    if meteor:
+        try:
+            if any(not meteor.get(key) for key in ("marker_sha256", "arc_sha256")):
+                raise ValueError
+            clock = datetime.fromisoformat(meteor["scene_time"])
+            if clock.utcoffset() != timedelta():
+                raise ValueError
+        except (KeyError, TypeError, ValueError):
+            raise StorageError("Invalid meteor scene clock") from None
+    return value
+
+
+def load_meteor_state(fs, path):
+    value = read_json(fs, path, follow_symlinks=False)
+    return {"schema": 1, "products": {}} if value is None else validate_meteor_state(value)
 
 
 def load_state(fs, path):
@@ -515,19 +530,24 @@ class PairPublisher:
     LIMIT = 1024 * 1024
 
     def __init__(self, fs, settings, product, first_path, second_path,
-                 first_digest, second_digest, *, now=None, verify_ownership=False):
+                 first_digest, second_digest, *, now=None, verify_ownership=False,
+                 state_path=None, state_validator=validate_state):
         self.now = now
         self.verify_ownership = verify_ownership
         self.fs, self.settings, self.product = fs, settings, product
         self.first_path, self.second_path = first_path, second_path
         self.first_digest, self.second_digest = first_digest, second_digest
         self.journal = getattr(settings, product).journal
+        self.state_path = state_path if state_path is not None else settings.state
+        self.state_validator = state_validator
 
     def paths(self):
         write_args = {"write": True, "follow_symlinks": not self.verify_ownership}
+        paths = {"first": self.first_path, "second": self.second_path, "state": self.state_path}
+        if not self.verify_ownership:
+            paths["labels"] = self.settings.labels
         return {name: str(self.fs.resolve(path, **write_args).relative_to(self.fs.root))
-                for name, path in (("first", self.first_path), ("second", self.second_path),
-                                   ("state", self.settings.state), ("labels", self.settings.labels))}
+                for name, path in paths.items()}
 
     def _validate_expected(self, expected):
         if (not isinstance(expected, (list, tuple)) or len(expected) != 2
@@ -571,13 +591,14 @@ class PairPublisher:
     def recover(self):
         if self.verify_ownership:
             self.fs.resolve(self.journal, write=True, follow_symlinks=False)
-        intent = read_json(self.fs, self.journal, 4 * 1024 * 1024)
+        intent = read_json(self.fs, self.journal, PAIR_JOURNAL_LIMIT,
+                           follow_symlinks=not self.verify_ownership)
         if intent is None:
             return False
         if (not isinstance(intent, dict) or intent.get("schema") != 1
                 or intent.get("product") != self.product or intent.get("paths") != self.paths()):
             raise StorageError("Pending paired paths differ; preserve the journal and recover with the original configuration")
-        next_state = validate_state(intent.get("state"))
+        next_state = self.state_validator(intent.get("state"))
         label = intent.get("label")
         if label is not None and not isinstance(label, str):
             raise StorageError("Invalid pending paired label")
@@ -608,7 +629,7 @@ class PairPublisher:
         if remove:
             self.fs.unlink(self.first_path, follow_symlinks=follow)
             self.fs.unlink(self.second_path, follow_symlinks=follow)
-        self.fs.write(self.settings.state, json_bytes(next_state), follow_symlinks=follow)
+        self.fs.write(self.state_path, json_bytes(next_state), follow_symlinks=follow)
         if label is not None:
             write_labels(self.fs, self.settings, label, next_state, now=self.now)
         self.fs.unlink(self.journal, follow_symlinks=follow)
@@ -623,7 +644,7 @@ class PairPublisher:
                 or (self.verify_ownership and label is not None)):
             raise StorageError("Invalid paired operation")
         intent = {"schema": 1, "product": self.product, "paths": self.paths(),
-                  "state": validate_state(copy.deepcopy(state)), "label": label,
+                  "state": self.state_validator(copy.deepcopy(state)), "label": label,
                   "first": self._payload(first), "second": self._payload(second)}
         if self.verify_ownership:
             self._validate_expected(expected)
@@ -643,11 +664,8 @@ def recover_pending(fs, settings):
     norad_pending = fs.read(settings.norad.journal, 4 * 1024 * 1024) is not None
     eclipse_pending = fs.read(settings.eclipse.journal, 4 * 1024 * 1024) is not None
     santa_pending = fs.read(settings.santa.journal, 2 * 1024 * 1024) is not None
-    meteor = getattr(settings, "meteor", None)
-    meteor_pending = meteor is not None and fs.read(
-        meteor.journal, PAIR_JOURNAL_LIMIT, follow_symlinks=False) is not None
     if sum([cloud_pending, volcano_pending, quake_pending, storm_pending,
-            norad_pending, eclipse_pending, santa_pending, meteor_pending]) > 1:
+            norad_pending, eclipse_pending, santa_pending]) > 1:
         raise StorageError("Multiple pending product journals require explicit inspection; preserve all journals before recovery")
     if cloud_pending:
         Publisher(fs, settings).recover()
@@ -667,6 +685,3 @@ def recover_pending(fs, settings):
                       "arc_sha256").recover()
     if santa_pending:
         MarkerPublisher(fs, settings, "santa").recover()
-    if meteor_pending:
-        PairPublisher(fs, settings, "meteor", meteor.marker, meteor.arc,
-                      "marker_sha256", "arc_sha256", verify_ownership=True).recover()

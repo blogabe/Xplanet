@@ -5,7 +5,7 @@ import hashlib
 from ..errors import FeedError, StorageError
 from ..config import MeteorOptions
 from ..meteor_model import load_for_time, render, utc
-from ..state import PairPublisher, load_state, recover_pending
+from ..state import PairPublisher, load_meteor_state, validate_meteor_state
 
 MARKER = MeteorOptions.marker
 ARC = MeteorOptions.arc
@@ -35,12 +35,13 @@ def refresh_locked(fs, settings, *, scene_time, catalog_reader=None):
     """Caller holds settings.lock, including across a cooperating frame read."""
     enabled = settings.meteor.enabled
     stamp = utc(scene_time).isoformat() if enabled else None
-    for path in (MARKER, ARC, settings.state, JOURNAL):
+    for path in (MARKER, ARC, settings.meteor.state, JOURNAL):
         fs.resolve(path, write=True, follow_symlinks=False)
-    recover_pending(fs, settings)
     publisher = PairPublisher(fs, settings, "meteor", MARKER, ARC, *DIGEST_KEYS,
-                              verify_ownership=True)
-    state = load_state(fs, settings.state)
+                              verify_ownership=True, state_path=settings.meteor.state,
+                              state_validator=validate_meteor_state)
+    publisher.recover()
+    state = load_meteor_state(fs, settings.meteor.state)
     previous = state["products"].get("meteor", {})
     if not isinstance(previous, dict):
         raise StorageError("Invalid saved meteor state")

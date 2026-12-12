@@ -28,7 +28,9 @@ Inactive or disabled refreshes remove the generated pair; no placeholders
 are needed. A failed refresh retains a verified pair only for the same
 scene time. TotalMarker will not overwrite or remove unrelated files at
 those paths. If another TotalMarker job holds the lock, the desktop still
-renders that frame without the meteor overlay.
+renders that frame without the meteor overlay. Meteor recovery only updates
+meteor state; a stuck journal does not block other feeds. The read-only
+TotalMarker health report flags a pending meteor journal.
 
 ## Catalog updates
 

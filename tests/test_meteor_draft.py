@@ -5,7 +5,15 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
+from totalmarker import health
 from totalmarker.errors import ConfigError, FeedError, StorageError
+from totalmarker.features.quake import run as refresh_quake
+from totalmarker.features.storm import run as refresh_storm
+from totalmarker.http import Fetcher
+from totalmarker.state import load_meteor_state, load_state
+from tests.support import ScriptedTransport
+from tests.support_storm import MappedFetcher, NOW as STORM_NOW
+from tests.test_quake import NOW as QUAKE_NOW, feature, feed, response
 from totalmarker.features import meteor as draft
 from totalmarker.meteor_model import (CATALOG_PATH, DARK, HIGH, IRIS, IRIS_DIM, IRIS_LABEL,
                                       _lat_lon, boundary, dot, earth_vectors, leading_edge,
@@ -149,6 +157,76 @@ class MeteorDraftTests(unittest.TestCase):
         want = render(load_catalog(), PEAK)
         self.assertEqual(self.pair(), (want.markers, want.arcs))
         self.assertIsNone(self.fs.read(draft.JOURNAL))
+
+    def interrupt_publication(self, target, action):
+        write = self.fs.write
+
+        def interrupt(path, data, **kwargs):
+            if path == target:
+                raise StorageError("test interrupted publication")
+            write(path, data, **kwargs)
+
+        with patch.object(self.fs, "write", side_effect=interrupt), self.assertRaises(StorageError):
+            action()
+
+    def quake(self):
+        result = refresh_quake(self.fs, self.settings, now=QUAKE_NOW,
+                               fetcher=Fetcher(ScriptedTransport(response(feed(feature())))))
+        self.assertEqual(result.outcome, "changed")
+
+    def storm(self):
+        result = refresh_storm(self.fs, self.settings, now=STORM_NOW, fetcher=MappedFetcher())
+        self.assertEqual(result.outcome, "changed")
+
+    def test_delayed_meteor_recovery_cannot_restore_old_feed_records(self):
+        self.interrupt_publication(draft.ARC, self.refresh)
+        self.quake()
+        self.storm()
+        shared = self.fs.read(self.settings.state)
+        self.assertEqual(self.refresh().outcome, "unchanged")
+        self.assertEqual(self.fs.read(self.settings.state), shared)
+        self.assertEqual(set(load_state(self.fs, self.settings.state)["products"]), {"quake", "storm"})
+        self.assertEqual(set(load_meteor_state(self.fs, self.settings.meteor.state)["products"]),
+                         {"meteor"})
+        self.assertIsNone(self.fs.read(draft.JOURNAL))
+
+    def test_pending_storm_recovers_even_while_meteor_is_pending(self):
+        self.interrupt_publication(draft.ARC, self.refresh)
+        self.interrupt_publication(self.settings.storm.arc, self.storm)
+        meteor_pending = self.fs.read(draft.JOURNAL)
+        self.assertIsNotNone(self.fs.read(self.settings.storm.journal))
+        self.quake()
+        self.assertIsNone(self.fs.read(self.settings.storm.journal))
+        self.assertEqual(self.fs.read(draft.JOURNAL), meteor_pending)
+        self.assertIsNotNone(self.fs.read(self.settings.storm.arc))
+        self.assertEqual(self.refresh().outcome, "unchanged")
+        self.assertIsNone(self.fs.read(draft.JOURNAL))
+
+    def test_corrupt_meteor_journal_is_preserved_without_blocking_feeds(self):
+        self.fs.write(draft.JOURNAL, b"broken meteor journal")
+        with self.assertRaisesRegex(StorageError, "invalid"):
+            self.refresh()
+        self.quake()
+        self.storm()
+        self.assertEqual(self.fs.read(draft.JOURNAL), b"broken meteor journal")
+        self.assertEqual(self.pair(), (None, None))
+        self.assertIsNone(self.fs.read(self.settings.meteor.state))
+
+    def test_health_reports_pending_meteor_recovery_without_replaying_it(self):
+        before = health.check(self.fs, self.settings, now=STORM_NOW)
+        self.interrupt_publication(draft.ARC, self.refresh)
+        journal = self.fs.read(draft.JOURNAL)
+        pending = health.check(self.fs, self.settings, now=STORM_NOW)
+        self.assertIn("Pending meteor publication", pending["meteor_recovery_error"])
+        self.assertIn("Meteor showers:", health.format_report(pending))
+        self.assertIn("note\tMeteor showers:", health.format_dashboard(pending))
+        self.assertEqual(health.exit_status(pending), 2)
+        self.assertEqual(before["products"], pending["products"])
+        self.assertEqual(self.fs.read(draft.JOURNAL), journal)
+        self.assertIsNone(self.pair()[1])
+        self.assertEqual(self.refresh().outcome, "unchanged")
+        self.assertNotIn("meteor_recovery_error",
+                         health.check(self.fs, self.settings, now=STORM_NOW))
 
     def test_foreign_peer_written_during_failure_blocks_recovery(self):
         write = self.fs.write

@@ -101,9 +101,9 @@ class RootFS:
         except OSError:
             raise StorageError("Contained file read failed") from None
 
-    def file_stat(self, path):
+    def file_stat(self, path, *, follow_symlinks=True):
         try:
-            with self.parent(path) as (parent, name):
+            with self.parent(path, follow_symlinks=follow_symlinks) as (parent, name):
                 result = os.stat(name, dir_fd=parent, follow_symlinks=False)
                 if not stat.S_ISREG(result.st_mode):
                     raise StorageError("Expected a regular file")

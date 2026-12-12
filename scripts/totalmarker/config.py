@@ -289,6 +289,7 @@ class MeteorOptions:
     marker: str = "markers/meteor"
     arc: str = "arcs/meteor"
     journal: str = ".state/totalmarker/meteor.pending.json"
+    state: str = ".state/totalmarker/meteor.state.json"
 
 
 # TOML names normalize to the same flat keys used by the existing INI loader.
@@ -1056,9 +1057,10 @@ def load_bytes(fs, raw, path):
                 quake.marker, quake.journal, storm.marker, storm.arc,
                 storm.journal, norad.satellite, norad.satellite + ".tle",
                 norad.journal, eclipse.marker, eclipse.arc,
-                eclipse.journal, santa.marker, santa.journal] if value]
+                eclipse.journal, santa.marker, santa.journal, meteor.state,
+                meteor.journal] if value]
     if meteor.enabled:
-        outputs.extend((meteor.marker, meteor.arc, meteor.journal))
+        outputs.extend((meteor.marker, meteor.arc))
     if any(any(ord(char)<32 or ord(char)==127 for char in value) for value in outputs):
         raise ConfigError("Configured output paths must not contain control characters")
     if path is not None:
