@@ -2,9 +2,9 @@
 
 <a name="advanced-astronomy-workflow-assessment"></a>
 
-Upstream recipes for atmosphere, flybys and external ephemerides describe
+Upstream recipes for atmosphere, flybys, and external ephemerides describe
 separate workflows, not Configurator controls. Build support, resources,
-date coverage and reliable finite rendering must each be established.
+date coverage, and reliable finite rendering must each be established.
 
 <a name="atmosphere-prepare-before-exposing-a-switch"></a>
 

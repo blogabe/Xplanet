@@ -11,7 +11,7 @@ review each referenced file below its asset directory. Standalone scenes
 use their own directory. For a launcher scene that uses checkout-relative
 assets, such as `config/xplanet.toml`, also pass `--project-root /absolute/checkout`
 on export. For each asset, record
-its SHA-256, source, license and confirmation that you can redistribute
+its SHA-256, source, license, and confirmation that you can redistribute
 those exact bytes. For example, an approval document for a scene whose
 `maps.day` is `maps/earth.png` might contain:
 
@@ -59,7 +59,7 @@ xplanet2 --validate --scene /absolute/imported-earth/scene.toml
 
 Running this check is a separate explicit action. Neither the pack
 inspection nor import claims that the rendered frame matches an image.
-Pack previews are limited to 4,096 pixels per side, 8,388,608 pixels total
+Pack previews are limited to 4,096 pixels per side, 8,388,608 pixels total,
 and 16 MiB encoded. This limit does not restrict the scene you can pack:
 import a larger scene and open it in the Xplanet 2 editor to preview at its
 authored size.
@@ -78,18 +78,18 @@ launcher before opening v2 packs with an installed Configurator.
   and require the same hash, source, license, and redistribution approval.
 
 - Supports authored renderer scene schema 1, explicit day, night, cloud,
-  bump, specular and background images, a star catalog, and one optional
+  bump, specular, and background images, a star catalog, and one optional
   explicit named-color palette. Set top-level `"palette": "colors/rgb.txt"`
   to include a portable `.txt` table up to 128 KiB. The exact palette also
-  needs hash, source, license and redistribution approval. It is not
-  loaded from an implicit system table, installed or validated by packing;
+  needs hash, source, license, and redistribution approval. It is not
+  loaded from an implicit system table, installed, or validated by packing;
   validate the table with a palette-aware renderer. A scene can carry
   local-solar-time and north camera options and twilight/night-shade
-  settings as inert scene data. No native marker, arc or satellite layers are
+  settings as inert scene data. No native marker, arc, or satellite layers are
   allowed in this pack format yet:
   those formats can have nested asset references that must be enumerated
   before they can be exchanged safely. No automatic staging from
-  TotalMarker, guessed dependencies, background updates or new UI.
+  TotalMarker, guessed dependencies, background updates, or new UI.
 - Inputs and outputs use real directories; asset components are opened
   beneath the selected scene with symbolic links and special files
   refused. Names are portable ASCII with forward slashes for
@@ -97,9 +97,9 @@ launcher before opening v2 packs with an installed Configurator.
   refused.
 - Maximum 20 MiB for the entire archive. The canonical manifest records
   exact byte lengths and SHA-256 hashes. ZIP members are stored,
-  regular and flat; logical paths are in the checked manifest rather
+  regular, and flat; logical paths are in the checked manifest rather
   than controlled by archive member names. Extras, duplicate names,
-  links, encrypted or compressed members and unsupported schemas are
+  links, encrypted or compressed members, and unsupported schemas are
   refused before publication.
 - Import and export stage privately and publish exclusively with one
   atomic operation on supported macOS and Linux filesystems. No
@@ -110,11 +110,11 @@ launcher before opening v2 packs with an installed Configurator.
   source and license statements are supplied by the exporter and have
   not been independently certified. Approved assets are copied
   byte-for-byte; embedded comments or metadata may themselves be
-  private. Review the scene, credits, assets and terms before sharing.
+  private. Review the scene, credits, assets, and terms before sharing.
 
 These packs can carry fixed- or live-clock scenes. Live-clock scenes render
 for the time of use, not the time of packaging. Use a [replay bundle](replay-bundles.md)
 for authored replay cues and explicitly archived replay inputs.
 
 This workflow is independent of renderer binaries, default map
-distribution, Homebrew packaging and installation.
+distribution, Homebrew packaging, and installation.

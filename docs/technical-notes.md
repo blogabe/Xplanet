@@ -10,7 +10,7 @@ A label is green through its configured warning interval, yellow through twice t
 
 ## Fetches and provider limits
 
-The configured check interval can skip a network request when matching, valid local output was fetched recently. For clouds, `Cached image retained` means no HTTP request occurred; `Server reported no change` means HTTP 304. An identical HTTP 200 also leaves the installed image unchanged. A newer server modification time can still accompany an older embedded cloud creation time. Storm caching is additionally bounded by advisory validity. The default and example cloud, quake
+The configured check interval can skip a network request when matching, valid local output was fetched recently. For clouds, `Cached image retained` means no HTTP request occurred; `Server reported no change` means HTTP 304. An identical HTTP 200 also leaves the installed image unchanged. A newer server modification time can still accompany an older embedded cloud creation time. Storm caching is additionally bounded by advisory validity. The default and example cloud, quake,
 and volcano intervals leave a small margin below their launchd periods so
 minor start-time jitter does not skip a whole cycle. Existing personal intervals
 are preserved; strict interval comparisons are unchanged.
@@ -21,7 +21,7 @@ refresh independently of a failing peer. A failed agency retains only its
 last verified rows through its original source cutoff plus twice the storm
 label warning interval. Those rows are withdrawn on the next check after
 that deadline. Mixed or incomplete coverage is reported as failed, does not
-advance the last complete success time and uses a red label.
+advance the last complete success time, and uses a red label.
 `markers/storm` and `arcs/storm` are published as a pair.
 
 A JTWC ABPW bulletin explicitly marked REISSUED may have a WMO header up to one
@@ -65,7 +65,7 @@ The volcano weekly-HTML option uses a static coordinate catalogue to locate
 named volcanoes, not to determine activity. CAP and weekly HTML must identify
 one seven-day reporting period. Coverage ends at midnight UTC after its final
 day. Reports more than 14 days past that cutoff, more than one hour in the
-future, or with missing, malformed or conflicting dates cannot advance the
+future, or with missing, malformed, or conflicting dates cannot advance the
 successful-refresh time. The last verified layer is flagged red when stale and
 cleared on a failed refresh when both the 14-day freshness window and a grace
 period of twice the volcano label warning interval have elapsed. CAP uses
@@ -77,12 +77,12 @@ the first request: four times the configured socket timeout, with a 60-second
 minimum and 300-second maximum (120 seconds for the usual 30-second timeout).
 All requests and redirects in that refresh share the same monotonic deadline;
 intermediate parsing consumes that remaining time too. Network-only workers bound
-DNS, certificate setup, connect, headers, body reads and IPC. On timeout or
+DNS, certificate setup, connect, headers, body reads, and IPC. On timeout or
 interruption they are killed/reaped before the product lock is released; a worker
 also watches its deadline and parent identity. Credentials are sent through a
 private pipe, not command arguments. A deadline failure follows normal last-good
 and error-recording rules; it adds no retries or provider-access workaround.
-This budget does not bound lock waiting, final parsing/publication or extraordinary
+This budget does not bound lock waiting, final parsing/publication, or extraordinary
 OS process failures. Injected offline transports are synchronous; a fetch client
 reused by a custom caller retains its original deadline rather than resetting it.
 
@@ -106,9 +106,9 @@ to suppress an error. Saved health reports pending recovery without replaying it
 
 A failed storm refresh keeps the latest rejection evidence in
 `.state/totalmarker/storm-rejected.json`. It records already-received fixed public
-source responses, never request headers, credentials or arbitrary URLs. Bodies are
-base64 with hashes, original sizes and explicit truncation: at most 64 KiB per body,
-256 KiB total bodies, 32 responses and 384 KiB JSON. Capacity is reserved for the
+source responses, never request headers, credentials, or arbitrary URLs. Bodies are
+base64 with hashes, original sizes, and explicit truncation: at most 64 KiB per body,
+256 KiB total bodies, 32 responses, and 384 KiB JSON. Capacity is reserved for the
 JTWC ABPW/ABIO advisories. Only the latest failed snapshot is retained; successful
 and cached checks leave it intact. Configured-path collisions or unsafe aliases
 suppress capture; capture failure does not replace the primary source failure.
@@ -135,7 +135,7 @@ available on GitHub:
 XPLANET_BOOTSTRAP_REF=feature/bootstrap-install ./scripts/xplanet.sh bootstrap
 ```
 
-The local entry point, downloaded helper and clone must use the same ref. Offline
+The local entry point, downloaded helper, and clone must use the same ref. Offline
 tests exercise the README one-liner, failed downloads, destination protection,
 stdin, exit status, and real Git clone mechanics with a local repository. They do
 not perform a live first install. A tag checkout is intentionally detached and cannot
@@ -207,14 +207,14 @@ does not disable its scheduled jobs. Preserve the personal plist for re-enabling
 Human terminal summaries color source names: green for current data, yellow for
 stale or unverified output, red for a recorded refresh/access/inspection failure,
 and dim for disabled sources. Freshness not assessed remains neutral. Text labels
-remain authoritative; redirected output, JSON and `NO_COLOR` contain no colors.
+remain authoritative; redirected output, JSON, and `NO_COLOR` contain no colors.
 A saved check performs no network request. Exit 1 means the assessment completed
 with source/data issues; exit 2 means a local inspection/configuration/storage
 error. Management distinguishes those outcomes in its result footer.
 
 `./scripts/xplanet.sh health` reads saved state without fetching or writing.
 The default is one line per enabled product with saved status and last success.
-`--verbose` adds source URLs, check/attempt/success/publication times, coverage
+`--verbose` adds source URLs, check/attempt/success/publication times, coverage,
 and dated errors. Disabled products share one summary line.
 Errors recorded before the last success are omitted from the default summary.
 A check time can include an offline cache check; an unknown attempt time is not
@@ -223,14 +223,14 @@ success falls back to its last confirmed publication when no successful-refresh
 time was saved. Missing state or unsupported freshness remains unknown.
 
 `health --live` runs the normal product validators in disposable output roots.
-Normal markers, labels, state, caches and timestamps remain unchanged. It reports
+Normal markers, labels, state, caches, and timestamps remain unchanged. It reports
 access separately from content and freshness; valid content alone is not proof
 of current coverage. Disabled optional products are skipped.
 NORAD respects the saved provider cooldown, but probes do not persist
 a new cooldown: avoid repeated live requests. No provider restriction is bypassed.
 
 Use `--json` for structured results. Exit status is 1 for an access failure,
-invalid content, stale data or an enabled product's saved failed refresh
+invalid content, stale data, or an enabled product's saved failed refresh
 (`refresh_failed`), 2 for configuration/storage/recovery/probe errors, and 0 otherwise.
 A local output error, even for a disabled product, is reported per product while the
 remaining report continues. JSON adds `output.error` or `recovery_error` when relevant.
@@ -245,7 +245,7 @@ use `--live` to check the current configuration.
 
 ## Logs
 
-The example launchd jobs send normal command output, including TotalMarker's JSON result, to `logs/xplanet.log`. Their stderr goes to separate files such as `logs/xplanet-clouds.log` or `logs/xplanet-storm.log`; an empty stderr file does not mean the refresh succeeded. TotalMarker also appends product outcome events to `logs/totalmarker/events.jsonl` when logging is configured. The supplied examples use `__XPLANET_ROOT__` path placeholders. Setup renders absolute working, launcher and log paths for the actual checkout, without adding a Python environment override. Existing personal plist customization is preserved.
+The example launchd jobs send normal command output, including TotalMarker's JSON result, to `logs/xplanet.log`. Their stderr goes to separate files such as `logs/xplanet-clouds.log` or `logs/xplanet-storm.log`; an empty stderr file does not mean the refresh succeeded. TotalMarker also appends product outcome events to `logs/totalmarker/events.jsonl` when logging is configured. The supplied examples use `__XPLANET_ROOT__` path placeholders. Setup renders absolute working, launcher, and log paths for the actual checkout, without adding a Python environment override. Existing personal plist customization is preserved.
 
 ### Read-only text-log view
 
@@ -255,18 +255,18 @@ The example launchd jobs send normal command output, including TotalMarker's JSO
 ```
 
 The default is `logs/xplanet-error.log` in this checkout. The view shows the first
-complete, exact two-line Xplanet resize notice for each of night, bump, specular
+complete, exact two-line Xplanet resize notice for each of night, bump, specular,
 and cloud maps, then counts all occurrences and hidden repeats at the end. Other
-warnings/errors, changed wording and incomplete notices stay visible in order.
+warnings/errors, changed wording, and incomplete notices stay visible in order.
 Invalid UTF-8 bytes and terminal controls are escaped rather than dropped. This
 is a finite snapshot, not a live tail: reads stop at the initial file size. A
 change detected while reading warns on stderr and returns 1; rerun for a fresh
 view. A stable read returns 0, not an assertion that the log contains no errors.
-Missing, unreadable or nonregular files return 2. Symlink paths are refused.
+Missing, unreadable, or nonregular files return 2. Symlink paths are refused.
 A downstream reader such as `head` may close the pipe early; the view exits
 quietly with status 0, without claiming the whole snapshot was displayed.
 
-No renderer, pipeline, job, configuration or raw log is changed. `xplanet.log`
+No renderer, pipeline, job, configuration, or raw log is changed. `xplanet.log`
 keeps TotalMarker's normal JSON output, including unchanged results and failures.
 The view needs no TotalMarker configuration. `--file` stays inside the selected
 root; to inspect a separate installation without updating it, use this checkout's
@@ -289,14 +289,14 @@ To inspect an optional manual trim:
 
 Only the configured `logs/totalmarker/*.jsonl` event log is eligible. The default
 keeps 30 days, using each recognized event's `time`, not source or publication
-dates. Exactly-at-cutoff, future, undated, incomplete and unknown records remain.
+dates. Exactly-at-cutoff, future, undated, incomplete, and unknown records remain.
 Malformed/multiline/duplicate-key or oversized records preserve the entire file;
 files over 512 MiB are skipped. JSON reports scanned, removed, retained,
-`would_remove` and per-path reasons. Dry-run writes nothing and returns estimates.
+`would_remove`, and per-path reasons. Dry-run writes nothing and returns estimates.
 
 Rewriting shares the normal event writers' project lock and verifies file and
 parent-directory identity before atomic replacement. Symlink/hardlink aliases,
-configured state/output/journal collisions and source-evidence captures are
+configured state/output/journal collisions, and source-evidence captures are
 excluded. Writers outside this protocol cannot be coordinated by a stat check;
 launchd stdout/stderr `.log` files are therefore reported as skipped and preserved.
 No trim has run merely because this command is installed.
@@ -309,13 +309,13 @@ slashes, and non-printable characters become spaces. This prevents provider text
 from becoming marker options. Frozen observation capture applies the same rule;
 unsafe older escaped labels are refused rather than silently rewriting a hash-bound
 scene. Such a scene cannot be opened to recapture in place: start a new draft,
-recapture from the producer explicitly and save a new scene. Image transparency
+recapture from the producer explicitly, and save a new scene. Image transparency
 uses Xplanet's RGB color-key syntax, `transparent={R,G,B}`, with each channel
 0–255. This selects a transparent color; it is not numeric opacity. Bare digits
 such as `transparent=30` are unsupported because the renderer drops those markers.
 
 To migrate an older scalar `image_transparent` setting (INI:
-`QuakeImageTransparent`, `VolcanoImageTransparent` or `StormImageTransparent`),
+`QuakeImageTransparent`, `VolcanoImageTransparent`, or `StormImageTransparent`),
 leave it empty to disable color-key transparency, or explicitly choose the RGB
 color in the image to hide, for example `"{0,0,0}"` for black in TOML. There is no
 safe opacity-to-color conversion, and existing configuration is not rewritten.
@@ -374,7 +374,7 @@ provider requests. Neither official endpoint is guaranteed to be available.
 Unexpected TotalMarker failures retain the generic JSON error and exit status 2.
 Standard error additionally identifies the exception category and a project-relative
 Python source location when available. It omits exception messages, locals, raw
-tracebacks, URLs and absolute host paths; keep the short diagnostic with a bug report.
+tracebacks, URLs, and absolute host paths; keep the short diagnostic with a bug report.
 
 
 ## Retired Santa stub

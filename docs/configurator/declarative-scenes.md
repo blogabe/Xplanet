@@ -7,7 +7,7 @@ opens a project-local Earth starter so you can preview and save a copy
 without writing into the installed renderer package.
 
 Choose **Browse scenes** to open an editable copy of a shipped Earth, Moon,
-Mars, Titan or Venus scene. Preview uses the checkout's existing assets.
+Mars, Titan, or Venus scene. Preview uses the checkout's existing assets.
 **Save copy** writes a new TOML in the checkout's `config/` directory; it
 never overwrites the template or activates the desktop. Save any current
 edits before browsing another scene.
@@ -31,7 +31,7 @@ layouts, advanced camera settings, or a clock with an explicit seed that
 would need to be removed for live time.
 
 **Replay** previews a UTC range without changing the draft or the desktop.
-Enter start, end and seconds per frame. Jump to a frame number or use
+Enter start, end, and seconds per frame. Jump to a frame number or use
 **Previous** and **Next** to step, then **Open PNG** to inspect the last
 successful frame. Replay uses the scene renderer's explicit-time preview
 command; use a renderer with `--replay-frame` support. The ordinary
@@ -70,7 +70,7 @@ with `./scripts/xplanet.sh config --prepare`.
 
 Choose an existing TOML or JSON document, or a new filename in an existing
 directory. A new file starts with a small solid-color Earth scene.
-**Validate** (F6) shows the renderer's own camera, document and asset
+**Validate** (F6) shows the renderer's own camera, document, and asset
 diagnostics. **Preview** (F5) renders the current draft into a private PNG.
 **Open PNG** opens the last good preview in the system viewer on macOS
 or uses `xdg-open` in a Linux desktop session. If no viewer command is
@@ -106,7 +106,7 @@ limits. To bring over a legacy `.conf`, use the [one-time importer](import.md).
 In a checkout that has opted into v2, open a TOML scene inside the checkout.
 Save a copy first if you changed the draft, then choose **Review desktop
 Apply**. The review validates the saved file with the launcher’s configured
-renderer and shows the file, renderer and fixed UTC time before you confirm.
+renderer and shows the file, renderer, and fixed UTC time before you confirm.
 
 **Apply selection** sets the scene for the next desktop start or restart.
 It leaves the running display alone. If the scene file, renderer, or current

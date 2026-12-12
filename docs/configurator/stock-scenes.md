@@ -3,14 +3,14 @@
 ## Planetary stock scenes for Xplanet 2
 
 Open **Browse scenes** in the Configurator and choose Earth, Moon, Mars,
-Titan or Venus. The gallery opens an editable draft; it does not modify
+Titan, or Venus. The gallery opens an editable draft; it does not modify
 the template or select a desktop scene. Choose **Preview** to render it.
 
 | Body | What the stock scene shows |
 | --- | --- |
 | Earth | September imagery in an orthographic view at fixed UTC. |
 | Moon | Apollo and other landing sites; selected craters and maria. |
-| Mars | Mission touchdown sites, Olympus Mons, Valles Marineris, Gale and Jezero. |
+| Mars | Mission touchdown sites, Olympus Mons, Valles Marineris, Gale, and Jezero. |
 | Titan | The Huygens touchdown on the bundled Titan map. |
 | Venus | Approximate Venera 13 and 14 touchdowns on the bundled surface map. |
 

@@ -11,7 +11,7 @@ wallpaper, run hooks, contact a model, or fetch anything.
 ```
 
 The report shows changed fields by JSON Pointer and includes SHA-256
-identities for the reviewed files. Inserted, removed and replaced values
+identities for the reviewed files. Inserted, removed, and replaced values
 are displayed as JSON. Use `--json` for a read-only structured report.
 Both inputs are bounded UTF-8 files in the same format. Invalid or ambiguous input has no
 approvable diff. If the diff is too large to show in full, split the
@@ -27,7 +27,7 @@ To keep a valid, completely reviewed proposal as a new file, add
 explicit **yes** after the report. It checks both input snapshots again,
 reruns validation and exclusively creates the chosen filename beside the
 source scene. It refuses to overwrite an existing file or symlink. It
-never changes the source, active scene, launcher jobs or desktop.
+never changes the source, active scene, launcher jobs, or desktop.
 
 This is the local review and approval step, not an AI authoring service.
 The command does not generate the proposal or upload your scene.
