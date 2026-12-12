@@ -6,7 +6,9 @@ import tempfile
 import unittest
 
 from totalmarker.santa_replay import ROUTE, season_window
-from totalmarker.santa_wallpaper import frame_args
+from totalmarker.config import load
+from totalmarker.paths import RootFS
+from totalmarker.santa_wallpaper import enabled, frame_args
 
 PROJECT = Path(__file__).resolve().parents[1]
 SCENE = '''schema_version = 1
@@ -31,7 +33,7 @@ class SantaWallpaperTests(unittest.TestCase):
         route.parent.mkdir(parents=True)
         shutil.copyfile(PROJECT / ROUTE, route)
         self.settings = self.root / "config/totalmarker.toml"
-        self.settings.write_text("[santa_replay]\nenabled = true\n")
+        self.settings.write_text("[santa]\nenabled = true\n")
         self.scene = self.root / "scene.toml"
         self.scene.write_text(SCENE)
         self.args = ["--frame-pipe", "512x512", "--scene", str(self.scene),
@@ -41,10 +43,35 @@ class SantaWallpaperTests(unittest.TestCase):
         for now in (START - timedelta(seconds=1), END):
             with frame_args(self.args, self.root, now) as adjusted:
                 self.assertIs(adjusted, self.args)
-        self.settings.write_text("[santa_replay]\nenabled = false\n")
+        self.settings.write_text("[santa]\nenabled = false\n")
         with frame_args(self.args, self.root, START) as adjusted:
             self.assertIs(adjusted, self.args)
         self.assertFalse((self.root / ".state").exists())
+
+    def test_current_toggle_does_not_enable_the_historical_feed(self):
+        settings = load(RootFS(self.root), "config/totalmarker.toml")
+        self.assertTrue(enabled(self.root))
+        self.assertFalse(settings.santa.enabled)
+
+    def test_old_desktop_name_is_still_supported(self):
+        self.settings.write_text("[santa_replay]\nenabled = true\n")
+        with frame_args(self.args, self.root, START) as adjusted:
+            self.assertNotEqual(adjusted, self.args)
+
+    def test_current_toggle_takes_precedence_over_the_old_name(self):
+        self.settings.write_text("[santa]\nenabled = false\n[santa_replay]\nenabled = true\n")
+        self.assertFalse(enabled(self.root))
+
+    def test_historical_santa_feed_keeps_its_own_settings(self):
+        self.settings.write_text("[santa]\nenabled = true\nfreshness_seconds = 3600\n")
+        settings = load(RootFS(self.root), "config/totalmarker.toml")
+        self.assertTrue(settings.santa.enabled)
+        self.assertFalse(enabled(self.root))
+
+    def test_current_toggle_requires_a_boolean(self):
+        self.settings.write_text('[santa]\nenabled = "yes"\n')
+        with self.assertRaisesRegex(ValueError, "santa.enabled"):
+            enabled(self.root)
 
     def test_existing_scene_and_motion(self):
         seen = []

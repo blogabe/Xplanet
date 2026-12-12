@@ -13,6 +13,7 @@ import tomllib
 
 from totalmarker.santa_replay import ROUTE, frame_at, in_season, read_route, write_overlays
 from totalmarker import meteor_frame
+from totalmarker.config import is_offline_santa_table
 from totalmarker.errors import TotalMarkerError
 
 LIMIT = 1024 * 1024
@@ -39,11 +40,14 @@ def toml_value(value):
 
 def enabled(launcher_root):
     try:
-        section = read_document(launcher_root / "config/totalmarker.toml").get("santa_replay", {})
+        document = read_document(launcher_root / "config/totalmarker.toml")
+        section = document.get("santa")
+        if not is_offline_santa_table(section):
+            section = document.get("santa_replay", {})
     except FileNotFoundError:
         return False
     if not isinstance(section, dict) or type(section.get("enabled", False)) is not bool:
-        raise ValueError("santa_replay.enabled must be a TOML boolean")
+        raise ValueError("santa.enabled must be a TOML boolean")
     return section.get("enabled", False)
 
 
