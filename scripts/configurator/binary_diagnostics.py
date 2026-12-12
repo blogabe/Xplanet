@@ -19,6 +19,8 @@ LIMIT = 256 * 1024
 def location(root, create=False):
     root = Path(root).resolve()
     for part in (root / ".state", root / ".state/configurator"):
+        if not create and not part.exists() and not part.is_symlink():
+            raise FileNotFoundError(part)
         if create:
             try:
                 part.mkdir(mode=0o700)
@@ -116,22 +118,16 @@ def cached(root):
         return None
 
 
-async def probe(renderer, timeout=5):
-    # Reuse the configurator's owned-process cleanup and strict support parser.
+async def inspect(executable, arguments, timeout=5, *, separate_stdout=False):
+    """Run trusted local inspection in scratch with the existing cleanup rules."""
     from .workspace import Workspace
 
-    binary = Path(renderer).expanduser().resolve(strict=True)
-    if not binary.is_file() or not os.access(binary, os.X_OK):
-        raise ValueError("Renderer must be an executable regular file.")
-    stamp, digest = binary_signature(binary)
     log = BoundedLog()
+    output = BoundedLog() if separate_stdout else None
     code = None
     workspace = Workspace()
     try:
-        with tempfile.TemporaryDirectory(prefix="xplanet-version-") as folder:
-            work = Path(folder)
-            config = work / "empty.conf"
-            config.write_text("[default]\n")
+        with tempfile.TemporaryDirectory(prefix="xplanet-diagnostics-") as folder:
             env = renderer_environment(
                 {
                     **os.environ,
@@ -143,28 +139,225 @@ async def probe(renderer, timeout=5):
             )
             try:
                 code = await workspace._run_child(
-                    [
-                        str(binary),
-                        "-version",
-                        "-output",
-                        str(work / "probe.png"),
-                        "-num_times",
-                        "1",
-                        "-tmpdir",
-                        folder,
-                        "-config",
-                        str(config),
-                    ],
-                    work,
-                    env,
-                    log,
-                    timeout,
+                    [str(executable), *arguments], Path(folder), env, log, timeout, stdout=output
                 )
             except (OSError, asyncio.TimeoutError) as exc:
                 log.feed(("\nProbe runtime error: " + (str(exc) or type(exc).__name__)).encode())
     finally:
         workspace.close()
+    return code, log, output
+
+
+async def probe(renderer, timeout=5):
+    binary = Path(renderer).expanduser().resolve(strict=True)
+    if not binary.is_file() or not os.access(binary, os.X_OK):
+        raise ValueError("Renderer must be an executable regular file.")
+    stamp, digest = binary_signature(binary)
+    code, log, _ = await inspect(binary, ["-version"], timeout)
     return capabilities(binary, stamp, log, code, expected_hash=digest)
+
+
+GENERATED_OVERLAYS = {
+    "markers/quake",
+    "markers/storm",
+    "markers/volcano",
+    "markers/eclipse",
+    "markers/updatelabel",
+    "markers/updatelabel-compact",
+    "arcs/storm",
+    "arcs/eclipse",
+}
+
+
+def input_issues(rows, root):
+    errors = [row for row in rows if row.get("severity") == "error"]
+    overlays = []
+    for row in errors:
+        field, path = row.get("field"), row.get("path")
+        if (
+            row.get("code") != "missing_file"
+            or not isinstance(field, str)
+            or not field.endswith((".marker_file", ".arc_file"))
+            or not isinstance(path, str)
+        ):
+            continue
+        relative = Path(path)
+        if relative.is_absolute():
+            try:
+                relative = relative.relative_to(root)
+            except ValueError:
+                pass
+        arc = field.endswith(".arc_file")
+        if relative.parent == Path("."):
+            relative = Path("arcs" if arc else "markers") / relative
+        label = "arc" if arc else "marker"
+        where = str(relative)
+        display = safe(where) if where.isprintable() and len(where) <= 160 else repr(where[:160])
+        if where in GENERATED_OVERLAYS and not os.path.lexists(root / relative):
+            message = (
+                f"generated {label} overlay {display} has not been published here; "
+                "check TotalMarker, or remove the reference if the overlay is disabled"
+            )
+        else:
+            message = (
+                f"{label} overlay {display} is missing or unreadable; check the scene reference"
+            )
+        if arc:
+            message += (
+                " (direct rendering may skip a missing arc, but validation blocks desktop start)"
+            )
+        overlays.append(message)
+    if not errors or len(overlays) < len(errors):
+        overlays.append(
+            "check the scene and asset paths; run the renderer's scene validation for details"
+        )
+    return "; ".join(overlays[:3]) + (
+        "; more scene inputs need review" if len(overlays) > 3 else ""
+    )
+
+
+async def scene_status(report, args):
+    if args.scene is None:
+        if args.mode == "reactive":
+            return None, "not checked; reactive scenes need a desktop preflight"
+        if args.mode == "legacy":
+            return None, "not checked; this is a legacy desktop configuration"
+        return None, "not checked; no next-start scene was resolved"
+    version_banner = report.raw.partition("\n")[0]
+    if report.status != "reported" or "TOML runtime" not in version_banner:
+        return None, "unknown; the version probe did not identify a TOML renderer"
+    code, log, output = await inspect(
+        report.renderer,
+        ["--validate", "--scene", args.scene, "--project-root", args.scene_root],
+        15,
+        separate_stdout=True,
+    )
+    raw, _, truncated = output.excerpt()
+    try:
+        result = json.loads(raw)
+        if (
+            truncated
+            or "inherited output pipe remained open" in log.ending()
+            or code not in (0, 1, 2)
+            or not isinstance(result, dict)
+            or type(result.get("schema_version")) is not int
+            or result["schema_version"] != 1
+            or type(result.get("valid")) is not bool
+            or not isinstance(result.get("diagnostics"), list)
+            or any(not isinstance(row, dict) for row in result["diagnostics"])
+            or not report.matches(report.renderer)
+        ):
+            raise ValueError
+    except (ValueError, RecursionError):
+        return None, "unknown; the renderer did not return a complete scene validation report"
+    if result["valid"] and code == 0:
+        warnings = sum(row.get("severity") == "warning" for row in result["diagnostics"])
+        note = f" ({warnings} validation warning{'s' if warnings != 1 else ''})" if warnings else ""
+        return True, "passes read-only validation" + note
+    if not result["valid"]:
+        return False, "input issue: " + input_issues(result["diagnostics"], Path(args.scene_root))
+    return None, "unknown; the renderer did not exit successfully"
+
+
+async def desktop_status(report, args):
+    if not args.mode:
+        return None, "not checked; no next-start desktop mode was resolved"
+    if sys.platform != "darwin":
+        return None, "not checked; the Plasma foreground command takes its own renderer and scene"
+    if report.status != "reported":
+        return None, "unknown; the selected renderer's version probe was inconclusive"
+    if not report.frame_pipe_v1:
+        return (
+            None,
+            "unknown; the renderer did not advertise Frame pipe: 1. Check the packaged pair",
+        )
+    helper = report.renderer.with_name("xplanet-desktop")
+    if helper.is_symlink() or not helper.is_file() or not os.access(helper, os.X_OK):
+        return False, "packaged xplanet-desktop is missing beside the renderer; repair the install"
+    requested = {
+        "Desktop centered fit: 1": args.fit,
+        "Desktop placement: 1": args.placement,
+        "Warm frame transport: 1": args.transport != "one-shot"
+        and not args.fit
+        and args.mode != "reactive",
+    }
+    if args.fit and "Display label scale: 1" not in report.raw.splitlines():
+        return (
+            None,
+            "centered fit is unverified; the renderer did not advertise display label scaling",
+        )
+    if any(requested.values()):
+        code, evidence, _ = await inspect(helper, ["--capabilities"])
+        raw, _, truncated = evidence.excerpt()
+        lines = raw.splitlines()
+        if code != 0 or truncated or "inherited output pipe remained open" in raw:
+            return None, "unknown; presenter capabilities could not be verified"
+        for feature in ("Desktop centered fit: 1", "Desktop placement: 1"):
+            if requested[feature] and feature not in lines:
+                return None, "unknown; the presenter did not advertise the requested mode"
+        if requested["Warm frame transport: 1"] and (
+            "Warm frame transport: 1" not in lines
+            or (
+                args.mode == "authored"
+                and "Authored frame worker: 1" not in report.raw.splitlines()
+            )
+        ):
+            return True, "one-shot PNG fallback; warm transport was not advertised"
+    if args.fit:
+        mode = "centered fit, one-shot PNG"
+    elif args.placement:
+        mode = "placement, " + args.transport
+    elif args.mode == "reactive":
+        mode = "reactive, one-shot PNG"
+    else:
+        mode = args.transport
+    return True, f"{mode}: advertised requirements are present; no desktop frame was tested"
+
+
+def single_line(value):
+    return safe(str(value)).replace("\n", r"\n")
+
+
+def print_report(report, args):
+    if args.verbose:
+        print("\n\n".join(report.sections()))
+        print(
+            "Evidence contains local paths; review before sharing. No original compiler flags are reconstructed."
+        )
+
+
+async def fresh_report(args):
+    report = await probe(args.renderer)
+    scene_valid, scene = await scene_status(report, args)
+    desktop_valid, desktop = await desktop_status(report, args)
+    labels = {
+        "configured": "Renderer for next start",
+        "explicit": "Explicit test renderer (next-start choice not checked)",
+        "path": "PATH fallback (no configured desktop selection)",
+    }
+    print(f"{labels[args.selection]}: {single_line(report.renderer)}")
+    if args.path_choice:
+        try:
+            match = Path(args.path_choice).resolve(strict=True) == report.renderer
+        except (OSError, RuntimeError):
+            match = False
+        desc = "same executable" if match else "different executable"
+        print(f"PATH: {single_line(args.path_choice)} ({desc})")
+    else:
+        print("PATH: no xplanet2 or xplanet executable found")
+    print(f"Scene: {scene}\nDesktop mode: {desktop}")
+    if report.status != "reported":
+        print("Version support: unknown; use --verbose for probe details.")
+    print("This does not identify a running process.")
+    if args.save:
+        store(args.root, report)
+        print("Saved private version evidence; use diagnostics --show to read it.")
+    print_report(report, args)
+    return int(
+        report.status != "reported"
+        or (args.scene is not None and scene_valid is not True)
+        or (args.mode is not None and sys.platform == "darwin" and desktop_valid is not True)
+    )
 
 
 def main():
@@ -172,41 +365,53 @@ def main():
         description="On-demand renderer support evidence; never starts the desktop."
     )
     parser.add_argument("--root", type=Path, required=True)
-    parser.add_argument("--renderer", required=True)
+    parser.add_argument("--renderer")
     parser.add_argument(
-        "--show", action="store_true", help="Read previous evidence without executing the renderer"
+        "--selection", choices=("configured", "explicit", "path"), default="explicit"
     )
+    parser.add_argument("--path-choice", default="")
+    parser.add_argument("--mode", choices=("authored", "reactive", "legacy"))
+    parser.add_argument("--scene")
+    parser.add_argument("--scene-root")
+    parser.add_argument(
+        "--transport", choices=("one-shot", "warm-png", "warm-rgbx"), default="one-shot"
+    )
+    parser.add_argument("--fit", action="store_true")
+    parser.add_argument("--placement", action="store_true")
+    parser.add_argument("--verbose", action="store_true")
+    cache = parser.add_mutually_exclusive_group()
+    cache.add_argument(
+        "--show", action="store_true", help="Read evidence without executing the renderer"
+    )
+    cache.add_argument("--save", action="store_true", help="Write owner-only version evidence")
     args = parser.parse_args()
+    if not args.show and not args.renderer:
+        parser.error("--renderer is required for a fresh probe")
+    if bool(args.scene) != bool(args.scene_root):
+        parser.error("--scene and --scene-root must be supplied together")
     try:
-        if args.show:
+        if not args.show:
+            return asyncio.run(fresh_report(args))
+        try:
             report = load(args.root)
-            match = report.matches(args.renderer)
-            print(
-                "Cached evidence: "
-                + (
-                    "metadata matches this selected executable; not a fresh probe."
-                    if match
-                    else "STALE or different from the selected executable; support for this choice remains unknown."
-                )
-            )
+        except FileNotFoundError:
+            print("No saved evidence. Run diagnostics --save to capture it.")
+            return 1
+        match = args.renderer is None or report.matches(args.renderer)
+        print(f"Cached evidence for {single_line(report.renderer)}: {single_line(report.status)}.")
+        if not match:
+            print("STALE or different from the explicit choice; its support is unknown.")
+        elif args.renderer is None:
+            print("Historical only; no current desktop selection or renderer was checked.")
         else:
-            report = asyncio.run(probe(args.renderer))
-            store(args.root, report)
-        print(
-            "Diagnostic choice only; not necessarily the next-start choice. This does not identify a running process."
-        )
-        print("\n\n".join(report.sections()))
-        print(
-            "Evidence contains local paths; review before sharing. No original compiler flags are reconstructed."
-        )
-        return 0 if report.status == "reported" and (not args.show or match) else 1
+            print("Metadata matches the explicit choice; no fresh probe was run.")
+        print("This does not identify a running process.")
+        print_report(report, args)
+        return int(not match or report.status != "reported")
     except KeyboardInterrupt:
-        print(
-            "Renderer diagnostic interrupted; capabilities unknown. No new evidence saved.",
-            file=sys.stderr,
-        )
+        print("Renderer diagnostic interrupted; capabilities unknown.", file=sys.stderr)
         return 130
-    except (OSError, ValueError, KeyError, TypeError, UnicodeError, RecursionError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, RecursionError, RuntimeError) as exc:
         print("Renderer capabilities unknown: " + safe(exc), file=sys.stderr)
         return 2
 

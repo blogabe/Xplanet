@@ -70,8 +70,15 @@ untouched; a later failed render leaves the last confirmed frame.
 Only a previously confirmed slot is managed. Ctrl-C or SIGTERM
 restores the original, unless the desktop changed outside Xplanet.
 After an unclean exit, run `./scripts/xplanet.sh desktop-plasma restore --cache PATH`
-from the same session before trying another run on that cache. Do not
-delete a cache while a frame in it is in use.
+from the same session before trying another run on that cache. Use the
+exact cache passed to `run`. If restore refuses because wallpaper changed
+outside Xplanet or ownership cannot be verified, do not force it. Select
+your original image (or the theme default) in Plasma Settings, and keep
+the cache until no wallpaper points to one of its frames. Back up your
+TOMLs, custom maps, and other personal assets before removing the checkout.
+See [Disable desktop automation](../../docs/management.md#disable-desktop-automation).
+The foreground output records the launcher commit, reported renderer
+version, and verified renderer commit once at startup.
 
 The Debian guest ran the foreground loop with a fault-injection
 renderer: two scheduled frames, a failed third render with the second

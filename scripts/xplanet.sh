@@ -107,8 +107,8 @@ Inspect and troubleshoot
   health       Read saved health; --live probes without updating outputs
                --verbose shows details; --json returns structured results
                --wallpaper reports macOS gallery and cache sizes (read-only)
-  diagnostics  Capture selected renderer support; --show reads saved evidence
-               --renderer /absolute/path/to/xplanet works before setup
+  diagnostics  Check the next-start renderer and scene (read only)
+               --verbose for detail; --save records it; --show reads it
 
 Housekeeping and development
   cleanup      Manually remove old macOS wallpaper caches; --dry-run

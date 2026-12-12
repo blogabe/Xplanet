@@ -230,7 +230,12 @@ def capabilities(binary, stamp, stream, code, *, expected_hash=None):
             # These exact, unindented footer lines are metadata, not codecs.
             # Only strip recognized trailing records, once each; a malformed
             # or unknown line must still leave the report untrusted.
-            footer = {"TLE catalog IDs: Alpha-5", "Frame pipe: 1"}
+            footer = {
+                "TLE catalog IDs: Alpha-5",
+                "Frame pipe: 1",
+                "Authored frame worker: 1",
+                "Display label scale: 1",
+            }
             while rows and rows[-1] in footer:
                 footer.remove(rows.pop())
             if all(

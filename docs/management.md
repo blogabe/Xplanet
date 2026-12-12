@@ -530,10 +530,9 @@ option does not read a log, resolve a renderer or run a probe.
 - **View renderer log** runs the existing read-only `log-view` command against
   `logs/xplanet-error.log`. Repeated exact resize notices are counted, not removed
   from the original log. An absent log gets a clear message without creating it.
-- **View saved renderer support** runs `diagnostics --show`, resolving the current
-  choice and reading existing evidence without executing Xplanet. Missing, stale
-  or unknown evidence remains distinct from inspection failure.
-- **Check renderer support now** asks for confirmation before running `diagnostics`.
+- **View saved renderer support** runs `diagnostics --show` to read
+  historical evidence without resolving desktop policy or executing Xplanet.
+- **Check renderer support now** asks before running `diagnostics --save --verbose`.
   It records private evidence without starting the desktop, refreshing providers
   or changing services. An inconclusive probe reports unknown support, not missing
   features. Cancelling the confirmation returns immediately to the submenu.
@@ -801,12 +800,51 @@ and `man tccutil` for the settings and reset scope.
 
 ## Disable desktop automation
 
-Run `scripts/xplanet.sh stop` to remove the managed desktop job and stop this
-user's normal/configured Xplanet processes as described above. This does not remove login/data-refresh LaunchAgents.
-Review their named `local.xplanet.*` files in `~/Library/LaunchAgents` and use
-macOS's normal job-management tools if disabling them. Preserve custom settings,
-saved scenes and data before removing an installation. There is no automatic
-uninstall or permission-reset command.
+On macOS, run `scripts/xplanet.sh stop` to unload a verified desktop job and
+stop this user's normal/configured Xplanet processes as described above. If
+ownership could not be verified, use the read-only command given in the
+error, such as:
+
+```sh
+launchctl print "gui/$(id -u)/local.xplanet.desktop"
+```
+
+Check the loaded pathname, working directory, and program arguments against
+your own checkout. Check the alternate label too if named in the error. A
+matching label by itself is not proof. Use `plutil -p` on the exact plist
+path reported by launchd to inspect the on-disk job. If it cannot be
+verified, leave it alone and fix or recover the owning checkout first. If
+the generated plist alone went missing, the owning checkout can try the
+verified repair described under [Desktop commands](#desktop-commands).
+
+For manual macOS removal, also inspect the individual login and data-refresh
+agents you installed; `stop` does not unload those. Use
+`launchctl bootout "gui/$(id -u)/VERIFIED_LABEL"` only after matching that exact
+job to your own plist and checkout. Confirm the job is no longer loaded
+before moving only its verified plist out of `~/Library/LaunchAgents`.
+Do not bulk-remove files by label prefix or use sudo to bypass a refusal.
+
+For Plasma, use Ctrl-C in the foreground session; it installs no login
+service. If the session was interrupted, use
+`./scripts/xplanet.sh desktop-plasma restore --cache PATH` from the same
+Plasma session with the exact private cache used for that run. If ownership
+no longer matches, keep the cache and choose your wallpaper manually
+instead of forcing restoration. Remove the cache only after no active
+desktop uses a frame in it. See the [Plasma guide](../presenters/linux/PLASMA-WAYLAND.md)
+for the restore workflow.
+
+On either platform, back up personal TOMLs, saved scenes, custom maps, and
+other assets before removing or moving a checkout. The renderer and any
+package manager installation are separate. There is no automatic uninstall
+or permission reset.
+
+The managed macOS process logs one launcher commit, reported renderer
+version, and renderer commit at the start of each session in
+`logs/xplanet.log`. Plasma prints the same startup line in its foreground
+terminal. An unpacked portable release can report the recorded commit when
+the included checksum manifest matches the corresponding files; otherwise
+an unverified commit is reported as `unknown`. The values are not added to
+wallpaper labels or per-frame messages.
 
 
 ## Xplanet build choices

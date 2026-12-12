@@ -168,9 +168,9 @@ To rerun setup, use `./scripts/xplanet.sh setup`. With an existing `config/xp.de
 launcher's interpreter selection. No global `PATH` change is required.
 
 For renderer build/support troubleshooting, run `./scripts/xplanet.sh diagnostics`
-explicitly, or choose an absolute `--renderer` before setup. This records bounded
-self-reported capabilities, not original compiler flags; setup/start do not probe
-automatically. See [support evidence and limits](configurator/diagnostics.md#renderer-support-outside-the-editor).
+explicitly, or choose an absolute `--renderer` before setup. Use `--verbose` for
+bounded version evidence and `--save` only to record it. No original compiler flags
+are reconstructed, and setup/start do not run the diagnostics command. See [support evidence and limits](configurator/diagnostics.md#renderer-support-outside-the-editor).
 
 ## Setup checks and testing
 
