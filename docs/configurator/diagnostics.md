@@ -1,6 +1,6 @@
 # Configurator diagnostics
 
-**Validate** uses the selected renderer to check camera, document and
+**Validate** uses the selected renderer to check camera, document, and
 asset references. It is not a rendered preview. **Preview** shows the
 last successful PNG until a new render succeeds. See the
 [editor guide](declarative-scenes.md) for bounds and asset roots.

@@ -1,13 +1,13 @@
 # Terminal management
 
-Use this guide for macOS setup, desktop control and troubleshooting. For Linux or
+Use this guide for macOS setup, desktop control, and troubleshooting. For Linux or
 data-only use, see [standalone TotalMarker](totalmarker-standalone.md).
 
 ## Quick start
 
 1. Install through the [README one-liner](../README.md#install-on-macos), or clone
    into a new directory and run `./scripts/xplanet.sh` for guided management.
-2. Follow Guided setup: prepare personal files, choose data sources and review
+2. Follow Guided setup: prepare personal files, choose data sources, and review
    the proposed schedules. Keep unconfigured products disabled; cloud access
    needs your source and credentials. Volcanoes use automatic source selection.
 3. Accept the optional start offer, or run `./scripts/xplanet.sh start` afterward.
@@ -17,20 +17,20 @@ data-only use, see [standalone TotalMarker](totalmarker-standalone.md).
 5. Run `./scripts/xplanet.sh health` for saved data status. Only an explicit
    `health --live` checks provider access. Failed refreshes retain older output.
 6. To explore scenes independently, run `./scripts/xplanet.sh config` and
-   confirm the one-time preparation if prompted. Saving, selecting and restarting
+   confirm the one-time preparation if prompted. Saving, selecting, and restarting
    are separate actions; the [Configurator guide](configurator/user-guide.md) explains them.
 
 ## TotalMarker timing units
 
 In `config/totalmarker.toml`, use whole units as named in each key:
 
-- **Check intervals:** minutes for clouds, earthquakes and storms; hours for
-  volcanoes (`check_interval_hours = 23`), NORAD (`check_interval_hours = 2`)
+- **Check intervals:** minutes for clouds, earthquakes, and storms; hours for
+  volcanoes (`check_interval_hours = 23`), NORAD (`check_interval_hours = 2`),
   and eclipses (`check_interval_hours = 24`).
-- **Label warnings:** hours for clouds, earthquakes and storms; days for
+- **Label warnings:** hours for clouds, earthquakes, and storms; days for
   volcanoes and NORAD.
 - **Other settings:** seconds for network timeouts, days for NORAD's
-  `max_age_days` and hours for eclipse `notify_hours`.
+  `max_age_days`, and hours for eclipse `notify_hours`.
 
 The scheduler (launchd plist, cron, or systemd timer) decides when
 TotalMarker runs. The TOML `check_interval_*` is the minimum time between
@@ -106,7 +106,7 @@ Setup asks before a live refresh and before installing automation, but does not
 ask you to choose a format.
 
 Keep Auto unless you need to diagnose one feed, avoid a known problematic
-endpoint or use a custom CAP URL. To pin a source, set `provider = "cap"`
+endpoint, or use a custom CAP URL. To pin a source, set `provider = "cap"`
 or `provider = "weekly_html"`; neither setting falls back. A custom HTTPS URL
 requires `cap`. Set `enabled = false` to disable refreshes and omit new volcano
 automation. Setup preserves existing personal settings and registered jobs.
@@ -115,8 +115,8 @@ cached-marker behavior.
 
 ## Optional ISS and solar-eclipse overlays
 
-These Earth overlays are off by default. Guided setup does not enable, refresh or
-schedule them; start, restart and update do not fetch them. Edit your existing
+These Earth overlays are off by default. Guided setup does not enable, refresh, or
+schedule them; start, restart, and update do not fetch them. Edit your existing
 personal `config/totalmarker.toml` and `config/xp.conf`, not the
 [shipped template](../config/totalmarker.example.toml). Change the keys in their
 existing TOML sections instead of adding a second section. The refresh commands
@@ -159,7 +159,7 @@ does not advance the last successful time.
 In `[eclipse]`, set `enabled = true`. Leave `path_url = ""` to discover a
 current or upcoming central event, or set it to a NASA GSFC central-path table,
 such as the [February 6, 2027 annular solar eclipse](https://eclipse.gsfc.nasa.gov/SEpath/SEpath2001/SE2027Feb06Apath.html).
-Total, annular and hybrid paths are supported; partial-only events are not.
+Total, annular, and hybrid paths are supported; partial-only events are not.
 Run:
 
 ```sh
@@ -182,14 +182,14 @@ itself. Neither native overlay requires SPICE or an external ephemeris.
 
 After editing the native configuration, try `./scripts/xplanet.sh preview` to
 render a separate custom Earth frame before restarting the desktop. Visibility
-also depends on framing, scene time and whether the object or path is in view.
+also depends on framing, scene time, and whether the object or path is in view.
 
 ### Optional launchd examples
 
 After a manual refresh works, you can choose to schedule either producer using
 the [NORAD LaunchAgent example](../scripts/launchd/local.xplanet.norad.plist.example)
 or the [eclipse LaunchAgent example](../scripts/launchd/local.xplanet.eclipse.plist.example).
-Interactive setup offers a first Aurora, NORAD or eclipse refresh when that
+Interactive setup offers a first Aurora, NORAD, or eclipse refresh when that
 feature is enabled in the TOML. If you choose to register automation, enabled
 NORAD and eclipse jobs are included even if you skip the first refresh. Setup
 keeps compatible copied LaunchAgents in place. If it can't verify a copied
@@ -279,12 +279,12 @@ supported. [Advanced Python](python-runtime.md) offers an explicit later change 
 (recommended) and uv-managed Python, with explicit provisioning and save confirmation.
 Existing scheduled interpreter overrides are preserved; see that page before switching.
 
-Configuration-file presence distinguishes new, partial and existing installations;
+Configuration-file presence distinguishes new, partial, and existing installations;
 this is not a readiness or health check. Shell-style executable definitions are
 left for setup to validate rather than evaluated while opening management.
 Existing configurations are not automatically reinstalled. Guided setup
 confirms preparation and automation and leaves existing jobs alone. On the v2
-stock scene it only offers desktop startup at login: no feed jobs, refreshes
+stock scene it only offers desktop startup at login: no feed jobs, refreshes,
 or monthly map job. Configured project scenes can opt into additional jobs.
 Only after setup completes does management offer an explicit desktop start.
 Cancelling/stopping setup returns directly to the menu. After completed setup
@@ -295,8 +295,8 @@ not need permission to control Finder.
 `config` and the Configurator menu open the
 [Xplanet 2 TOML editor](configurator/declarative-scenes.md). The editor can guide
 you through private dependency preparation, and missing prerequisites leave
-management usable. Saving, selecting for next start and restarting are
-separate actions. For an older `.conf`, use the [one-time importer](configurator/import.md). Management retains installation, schedules and lifecycle.
+management usable. Saving, selecting for next start, and restarting are
+separate actions. For an older `.conf`, use the [one-time importer](configurator/import.md). Management retains installation, schedules, and lifecycle.
 
 Setup's apply-mode exit status is explicit: **0 completed**, **3 cancelled or
 stopped**, **1 failed core steps**, **2 invalid setup or ended input**. Exit 3 is
@@ -324,17 +324,17 @@ source names use green for current, yellow for stale/uncertain, red for recorded
 failure, neutral for unassessed freshness with valid output, and dim for disabled.
 Text labels remain authoritative; JSON and nonterminal output have no colors.
 
-Management delegates start, stop, restart, update and saved health to the existing
+Management delegates start, stop, restart, update, and saved health to the existing
 commands. It confirms lifecycle/update actions; stop removes the managed desktop
 job and stops this user's normal/configured renderer processes, including finite
 renders. `restart` preserves an owned, running v2 desktop until its replacement
 is ready; the older restart path stops first.
 The foreground launchd renderer has no automatic respawn after intentional stop.
 
-The screen separates desktop process/job status, next-start selection and saved
+The screen separates desktop process/job status, next-start selection, and saved
 data health. Opening management assesses saved health once, locally, with a
 five-second budget. This may start the selected Python, but never executes
-`xp.def`, a renderer, provider refresh or lifecycle command. Missing configuration
+`xp.def`, a renderer, provider refresh, or lifecycle command. Missing configuration
 shows a setup hint; timeout or inspection failure leaves health unknown.
 Choose **Saved health (7)** to retry or inspect details. Navigation and resizing
 reuse the dated snapshot; this is not a live access check or polling dashboard.
@@ -345,7 +345,7 @@ menu cannot establish which scene is displaying. Start revalidates selected asse
 and the executable; invalid selection is not silently replaced with a custom scene.
 Opening management does not import the selected scene into the configurator.
 See [dashboard implementation](architecture.md#management-dashboard-and-terminal-input)
-for the inspection, caching and input contracts.
+for the inspection, caching, and input contracts.
 
 Desktop facts are read-only: normal `xplanet` process-name detection for the current
 user, and registration of `local.xplanet.desktop`. Registration does not establish
@@ -354,7 +354,7 @@ custom executable with a different process name; inspection failure says unknown
 
 Capable terminals keep menus and actions in one alternate screen. Short results
 and cancellations return automatically; saved health, completed Python selection,
-executed updates, errors and completed setup pause for **any key**. Ctrl-D exits
+executed updates, errors, and completed setup pause for **any key**. Ctrl-D exits
 and Ctrl-C interrupts. There is no timed pause; real decisions still require
 confirmation. Direct/noninteractive commands never acquire this pause.
 
@@ -370,7 +370,7 @@ A fresh checkout uses the standard XP2 package. To choose CSPICE instead,
 use the [explicit install command](#homebrew-install-and-upgrade). An
 existing 1.6.2 checkout stays on 1.6.2; an existing TOML checkout runs
 setup with its configured renderer without installing another package.
-Its final summary reports whether setup completed and start was skipped, succeeded
+Its final summary reports whether setup completed and start was skipped, succeeded,
 or failed. Cancelling or stopping still retains any preparation already completed.
 Installer failures keep their output on screen until acknowledged; direct install
 and setup retain their documented exit statuses.
@@ -425,11 +425,11 @@ that handoff. When there is no running v2 desktop to hand off, restart uses the
 ordinary stop-then-start path. A custom desktop catches up a configured monthly
 map; selected scenes retain their reviewed map.
 Start asks launchd to run one foreground desktop, without
-`RunAtLoad`, `KeepAlive` or automatic respawn after stop. It registers the regular
+`RunAtLoad`, `KeepAlive`, or automatic respawn after stop. It registers the regular
 `~/Library/LaunchAgents/local.xplanet.desktop.plist` file on a fresh start, then
 explicitly kickstarts it. A reviewed restart can also use the alternate
 `local.xplanet.desktop.alt.plist` slot. The launcher generates these from the
-[tracked template](../scripts/launchd/README.md); do not copy, link or edit it.
+[tracked template](../scripts/launchd/README.md); do not copy, link, or edit it.
 No logout or login is required. Repeated start leaves the running
 renderer in place; stop unloads it and a later start registers it again. Python runs TotalMarker and the
 isolated configurator; lifecycle remains zsh.
@@ -437,7 +437,7 @@ isolated configurator; lifecycle remains zsh.
 An existing desktop registration loaded from `.state/xplanet/desktop.plist`
 requires explicit `restart` to migrate to the standard LaunchAgents pathname.
 Plain `start` leaves it running and reports that instruction. Restart validates
-configuration and destination before stopping; a foreign, linked or edited
+configuration and destination before stopping; a foreign, linked, or edited
 same-name plist or unverified loaded job is refused rather than overwritten.
 If the generated plist goes missing while the job is still registered, run
 `start` to recreate it without replacing a running renderer. `restart` can
@@ -467,7 +467,7 @@ The legacy 1.6.2 formula declares a macOS 13 minimum; current Homebrew
 support and dependency availability are separate requirements. On older
 systems, keep the known-compatible launcher and renderer together.
 If an update moved the launcher past its renderer, stop the job and restore
-the backed-up launcher, renderer and LaunchAgents while keeping your local
+the backed-up launcher, renderer, and LaunchAgents while keeping your local
 configuration and assets. If no launcher backup exists, use a separate checkout
 of [the last pre-fileless launcher](https://github.com/blogabe/Xplanet/tree/571826a2af50649045f7d17d61d2965d1cfbde22)
 only with its compatible renderer already installed, and copy your config
@@ -491,7 +491,7 @@ stop a running desktop. Between five-minute refreshes there may be no
 Stock Earth uses JPEG day and night maps, and the supplied cloud products also
 use JPEG. Keep JPEG support for those assets. If you build without JPEG, use
 compatible textures in the active scene. With a reduced-codec renderer, start,
-restart and setup's automation step check resolved map files for unsupported
+restart, and setup's automation step check resolved map files for unsupported
 formats before changing the desktop or job registrations.
 
 For Xplanet 2, set `transport = "warm-png"` in the `[desktop]` table of
@@ -525,7 +525,7 @@ health describes data sources, not compiled renderer capabilities.
 ## Help and troubleshooting in management
 
 **9) Troubleshooting...** opens a small submenu. Opening it or highlighting an
-option does not read a log, resolve a renderer or run a probe.
+option does not read a log, resolve a renderer, or run a probe.
 
 - **View renderer log** runs the existing read-only `log-view` command against
   `logs/xplanet-error.log`. Repeated exact resize notices are counted, not removed
@@ -533,7 +533,7 @@ option does not read a log, resolve a renderer or run a probe.
 - **View saved renderer support** runs `diagnostics --show` to read
   historical evidence without resolving desktop policy or executing Xplanet.
 - **Check renderer support now** asks before running `diagnostics --save --verbose`.
-  It records private evidence without starting the desktop, refreshing providers
+  It records private evidence without starting the desktop, refreshing providers,
   or changing services. An inconclusive probe reports unknown support, not missing
   features. Cancelling the confirmation returns immediately to the submenu.
 - **Back to management** returns to the main screen; `b` is a shortcut. `q` exits
@@ -559,14 +559,14 @@ line (10 for Help), or h followed by Enter. Merely opening/highlighting entries 
 
 ## Concurrent desktop commands
 
-Start, Stop and Restart serialize through a native zsh advisory file lock in the
+Start, Stop, and Restart serialize through a native zsh advisory file lock in the
 current user's macOS local runtime directory. The lock is shared across checkouts;
 Restart holds it across the entire handoff or stop-then-start sequence, so
 another cooperating command cannot remove a job during registration or replacement. Lock acquisition waits
 up to ten seconds, then reports busy without changing the job. The kernel releases
 the lock when its owning shell exits; the private empty lock file stays in place.
 Do not remove held lock files. No PID database, stale-lock deletion, new daemon,
-Python lifecycle dependency or automatic renderer respawn is introduced.
+Python lifecycle dependency, or automatic renderer respawn is introduced.
 
 This coordinates this version's commands, not arbitrary manual launchctl commands
 or older scripts. Concurrent requests execute serially rather than guaranteeing
@@ -577,7 +577,7 @@ resolved; recurring failures still need their exact log and job state.
 **Xplanet build** summarizes the last recorded renderer diagnostic. Troubleshooting (9)
 can show saved support or capture reported compile-time features and raw `-version`
 output; it cannot recover the original compiler command. Menu entry does not probe the renderer.
-**Custom setup** only counts `xp.def`, `xp.conf`, `earth` and `totalmarker.toml`;
+**Custom setup** only counts `xp.def`, `xp.conf`, `earth`, and `totalmarker.toml`;
 “existing” means all four are present, not validated. “Configurator: option 2” points
 to the editor menu entry, not a scene count. The custom configuration is the default
 next-start choice when `config/desktop.scene` is absent.
@@ -609,7 +609,7 @@ scene inputs; neither its selector nor the old revision is silently rewritten.
 
 ## Saved-health freshness
 
-Health keeps provider access, successful refresh, output integrity and source age
+Health keeps provider access, successful refresh, output integrity, and source age
 separate. No network request is made by saved health.
 
 - Clouds use source-image creation time and the cloud warning policy.
@@ -619,10 +619,10 @@ separate. No network request is made by saved health.
   not a USGS guarantee. Missing/invalid generation stays unassessed; stale empty
   feeds remain stale. Saved output must match the current quake settings.
 - Storms use the saved bulletin-validity endpoint; volcanoes use weekly coverage.
-- NORAD reuses the normal cached-TLE checksum, ID and epoch validator with the
-  configured maximum age, verified outputs, source settings and icon checks.
+- NORAD reuses the normal cached-TLE checksum, ID, and epoch validator with the
+  configured maximum age, verified outputs, source settings, and icon checks.
   Missing or inconclusive evidence stays unassessed; expired epochs are stale.
-- Eclipse predictions show event phase (upcoming, active, ended or unknown) and
+- Eclipse predictions show event phase (upcoming, active, ended, or unknown) and
   whether the producer's overlay is enabled or hidden. Their age is not treated
   as generic observational freshness, and this does not verify desktop display.
 - Disabled sources remain disabled.
@@ -653,7 +653,7 @@ To preview only the old cache files eligible for surgical cleanup:
 
 To clean and resume in one command, use `./scripts/xplanet.sh restart --cleanup`.
 Review the preview and type `CLEANUP` before anything stops. The launcher stops
-the desktop, rechecks the plan, applies it and starts the desktop again. If no
+the desktop, rechecks the plan, applies it, and starts the desktop again. If no
 files qualify, it performs an ordinary restart. Cancelling leaves the desktop
 alone. If the cleanup fails after stop, the launcher still attempts to start
 the desktop and reports the failure. Alternatively, run `cleanup` from Terminal
@@ -715,7 +715,7 @@ link prerequisites without changing them, then checks again at start. A new
 filesystem change after preflight can still cause start to fail. Invalid selections fail
 without falling back to custom settings. If a formula update changes the bound
 renderer bytes or path, reopen the saved scene with the updated local renderer,
-export/review a fresh handoff and explicitly select it before retrying. Existing
+export/review a fresh handoff, and explicitly select it before retrying. Existing
 running processes are not stopped merely because that preflight fails; future
 starts still require a valid reviewed revision.
 
@@ -736,7 +736,7 @@ Finder approval frame.
 The bundled map tree is approximately 610 MiB. The reviewed full checkout was
 about 1.3 GB on disk including Git objects, with about 0.7 GB of packed history;
 these are size observations, not fixed download promises. Network transfer varies
-with compression/history, and the private UI runtime, caches and saved scenes add
+with compression/history, and the private UI runtime, caches, and saved scenes add
 space. Allow several gigabytes for working headroom. A manual `git clone --depth 1`
 reduces downloaded history while retaining the complete current map tree and a
 normal remote upstream. Bootstrap keeps its existing clone behavior. Shallow
@@ -791,7 +791,7 @@ Xplanet through its intended launcher in the logged-in desktop session, approve
 the expected Finder request, and verify the desktop updates. Review other apps’
 permission prompts before resuming their workflows. Do not automate this reset
 or substitute the broader `tccutil reset All` command. If denial persists, retain
-the exact error, macOS version and launch method rather than repeating resets.
+the exact error, macOS version, and launch method rather than repeating resets.
 
 An optional `tccutil` bundle ID identifies the **sending app**, not Finder; do
 not guess one for a standalone binary or use `com.apple.finder` to target its
@@ -850,8 +850,8 @@ wallpaper labels or per-frame messages.
 ## Xplanet build choices
 
 Before a fresh build, install shows the available features using the same shell
-menu style as management. Defaults come from the tap: JPEG, PNG, GIF and TIFF
-are enabled; CSPICE, Pango and PNM are optional. PNG remains checked because
+menu style as management. Defaults come from the tap: JPEG, PNG, GIF, and TIFF
+are enabled; CSPICE, Pango, and PNM are optional. PNG remains checked because
 macOS wallpaper handoff requires it. FreeType and required build tools are included. This is independent of TotalMarker and the configurator.
 Use Up/Down to move, Space to toggle, and Enter on **Continue with these choices**.
 On compact terminals, type a feature number to toggle it or press Enter to
@@ -893,14 +893,14 @@ Homebrew package or its selected scene just to try the migration.
 
 During `update`, the installed Homebrew receipt supplies the current choices.
 The updater fetches Git and refreshes tap metadata, then checks the receipt,
-recipe and declared macOS requirement before advancing the launcher checkout.
+recipe, and declared macOS requirement before advancing the launcher checkout.
 When a rebuild is needed, the interactive review offers Continue or Cancel.
 An unchanged recipe normally needs no rebuild or restart.
 
 Supported recorded options are preserved, including the old JPEG alias and
 all-optional-features shorthand. When the tap makes PNG mandatory, `update`
 reports that a recorded `--without-libpng` choice will be retired, keeps the
-other choices and checks that the rebuilt renderer reports PNG support. Older
+other choices, and checks that the rebuilt renderer reports PNG support. Older
 renderers without the fileless interface defer map format checks to the
 rebuilt renderer before the desktop restarts or starts. Other unknown flags require manual review; the launcher never edits receipts.
 
@@ -909,7 +909,7 @@ before moving the launcher or replacing the renderer. A reviewed scene binds
 the old executable path and hash; it is not silently rebound. For v2, use
 `./scripts/xplanet.sh config --show-toml-selection` to get the current ID,
 then run `./scripts/xplanet.sh config --use-custom-toml --expect-selected CURRENT_ID`.
-Run `update`, re-review and Apply the saved scene with the new renderer,
+Run `update`, re-review, and Apply the saved scene with the new renderer,
 then explicitly restart. The saved scene is not deleted. For a leftover
 1.x selector, see [migration and rollback](launcher-config-migration.md).
 
@@ -921,7 +921,7 @@ direct change, then re-review and select it before restarting. An unchanged
 tap recipe in a subsequent launcher `update` does not itself restart the helper.
 
 If Homebrew fails to reinstall after the launcher advances, or the launcher
-receives Ctrl-C, SIGHUP or SIGTERM during the rebuild, the updater waits for
+receives Ctrl-C, SIGHUP, or SIGTERM during the rebuild, the updater waits for
 the foreground command to exit. It restores the previous launcher only when
 the old renderer package is verifiably unchanged and Git can switch back
 without overwriting local files. It never rolls back the Homebrew package
@@ -944,7 +944,7 @@ verified, inspect both installations before restarting.
 
 Noninteractive `update`, or `update --keep-options`, keeps supported installed
 choices without a menu. Changing an existing feature profile remains a
-direct Homebrew operation. Missing receipts, unknown flags or a renderer
+direct Homebrew operation. Missing receipts, unknown flags, or a renderer
 from another tap require manual review. `setup` can continue to use an
 existing renderer without migrating its installation. Binary feature
 reports do not establish Homebrew provenance or original build flags.
@@ -980,7 +980,7 @@ inside this checkout. Then:
    [aurora plist example](../scripts/launchd/local.xplanet.aurora.plist.example).
    It checks every five minutes; cloud scheduling and maps are unaffected.
 
-The job validates the complete forecast, produces the overlay and builds
+The job validates the complete forecast, produces the overlay, and builds
 a separate composite from the original base (never from a prior composite).
 It switches the renderer's link atomically. Xplanet opens the stable link
 on redraw, with its usual day/night fade. The job checks for changes to your
@@ -990,7 +990,7 @@ job is stopped entirely, it cannot clear the last composite automatically.
 
 When desktop update labels are enabled, the Aurora row appears below Clouds.
 It shows the saved forecast's expiry: green while current (even if it predicts
-no glow), yellow when expired and red when no valid forecast is saved. Aurora
+no glow), yellow when expired, and red when no valid forecast is saved. Aurora
 has no separate warning timer. `--overlay-only` does not touch desktop labels.
 
 To turn it off, set `enabled = false` in `[aurora]` and run
@@ -1087,7 +1087,7 @@ target_prefix=$(brew --prefix --installed blogabe/xplanet/xplanet2) &&
 
 Confirm 2.2.1 and the `CSPICE_N...` line. Verify the scene and re-review any fixed selection before
 starting. On failure, keep the desktop stopped, unlink the new formula if
-linked, relink the previous one and restore the saved binding. Keep the old
+linked, relink the previous one, and restore the saved binding. Keep the old
 keg until the new setup is confirmed. Leave the separate 1.6.2 `xplanet`
 formula alone.
 
