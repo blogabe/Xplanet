@@ -204,7 +204,7 @@ def _document_asset_limits(scene, scene_name):
             label = _fields(
                 scene,
                 "label",
-                ("font", "offset", "color_rgb", "size", "date_format"),
+                ("font", "offset", "color_rgb", "size", "accent_size_offset", "date_format"),
                 ("font", "offset", "color_rgb"),
             )
     if "clock" in scene:

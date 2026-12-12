@@ -56,3 +56,6 @@ height = 720
 # offset = "+10-45"
 # color_rgb = [230, 238, 245]
 # date_format = "%D at %r"
+# Renderer 2.2.4+: add 4 to the size of accent labels only.
+# If omitted, accent labels use the base size; other labels are unchanged.
+# accent_size_offset = 4

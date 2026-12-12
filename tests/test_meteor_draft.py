@@ -67,9 +67,19 @@ class MeteorGeometryTests(unittest.TestCase):
         later = render(catalog, PEAK + timedelta(hours=3))
         self.assertNotEqual(first.markers.splitlines()[1], later.markers.splitlines()[1])
         self.assertIn(IRIS_LABEL.encode(), first.markers)
+        self.assertIn(b" fontrole=accent", first.markers)
+        self.assertNotIn(b" fontsize=23", first.markers)
         self.assertIn(IRIS.encode(), first.arcs)
         self.assertIn(IRIS_DIM.encode(), first.arcs)
         self.assertEqual(first.count, 1)
+
+    def test_all_showers_use_accent_role_without_a_numeric_size(self):
+        for instant in (PEAK, datetime(2027, 1, 4, 3, 30, tzinfo=timezone.utc)):
+            overlay = render(load_for_time(instant), instant)
+            self.assertIsNotNone(overlay)
+            for row in overlay.markers.splitlines()[1:]:
+                self.assertIn(b" fontrole=accent", row)
+                self.assertNotIn(b" fontsize=", row)
 
     def test_tapered_edge_has_valid_geometry_across_dateline(self):
         crossed = False

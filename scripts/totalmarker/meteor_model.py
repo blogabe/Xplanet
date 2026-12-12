@@ -279,7 +279,7 @@ def render(catalog, scene_time):
         if not segments:
             continue
         markers.append(f"{_coords(head)} {quoted_label(shower.name)} "
-                       f"align=right symbolsize=5 color={IRIS_LABEL} fontsize=23")
+                       f"align=right symbolsize=5 color={IRIS_LABEL} fontrole=accent")
         arcs.extend(f"{_coords(a)} {_coords(b)} color={rgb} thickness={width}"
                     for a, b, rgb, width in segments)
     if len(markers) == 1:
