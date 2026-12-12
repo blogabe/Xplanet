@@ -1010,7 +1010,7 @@ install the standard Xplanet 2 package:
 ./scripts/xplanet.sh install --defaults
 ```
 
-The 2.2.1 `xplanet2` formula includes CSPICE and prepares the bundled Earth
+The current `xplanet2` formula includes CSPICE and prepares the bundled Earth
 scene. Supply your own SPICE kernels for scenes that use them. Run
 `./scripts/xplanet.sh start` explicitly when ready. This leaves the 1.6.2
 `xplanet` command and presenter alone.
@@ -1028,7 +1028,7 @@ with its own configuration for rollback.
 ### Switch Homebrew variants
 
 Starting with 2.2.1, `xplanet2-cspice` is no longer a tap formula.
-Switch to `xplanet2` once the 2.2.1 tap is live. Keep the installed
+Switch to the current `xplanet2` formula. Keep the installed
 2.2.0 keg for rollback; the launcher does not unlink it or replace its
 saved binding automatically.
 
@@ -1086,8 +1086,9 @@ target_prefix=$(brew --prefix --installed blogabe/xplanet/xplanet2) &&
   [[ "$(command -v xplanet2)" -ef "$target_prefix/bin/xplanet2" ]]
 ```
 
-Confirm 2.2.1 and the `CSPICE_N...` line. Verify the scene and re-review any fixed selection before
-starting. On failure, keep the desktop stopped, unlink the new formula if
+Confirm the version matches the current tap formula and that the output
+contains a `CSPICE_N...` line. Verify the scene and re-review any fixed
+selection before starting. On failure, keep the desktop stopped, unlink the new formula if
 linked, relink the previous one, and restore the saved binding. Keep the old
 keg until the new setup is confirmed. Leave the separate 1.6.2 `xplanet`
 formula alone.

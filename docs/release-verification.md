@@ -312,6 +312,49 @@ install or reinstall with an existing selection. A real Homebrew
 upgrade with an existing selection and the full manual test inventory
 were not rerun. No Windows Configurator qualification is claimed.
 
+
+#### Published 2.2.3
+
+[Renderer release](https://github.com/blogabe/xplanet-renderer/releases/tag/v2.2.3)
+and [Xplanet release](https://github.com/blogabe/Xplanet/releases/tag/v2.2.3),
+published December 12, 2026:
+
+- Renderer: `768848fa5cef78a46d55f4d370b66bbd6d742736`.
+- Launcher: `3d5d3c26c68a7804f98ed12d930a9d21408a4564`.
+- [Renderer CI](https://github.com/blogabe/xplanet-renderer/actions/runs/49027286252)
+  and [launcher CI](https://github.com/blogabe/Xplanet/actions/runs/49027172232)
+  passed with those exact revisions supplied as manual inputs.
+- Both release tags resolve to the recorded commits. The merged trees
+  matched the tested candidate trees. The final portable archives differ
+  from the tested archives only in the source receipts and package
+  manifests; every executable and other payload file is unchanged. The
+  final renderer source archive differs only in its source receipt.
+
+| Download | SHA-256 |
+| --- | --- |
+| `xplanet-2.2.3-linux-arm64.tar.gz` | `a42a41a878afe10d8a804551182b6b18344f5488c216b05adf925daa16aa114a` |
+| `xplanet-2.2.3-linux-x64.tar.gz` | `80b13d5826d40eabf979c30e69d13ea0dc178ec50498cca4a877094f89b1dc9d` |
+| `xplanet-2.2.3-macos-x86_64.tar.gz` | `9aaa68e26f602461d658090d25c6b0da9052ffdbd3c7820ab6b578617af54893` |
+| `xplanet-2.2.3-source.tar.gz` | `1fcffb1979bfeb2f3d9044f45a361f947cb889c5733cf9b29e64df7cbe2d1180` |
+| `xplanet-2.2.3-windows-arm64.zip` | `301830bfe127e98d726e64c097a75e62099273fcfd9170e3ce16309e757f7e1a` |
+| `xplanet-2.2.3-windows-build-source.tar.gz` | `478a2b61d743fa43dfa936704c2ae80cc7b805f8827d6748a6bda32d3adaf732` |
+| `xplanet-2.2.3-windows-x64.zip` | `57e0541175b5a20770a497a1e1713829552445c6ebee1b6097a253c20fc80bf9` |
+
+| Target | Verified in a disposable guest | Limits |
+| --- | --- | --- |
+| macOS ARM64 | Homebrew candidate install and test, 2.2.2 upgrade and retained keg, real CSPICE, meteor overlay, five-minute refresh, and wallpaper restoration | The rehearsal used a private tap; publication of the updated public formula is separate. |
+| macOS x86-64 | Sequoia 15.8.3 portable setup without Homebrew, seasonal maps, real CSPICE, five-minute refresh, and wallpaper restoration | Direct guest transfer did not exercise browser-download Gatekeeper. |
+| Linux ARM64 | Debian Trixie, seasonal maps, real CSPICE, meteor and quake overlays, and KDE Plasma 6.3.6 Wayland apply, refresh, and restoration | Single display only; no login service. |
+| Linux x86-64 | Debian Trixie, seasonal maps, absent overlay handling, real CSPICE, and KDE Plasma 6.3.6 Wayland scheduled apply and restoration | Single display; fixed-clock refreshes may produce identical pixels. |
+| Windows ARM64 | Native renderer, stock and seasonal scenes, absent overlay handling, and real CSPICE | No managed wallpaper or public-download SmartScreen test. |
+| Windows x86-64 | Native renderer, stock and seasonal scenes, absent overlay handling, and real CSPICE | No managed wallpaper or public-download SmartScreen test. |
+
+All five portable renderers and the Intel macOS native helper passed the
+release path scan. Both Windows recipes in the build-source supplement
+rebuilt successfully from the release source; the shipped ZIPs retain the
+original guest-tested executables.
+
+
 ## Legacy 1.6 verification reference
 
 The following procedures apply to the C/C++ 1.6 release path, not the Xplanet 2 formulas. The renderer
