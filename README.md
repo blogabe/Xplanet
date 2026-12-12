@@ -159,10 +159,6 @@ If a scene previews correctly but the wallpaper does not appear, check
 does not verify desktop permissions. For missing maps, fonts, or optional
 layers, see [resources and prerequisites](docs/resources.md).
 
-The [offline Santa replay](docs/santa-replay.md) can appear on your live
-Earth desktop or render to a separate file. It is off by default, does not
-edit your scene, and does not fetch live data.
-
 ## Documentation and credits
 
 See the [documentation index](docs/README.md) for setup, scene authoring,

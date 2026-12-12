@@ -26,7 +26,7 @@ REQUIRED = {
     "LICENSE", "LICENSE-NOTICE.md", "README.md", "docs/portable-install.md",
     "docs/asset-credits.md", "scripts/xplanet.sh", "scripts/xp-setup.sh",
     "presenters/linux/PLASMA-WAYLAND.md", "presenters/linux/managed_plasma.py",
-    "docs/santa-replay.md", "scripts/totalmarker/santa_replay.py",
+    "scripts/totalmarker/santa_replay.py",
     "scripts/totalmarker/santa_wallpaper.py", "scripts/lib/xplanet/santa-renderer",
     "config/replays/santa/route.toml",
     "scripts/run-configurator", "scripts/run-totalmarker", "scripts/totalmarker/__main__.py",

@@ -70,7 +70,6 @@ Explore and configure
   preview      Render one custom Earth frame or the active v2 scene
                Legacy preview size: 1920x1080
                Output: output/preview/earth-manual.png
-  santa        Render an opt-in offline Santa replay (see santa --help)
   render       Render the current scene at its configured size
                Output: output/preview/earth-render.png
                TOML only: either command accepts --at YYYY-MM-DDTHH:MM:SSZ

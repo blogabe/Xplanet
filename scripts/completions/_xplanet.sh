@@ -28,7 +28,6 @@ local -a subcommands=(
     'quake:refresh earthquake markers'
     'render:render at the configured size'
     'restart:restart the desktop display'
-    'santa:render the opt-in offline Santa replay'
     'setup:prepare this Xplanet installation'
     'start:start the desktop display'
     'stop:stop the desktop display'

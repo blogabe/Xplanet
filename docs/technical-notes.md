@@ -380,7 +380,6 @@ tracebacks, URLs, and absolute host paths; keep the short diagnostic with a bug 
 ## Retired Santa stub
 
 The retired `run-totalmarker santa` feed command had no live provider.
-The separate [offline Santa replay](santa-replay.md) does not use a provider
-or the retired command's settings. Older configuration keys and saved records are still read for compatibility;
+Older configuration keys and saved records are still read for compatibility;
 a valid pending journal from an older install can still complete recovery.
 The upgrade does not delete saved markers, state, or settings.
