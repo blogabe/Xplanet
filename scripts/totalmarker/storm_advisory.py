@@ -20,7 +20,8 @@ MONTH_YEAR = r"([A-Z]{3})(20[0-9]{2})"
 # The start may omit its calendar date or explicitly include month and year.
 INTERVAL_START = rf"{DAY_TIME}(?:{MONTH_YEAR})?-"
 INTERVAL_END = rf"{DAY_TIME}{MONTH_YEAR}//[ \t]*\r?$"
-ISSUE = re.compile(rf"(?m)\b(REISSUED|ISSUED|CORRECTED)/{INTERVAL_START}{INTERVAL_END}")
+ISSUE_STATUS = r"REISSUED[ \t]+CORRECTED|REISSUED|ISSUED|CORRECTED"
+ISSUE = re.compile(rf"(?m)\b({ISSUE_STATUS})/{INTERVAL_START}{INTERVAL_END}")
 # The December 1 ABPW reissue omitted minutes at both endpoints. Accept
 # this narrower format only in its subject and with an exact WMO start match.
 HOUR_REISSUE = re.compile(
@@ -31,13 +32,13 @@ SUBJECT_ISSUE = re.compile(
     r"(?m)^SUBJ/SIGNIFICANT TROPICAL WEATHER ADVISORY FOR THE "
     rf"({INDIAN_REGION}|WESTERN AND SOUTH\s+PACIFIC OCEANS)/{INTERVAL_START}"
     rf"[ \t]*(?:\r?\n[ \t]*)?{INTERVAL_END}")
-ISSUE_CUE = re.compile(r"\b(?:REISSUED|ISSUED|CORRECTED)"
+ISSUE_CUE = re.compile(rf"\b(?:{ISSUE_STATUS})"
                        r"(?=/|[ \t]+(?:[0-9]{4}|[0-9]{6})Z(?:[A-Z]{3}20[0-9]{2})?-)")
 SUBJECT_CUE = re.compile(r"(?m)^SUBJ/")
 REISSUE_SUBJECT = re.compile(
     r"(?m)^SUBJ/SIGNIFICANT TROPICAL WEATHER ADVISORY FOR THE "
     rf"({INDIAN_REGION}|WESTERN AND SOUTH\s+PACIFIC OCEANS)(?:/|\s+)"
-    r"(REISSUED|ISSUED|CORRECTED)/")
+    rf"({ISSUE_STATUS})/")
 # Basin names and numbering are fixed; the parenthesized geography may wrap once.
 AREA = re.compile(
     r"(?m)^([12])\.\s+(NORTH INDIAN OCEAN AREA|SOUTH INDIAN OCEAN AREA|"
@@ -151,8 +152,11 @@ def _issue_interval(text, kind, rss_issue):
             status, *parts = explicit[0].groups()
         if subject_cues and heading[2] != status:
             raise FeedError(missing_issue)
-        reissued = status == "REISSUED"
-        corrected = status == "CORRECTED"
+        statuses = status.split()
+        if len(statuses) == 2 and not subject_cues:
+            raise FeedError(missing_issue)
+        reissued = "REISSUED" in statuses
+        corrected = "CORRECTED" in statuses
     if region is not None:
         expected_region = ("INDIAN OCEAN" if kind == "abio" else
                            "WESTERN AND SOUTH PACIFIC OCEANS")
@@ -192,7 +196,7 @@ def _issue_interval(text, kind, rss_issue):
     header = headers[0][0]
     header_day, header_hour, header_minute = int(header[:2]), int(header[2:4]), int(header[4:])
     issued = set()
-    starts_early = reissued and kind == "abpw"
+    starts_early = reissued and not corrected and kind == "abpw"
     earliest = start - timedelta(hours=1) if starts_early else start
     months = {(earliest.year, earliest.month), (start.year, start.month),
               (until.year, until.month)}
@@ -209,7 +213,8 @@ def _issue_interval(text, kind, rss_issue):
         elif (earliest <= candidate < start
               and reissue_matches_rss(candidate.timestamp(), rss_issue)):
             issued.add(candidate)
-    if len(issued) != 1 or ((not reissued or hourly) and next(iter(issued)) != start):
+    if len(issued) != 1 or ((not reissued or corrected or hourly)
+                            and next(iter(issued)) != start):
         raise FeedError("Storm JTWC advisory header disagrees with issue time")
     return start.timestamp(), until.timestamp(), issued.pop().timestamp(), reissued
 

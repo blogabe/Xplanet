@@ -55,6 +55,30 @@ class CorrectedAdvisoryTests(Sandbox):
                 with self.assertRaises(FeedError):
                     parse_advisory(body, 'abpw')
 
+    def test_reissued_corrected_uses_correction_guards(self):
+        # JTWC ABPW used this compound subject with a COR header on Dec. 10.
+        # Vary just the status of the existing complete corrected packet.
+        url = JTWC + 'abpwweb.txt'
+        packet = ReceiptPacket(FIXTURE)
+        raw = packet.payloads[url].replace(b'OCEANS CORRECTED/', b'OCEANS REISSUED CORRECTED/')
+        packet.payloads[url] = raw
+        advisory = parse_advisory(raw, 'abpw')
+        self.assertTrue(advisory.reissued)
+        self.assertEqual(advisory.issue_at, advisory.issued_at)
+        self.assertEqual({s.id for s in collect_snapshot(packet, now=AT).storms},
+                         {'IO922026', 'SH962027', 'SH952027'})
+        for body in (
+            raw.replace(b'141300 COR', b'141300'),
+            raw.replace(b'141300 COR', b'141301 COR'),
+            raw.replace(b'141300 COR', b'141259 COR'),
+            raw.replace(b'REISSUED CORRECTED/', b'CORRECTED REISSUED/'),
+            raw.replace(b'REISSUED CORRECTED/', b'REISSUED CORRECTED CORRECTED/'),
+            raw.replace(b'141300Z-150600Z', b'1413Z-1506Z'),
+        ):
+            with self.subTest(sha=hashlib.sha256(body).hexdigest()):
+                with self.assertRaises(FeedError):
+                    parse_advisory(body, 'abpw', rss_issue=('reissued', '14/1259Z'))
+
     def test_clean_root_creates_pair_and_failed_refresh_retains_it(self):
         settings = self.config('StormCheckIntervalSeconds=0\n')
         paths = (settings.storm.marker, settings.storm.arc)
