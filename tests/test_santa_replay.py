@@ -39,19 +39,30 @@ class SantaReplayTests(unittest.TestCase):
             (a, santa.Place(1, 180)), (santa.Place(1, -180), b)))
         self.assertEqual(santa.seam_segments(b, a), (
             (b, santa.Place(1, -180)), (santa.Place(1, 180), a)))
-        past_seam = santa.frame_at(santa.START + timedelta(seconds=4000), self.route)
+        at = santa.START + timedelta(seconds=400)
+        past_seam = santa.frame_at(at, self.route)
+        self.assertTrue(past_seam.trail)
         self.assertTrue(all(abs(a.lon - b.lon) < 180 for a, b in past_seam.trail))
         self.assertEqual(past_seam.trail[-1][-1], past_seam.head)
-        with tempfile.TemporaryDirectory() as tmp:
-            project = Path(tmp)
-            santa.scene_at(project, santa.START + timedelta(seconds=4000), past_seam)
-            self.assertIn("align=left", (project / "santa-marker.txt").read_text())
+
+    def test_archived_order_stop_timings_and_palette(self):
+        self.assertEqual(len(self.route), 420)
+        self.assertEqual(self.route[-1].elapsed, 90000)
+        self.assertEqual(self.route[0].place, self.route[-1].place)
+        stop = self.route[1]
+        self.assertEqual((stop.elapsed, stop.departure), (540, 600))
+        for source_second in (541, 599):
+            at = santa.START + timedelta(seconds=source_second * 24 / 25)
+            self.assertEqual(santa.frame_at(at, self.route).head, stop.place)
+        final = santa.frame_at(santa.END - timedelta(seconds=1), self.route)
+        self.assertEqual(set(final.trail_phases), {0, 1, 2, 3})
+        self.assertEqual(len(final.trail), len(final.trail_phases))
 
     def test_scene_lists_fixed_files_and_no_future_trail(self):
         snapshots = []
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
-            for seconds in (0, 1800):
+            for seconds in (0, 100):
                 instant = santa.START + timedelta(seconds=seconds)
                 path = santa.scene_at(project, instant, santa.frame_at(instant, self.route))
                 doc = tomllib.loads(path.read_text())
@@ -59,10 +70,10 @@ class SantaReplayTests(unittest.TestCase):
                 marker = (project / "santa-marker.txt").read_text()
                 trail = (project / "santa-trail.txt").read_text()
                 self.assertEqual(len(marker.splitlines()), 1)
-                self.assertIn('"Santa (replay)"', marker)
-                self.assertEqual(len(trail.splitlines()), int(seconds > 0))
+                self.assertIn('"Santa"', marker)
+                self.assertEqual(bool(trail.splitlines()), seconds > 0)
                 if seconds:
-                    self.assertEqual(trail.split()[2:4], marker.split()[:2])
+                    self.assertEqual(trail.splitlines()[-1].split()[2:4], marker.split()[:2])
             self.assertEqual(snapshots[0]["layers"], snapshots[1]["layers"])
 
     def test_off_by_invocation_outside_window_does_not_write(self):

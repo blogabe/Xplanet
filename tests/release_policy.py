@@ -8,7 +8,7 @@ SOURCE_PRIVATE_SUFFIXES = {".ini", ".log", ".key", ".pem", ".pyc", ".pyo", ".pyd
 SOURCE_PRIVATE_COMPONENTS = {name.casefold() for name in CLUTTER} | {".tmp", ".cache"}
 MANAGED_DESKTOP_TEMPLATE = "scripts/launchd/local.xplanet.desktop.plist.template"
 LAUNCHD_SOURCE = {"scripts/launchd/README.md", MANAGED_DESKTOP_TEMPLATE}
-SANTA_ROUTE = "config/replays/santa-2026/route.toml"
+SANTA_ROUTE = "config/replays/santa/route.toml"
 PLANETARY_CONFIG = {
     "config/configurator-start.scene.toml",
     "config/replays/voyager-1/mission.toml",

@@ -50,12 +50,6 @@ map families. Under `[maps]` in `config/xplanet.toml`, replace
 ./bin/xp render
 ```
 
-### Offline Santa replay
-
-To render the opt-in seasonal replay with the bundled renderer, see
-[Santa replay](santa-replay.md). It uses a separate scene and does not set
-your wallpaper or register jobs.
-
 ### Show and refresh live markers
 
 Review `config/totalmarker.toml`, then run a chosen refresh, for example

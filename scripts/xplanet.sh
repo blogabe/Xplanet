@@ -70,7 +70,6 @@ Explore and configure
   preview      Render one custom Earth frame or the active v2 scene
                Legacy preview size: 1920x1080
                Output: output/preview/earth-manual.png
-  santa        Render an opt-in offline Santa replay (see santa --help)
   render       Render the current scene at its configured size
                Output: output/preview/earth-render.png
                TOML only: either command accepts --at YYYY-MM-DDTHH:MM:SSZ
@@ -168,7 +167,8 @@ if [[ "${1:-}" == desktop-plasma ]]; then
     [[ "$OSTYPE" == linux* ]] || fail "desktop-plasma requires Linux with Plasma Wayland"
     shift
     plasma_python=$(command -v python3) || fail "desktop-plasma requires Python 3.11 or later"
-    exec "$plasma_python" -B "$project_root/presenters/linux/managed_plasma.py" "$@"
+    PYTHONPATH="$script_dir" XPLANET_SANTA_ROOT="$project_root" \
+        exec "$plasma_python" -B "$project_root/presenters/linux/managed_plasma.py" "$@"
 fi
 
 if (( $# > 1 )) && [[ "$1" != setup && "$1" != health && "$1" != log-trim && "$1" != log-view && "$1" != config && "$1" != diagnostics && "$1" != install && "$1" != update && "$1" != aurora && "$1" != cleanup && "$1" != restart && "$1" != preview && "$1" != render ]]; then

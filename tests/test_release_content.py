@@ -107,7 +107,7 @@ class ReleaseContentTests(unittest.TestCase):
         for mode in ("120000", "160000", "100755"):
             with self.subTest(mode=mode), self.assertRaisesRegex(RuntimeError, "unsafe source entry"):
                 release.check_source_paths({route: mode + " blob " + "0" * 40})
-        for path in ("config/replays/santa-2026/personal.toml",
+        for path in ("config/replays/santa/personal.toml",
                      "config/replays/santa-2027/route.toml"):
             with self.subTest(path=path), self.assertRaisesRegex(RuntimeError, "unsafe source entry"):
                 release.check_source_paths({path: "100644 blob " + "0" * 40})

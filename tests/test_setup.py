@@ -673,7 +673,6 @@ class SetupTests(Sandbox):
                 (b"xplanet.sh --he", b"xplanet.sh --help"),
                 (b"xplanet.sh hel", b"xplanet.sh help"),
                 (b"xplanet.sh desk", b"xplanet.sh desktop-plasma"),
-                (b"xplanet.sh sant", b"xplanet.sh santa"),
                 (b"xplanet.sh config --scene /bin/zs", b"xplanet.sh config --scene /bin/zsh"),
                 (b"xplanet.sh config --renderer /bin/zs", b"xplanet.sh config --renderer /bin/zsh"),
                 (b"./scripts/xplanet.sh setup --check-handoff /bin/zs",
@@ -681,6 +680,9 @@ class SetupTests(Sandbox):
             ):
                 os.write(master, prefix + b"\t\x07")
                 read_until(b"REPORT:" + expanded + b" :ENDMARK")
+            # The seasonal command runs when named explicitly, not via discovery.
+            os.write(master, b"xplanet.sh sant\t\x07")
+            read_until(b"REPORT:xplanet.sh sant:ENDMARK")
         finally:
             process.kill()
             process.wait()
