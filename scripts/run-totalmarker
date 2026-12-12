@@ -95,6 +95,10 @@ select_python() {
 
 python_bin=$(select_python)
 case "${1:-}" in
+    --santa-wallpaper)
+        shift
+        exec "$python_bin" -P -s -B "$script_dir/totalmarker/santa_wallpaper.py" "$@"
+        ;;
     --santa-replay)
         shift
         exec "$python_bin" -P -s -B "$script_dir/totalmarker/santa_replay.py" "$@"

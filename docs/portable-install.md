@@ -53,8 +53,9 @@ map families. Under `[maps]` in `config/xplanet.toml`, replace
 ### Offline Santa replay
 
 To render the opt-in seasonal replay with the bundled renderer, see
-[Santa replay](santa-replay.md). It uses a separate scene and does not set
-your wallpaper or register jobs.
+[Santa replay](santa-replay.md). The foreground command writes a separate
+image. You can also [enable it on your existing desktop](santa-replay.md#on-the-normal-desktop)
+without registering a job.
 
 ### Show and refresh live markers
 

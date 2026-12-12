@@ -159,8 +159,9 @@ If a scene previews correctly but the wallpaper does not appear, check
 does not verify desktop permissions. For missing maps, fonts, or optional
 layers, see [resources and prerequisites](docs/resources.md).
 
-The [offline Santa replay](docs/santa-replay.md) is an opt-in file render for
-Christmas Eve. It does not change your desktop scene or fetch live data.
+The [offline Santa replay](docs/santa-replay.md) can appear on your live
+Earth desktop or render to a separate file. It is off by default, does not
+edit your scene, and does not fetch live data.
 
 ## Documentation and credits
 

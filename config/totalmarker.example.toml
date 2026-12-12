@@ -202,3 +202,9 @@ trail = [-30, 30, 5]
 # transparent = [0, 0, 0]
 # altcirc = 0
 # align = "Above"
+
+
+[santa_replay]
+# Optional offline Santa overlay on the normal live Earth desktop.
+# The bundled route replays Dec 24 10:00 UTC to Dec 25 10:00 UTC in 2026.
+enabled = false

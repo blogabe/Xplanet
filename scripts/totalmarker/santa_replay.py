@@ -21,7 +21,7 @@ END = datetime(2026, 12, 25, 10, tzinfo=UTC)
 DURATION = 24 * 60 * 60
 FRAME_INTERVAL = 60
 WIDTH, HEIGHT = 1440, 720
-ROUTE = Path("config/replays/santa-2026/route.toml")
+ROUTE = Path("config/replays/santa/route.toml")
 WORLD = Path("maps/world/world.200412.3x5400x2700.png")
 HEAD = ' "Santa (replay)" align={align} symbolsize=6 color=0xffecb3 fontsize=24\n'
 TRAIL = " color=0xff9e78 thickness=2\n"
@@ -144,7 +144,7 @@ def prepare(project: Path, assets: Path) -> None:
     shutil.copyfile(assets / WORLD, project / "earth.png")
 
 
-def scene_at(project: Path, instant: datetime, frame: Frame) -> Path:
+def write_overlays(project: Path, frame: Frame) -> None:
     # Keep the label inward near the right seam rather than wrapping it.
     align = "left" if frame.head.lon > 90 else "right"
     (project / "santa-marker.txt").write_text(
@@ -154,6 +154,10 @@ def scene_at(project: Path, instant: datetime, frame: Frame) -> Path:
         "".join(coordinates(a) + " " + coordinates(b) + TRAIL for a, b in frame.trail),
         encoding="ascii",
     )
+
+
+def scene_at(project: Path, instant: datetime, frame: Frame) -> Path:
+    write_overlays(project, frame)
     scene = project / "scene.toml"
     scene.write_text(SCENE.format(
         utc=utc(instant).isoformat(timespec="seconds").replace("+00:00", "Z"),

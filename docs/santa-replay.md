@@ -28,8 +28,8 @@ For one still during the window, omit `--watch`; the still is kept.
 An inactive one-shot call writes nothing. After the window, even
 `--watch` exits without writing anything.
 
-There is no wallpaper change, background job, date override, or change
-to your selected scene. This replay uses its own scene, marker, and arc
+The foreground command does not change the wallpaper, start a background
+job, override the date, or change your selected scene. This replay uses its own scene, marker, and arc
 files, and leaves your existing TotalMarker setup alone.
 
 Windows archives also include the replay inputs and script. The direct
@@ -40,6 +40,27 @@ renderer, without installing `xp` or enabling wallpaper integration:
 py -3 .\scripts\totalmarker\santa_replay.py --output-dir "$HOME\Santa-Replay" --watch
 ```
 
-The fixed route in [route.toml](../config/replays/santa-2026/route.toml) was
+The fixed route in [route.toml](../config/replays/santa/route.toml) was
 authored for Xplanet and is not a copy of a public tracker. It is used
 to generate ordinary renderer marker and arc files.
+
+
+## On the normal desktop
+
+For the managed macOS desktop or the `xp desktop-plasma` loop, add this
+to your existing `config/totalmarker.toml`:
+
+```toml
+[santa_replay]
+enabled = true
+```
+
+It is off by default. Restart the existing desktop session after first
+enabling it. The macOS feature uses the configured TotalMarker Python
+3.11+ and the default one-shot transport. Fixed, reviewed, reactive,
+and explicitly warm scenes keep their exact inputs. The regular Earth wallpaper shows the original
+offline replay only during the window above. It uses the existing redraw
+interval, not a separate job. The head and traveled trail are generated
+per frame from the same bundled route as the foreground preview. No
+marker or arc files need to be added to the user's scene, and neither
+the authored scene nor its settings are changed.
