@@ -360,6 +360,42 @@ verified a clean install and `brew test` from the public source, the upgrade
 from standard 2.2.0, and the switch from the retired CSPICE formula, including
 rollback and return to the new keg. Both retained executable hashes matched.
 
+#### Published 2.2.4
+
+[Renderer](https://github.com/blogabe/xplanet-renderer/releases/tag/v2.2.4)
+and [Xplanet](https://github.com/blogabe/Xplanet/releases/tag/v2.2.4),
+published December 12, 2026 Pacific. Public tags resolve to renderer
+`9cd1a39bb897ccf9e04495c75bf890fd65eb5d2d` and launcher
+`fd76645a100531db1eb74dafb0db18d9a545b8a1`. Their trees match the qualified
+[renderer](https://github.com/blogabe/xplanet-renderer/actions/runs/49038926884)
+and [launcher](https://github.com/blogabe/Xplanet/actions/runs/49038898233)
+CI inputs. Only provenance and matching manifest rows changed in the
+portable packages. Every final executable passed the build-path scan.
+Both Windows source recipes rebuilt independently. All seven assets
+were downloaded anonymously and matched the published manifests.
+
+| Asset | SHA-256 |
+| --- | --- |
+| `xplanet-2.2.4-linux-arm64.tar.gz` | `3648d551a68266fa18a05945ecaeb5446f40f3c037548b3111ab44ced8696b3d` |
+| `xplanet-2.2.4-linux-x64.tar.gz` | `7a35e90ed19a915a6c0a1debf5a4890c065cd5188983da5c2d8387f4079ef610` |
+| `xplanet-2.2.4-macos-x86_64.tar.gz` | `5c7225a49cb93923d07c309cd27befc321c73a02b7154707e1da13364551b37f` |
+| `xplanet-2.2.4-source.tar.gz` | `5db65704ac06a59a2d5e7b87f0a8700bf789035f3fcb0b60cd0803be58fd8d3a` |
+| `xplanet-2.2.4-windows-arm64.zip` | `96cac6c68195a4c1f34cfc25b12ae921e90e8f75b7af6ee01d553824af7a1ea3` |
+| `xplanet-2.2.4-windows-build-source.tar.gz` | `7e1790839d969e826a39eb18097cbca4665f970f1c44854edd5b7214b248cf94` |
+| `xplanet-2.2.4-windows-x64.zip` | `5a9fc896035bfd02f8a4fbee6118e69b2264593b043b1b88ff21826ebd0df5b9` |
+
+
+| Target | Qualification |
+| --- | --- |
+| macOS Apple silicon | Clean Homebrew candidate install, formula test, real SPK, accent pixels, and live refresh with wallpaper restoration. |
+| macOS Intel | Separate no-Homebrew install on Sequoia, stock and real-SPK renders, accent pixels, and live refresh with restoration. |
+| Linux ARM64 and x64 | Package inventories, companion maps, real SPK, accent pixels, and Plasma Wayland refresh with restoration. |
+| Windows ARM64 and x64 | Native command-line renders, companion maps, real SPK, and explicit size precedence. No managed wallpaper claim. |
+
+The platform support guide, management guide, and example TOML match the
+qualified launcher tree in every portable package. Browser-download
+Gatekeeper and SmartScreen prompts were not exercised.
+
 ## Legacy 1.6 verification reference
 
 The following procedures apply to the C/C++ 1.6 release path, not the Xplanet 2 formulas. The renderer
