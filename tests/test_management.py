@@ -335,11 +335,16 @@ class ManagementTests(Sandbox):
         keg = self.base / 'xp2-keg'
         (keg / 'bin').mkdir(parents=True)
         (keg / 'libexec/bin').mkdir(parents=True)
+        fonts = keg / 'libexec/share/xplanet/fonts'
+        fonts.mkdir(parents=True)
+        (fonts / 'FreeMonoBold.ttf').write_bytes(b'mock font')
         self.write_script(keg / 'libexec/bin/xplanet2',
-                          '[ "$1" = --scene-size ] || exit 19\n'
-                          'grep -q "^optional_markers" "$2" || exit 19\n'
+                          '[ "$1" = --validate ] && [ "$2" = --scene ] && '
+                          '[ "$4" = --project-root ] || exit 19\n'
+                          'grep -q "^accent_size_offset = 4$" "$3" && '
+                          'grep -q "fontrole=accent$" "$5/markers/accent" || exit 19\n'
                           'echo renderer-preflight >> "$TRACE"\n'
-                          'echo 64x64\n')
+                          'echo \'{"valid":true,"diagnostics":[]}\'\n')
         self.write_script(keg / 'libexec/bin/xplanet-desktop', 'exit 0\n')
         (keg / 'bin/xplanet2').symlink_to('../libexec/bin/xplanet2')
         (keg / 'INSTALL_RECEIPT.json').write_text(

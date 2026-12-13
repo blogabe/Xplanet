@@ -1003,6 +1003,15 @@ for `aurora` refresh results and forecast timestamps.
 
 ### Homebrew install and upgrade
 
+The launcher that writes accent labels needs xplanet2 2.2.4 or later.
+Install checks both the scene setting and a marker row before setup.
+If start, restart, or preview reports an older renderer, run
+`xp diagnostics` to identify the selected executable. For the canonical
+Homebrew formula, run `brew update && brew upgrade blogabe/xplanet/xplanet2`,
+then confirm the selected version before retrying. On Intel or Linux,
+use the matching complete archive. Existing wallpaper jobs are not
+stopped when the version check fails.
+
 From a fresh checkout on Apple silicon with macOS Sequoia (15) or later,
 install the standard Xplanet 2 package:
 

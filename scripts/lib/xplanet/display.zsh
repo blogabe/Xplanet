@@ -169,6 +169,10 @@ v2_render_preview() (
         at="$2"
     fi
     v2_desktop_command "$at"
+    local report
+    if report=$(LC_ALL=C "$XPLANET_BIN" -version 2>/dev/null); then
+        v2_check_accent_renderer_version "$report" "${XPLANET_BIN:A}"
+    fi
     prepare_preview_output "$filename"
     local directory="$project_root/output/preview"
     local output="$directory/$filename"
@@ -291,6 +295,9 @@ desktop_bind_layer() {
         fail "$REPLY; ${1:-the desktop job was left unchanged}"
     XPLANET_BIN=${XPLANET_BIN:A}
     XPLANET_DESKTOP_HELPER="$REPLY"
+    if [[ -n "${V2_POLICY_BIN:-}" ]]; then
+        v2_check_accent_renderer_version "$desktop_renderer_report" "$XPLANET_BIN"
+    fi
     if [[ -n "${V2_PLACEMENT:-}" ]]; then
         local capabilities
         capabilities=$(desktop_helper_capabilities "$XPLANET_DESKTOP_HELPER") &&

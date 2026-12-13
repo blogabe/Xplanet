@@ -123,7 +123,7 @@ install_select_python() {
 # scenes this launcher uses. Exercise only the parser before setup creates any
 # configuration, selects Python or starts a job. Do not upgrade behind the user.
 install_v2_scene_preflight() (
-    local renderer=$1 formula=$2 scratch size choice=--homebrew-v2
+    local renderer=$1 formula=$2 scratch executable="${1:A}" choice=--homebrew-v2
     [[ "$formula" != */xplanet2-cspice ]] || choice=--homebrew-v2-cspice
     scratch=$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/xplanet-install-scene.XXXXXXXX") ||
         install_failed 'Could not create a temporary compatibility scene.'
@@ -132,6 +132,10 @@ install_v2_scene_preflight() (
     trap 'exit 143' TERM
     trap 'exit 129' HUP
     scratch=${scratch:A}
+    mkdir -- "$scratch/markers" "$scratch/fonts" &&
+        /bin/cp -- "${executable:h:h}/share/xplanet/fonts/FreeMonoBold.ttf" "$scratch/fonts/" &&
+        print -r -- '0 0 "Accent" color=0xffffff fontrole=accent' > "$scratch/markers/accent" ||
+        install_failed 'Could not stage the compatibility marker and packaged font.'
     cat > "$scratch/compatibility.toml" <<'SCENE' ||
 schema_version = 1
 [target]
@@ -143,15 +147,26 @@ utc = "2026-11-25T12:00:00Z"
 [maps]
 solid_rgb = [40, 90, 120]
 [layers]
-optional_markers = ["markers/optional"]
+markers = ["markers/accent", "markers/absent"]
+[label]
+font = "fonts/FreeMonoBold.ttf"
+offset = "+10-10"
+color_rgb = [255, 255, 255]
+size = 14
+accent_size_offset = 4
 [output]
 width = 64
 height = 64
 SCENE
         install_failed 'Could not write a temporary compatibility scene.'
-    if ! size=$("$renderer" --scene-size "$scratch/compatibility.toml" --project-root "$scratch") ||
-       [[ "$size" != 64x64 ]]; then
-        install_failed "The installed ${formula:t} cannot read scenes required by this launcher. No setup files or jobs were changed. Run 'brew update && brew upgrade $formula', then run './scripts/xplanet.sh install $choice' from this checkout."
+    # Scene-size checks TOML only; validation also parses the marker row.
+    local report
+    if ! report=$("$renderer" --validate --scene "$scratch/compatibility.toml" --project-root "$scratch") ||
+       [[ ! "$report" =~ '"valid"[[:space:]]*:[[:space:]]*true' ]]; then
+        local advice="Run 'brew update && brew upgrade $formula', then run './scripts/xplanet.sh install $choice' from this checkout."
+        [[ "$choice" != --homebrew-v2-cspice ]] ||
+            advice='Follow Switch Homebrew variants in docs/management.md and use the canonical xplanet2 formula.'
+        install_failed "The installed ${formula:t} cannot validate the accent-label scene required by this launcher. Use xplanet2 2.2.4 or later. No setup files or jobs were changed. $advice"
     fi
 )
 

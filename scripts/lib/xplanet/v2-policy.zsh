@@ -69,6 +69,23 @@ v2_policy_binary() {
     REPLY="$found"
 }
 
+# Refuse known incompatible release versions before display side effects.
+# Unrecognized version reports are not evidence of support; the normal scene
+# and presenter validation still applies. Keep update and diagnostics usable.
+v2_check_accent_renderer_version() {
+    local report=$1 executable=$2 first version advice
+    first=${report%%$'\n'*}
+    [[ "$first" =~ '^Xplanet (2[.]([01][.][0-9]+|2[.][0-3]))([[:space:]]|$)' ]] || return 0
+    version=$match[1]
+    advice='Use the matching complete Xplanet archive or select a renderer at 2.2.4 or later, then retry.'
+    if [[ "$executable" == */Cellar/xplanet2-cspice/* ]]; then
+        advice='Follow Switch Homebrew variants in docs/management.md to replace the retired xplanet2-cspice formula, then retry.'
+    elif [[ "$executable" == */Cellar/xplanet2/* ]]; then
+        advice="Run 'brew update && brew upgrade blogabe/xplanet/xplanet2', then retry. Use 'xp diagnostics' if the launcher still selects the old binary."
+    fi
+    fail "renderer $version ($executable) does not support this launcher's accent labels; xplanet2 2.2.4 or later is required. $advice"
+}
+
 v2_desktop_requested() {
     local file
     for file in config/xplanet.toml config/launcher.toml; do
