@@ -242,6 +242,7 @@ class DesktopTransportTests(unittest.TestCase):
             "with open(os.environ['MOCK_V2_CALLS'], 'a') as stream:\n"
             "    stream.write(json.dumps(args) + '\\n')\n"
             "if args == ['-version']:\n"
+            "    print(os.environ.get('MOCK_V2_VERSION', 'Xplanet 2.2.4 (Rust renderer; TOML runtime)'))\n"
             "    print('Frame pipe: 1')\n"
             "    print(os.environ['MOCK_V2_CAPABILITIES'])\n"
             "elif args[0] == '--launcher-policy-v1':\n"
@@ -706,6 +707,20 @@ desktop_trial_frame 1 "$2"
         self.assertEqual((job.read_bytes(), plist.read_bytes(), plist.stat().st_ino), saved)
         self.assertEqual((self.root / "output/preview/earth-render.png").read_bytes(), old_output)
         self.assertFalse(invoked.exists())
+
+    def test_old_v2_refuses_before_preview_or_desktop_changes(self):
+        self.prepare_v2()
+        (self.root / "config/xplanet.toml").write_text("fixture")
+        for command in ("preview", "render", "start", "restart"):
+            with self.subTest(command=command):
+                result = self.invoke_with_args(command, MOCK_V2_VERSION="Xplanet 2.2.3 (Rust renderer; TOML runtime)")
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn("2.2.4 or later is required", result.stderr)
+                self.assertIn("matching complete Xplanet archive", result.stderr)
+        self.assertEqual(self.records(), [])
+        self.assertFalse((self.root / "output/preview").exists())
+        self.assertFalse((self.root / ".state/xplanet/renderer.path").exists())
+        self.assertNotIn("--frame-pipe", [a[0] for a in self.v2_argv()])
 
     def test_v2_rejects_an_unknown_policy_version_before_rendering(self):
         self.prepare_v2()

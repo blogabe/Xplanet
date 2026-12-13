@@ -19,15 +19,20 @@ class LauncherInstallTests(Sandbox):
         self.v2_prefix = self.base / "opt" / formula_name
         (self.v2_prefix / "libexec/bin").mkdir(parents=True)
         (self.v2_prefix / "bin").mkdir()
+        fonts = self.v2_prefix / "libexec/share/xplanet/fonts"
+        fonts.mkdir(parents=True)
+        (fonts / "FreeMonoBold.ttf").write_bytes(b"mock font")
         self._script(self.v2_prefix / "libexec/bin/xplanet2", '''#!/bin/sh
-if [ "$1" = --scene-size ]; then
-    grep -q '^optional_markers = ' "$2" || exit 89
+if [ "$1" = --validate ] && [ "$2" = --scene ] && [ "$4" = --project-root ]; then
+    grep -q '^accent_size_offset = 4$' "$3" &&
+        grep -q '^markers = .*"markers/accent".*"markers/absent"' "$3" &&
+        grep -q 'fontrole=accent$' "$5/markers/accent" || exit 89
     printf 'scene parser checked\n' >> "$TM_TRACE"
-    if [ "${TM_OLD_V2:-}" = 1 ]; then
-        echo 'invalid scene TOML: unknown field optional_markers' >&2
-        exit 2
-    fi
-    printf '%s\n' 64x64
+    case "${TM_OLD_V2:-}" in
+        offset) printf '%s\n' '{"valid":false,"diagnostics":[{"code":"invalid_toml"}]}'; exit 2 ;;
+        marker) printf '%s\n' '{"valid":false,"diagnostics":[{"code":"invalid_marker"}]}'; exit 0 ;;
+    esac
+    printf '%s\n' '{"valid":true,"diagnostics":[]}'
 fi
 ''')
         self._script(self.v2_prefix / "libexec/bin/xplanet-desktop", "#!/bin/sh\nexit 0\n")
@@ -174,12 +179,11 @@ esac
         (self.config / "launcher.toml").unlink()
         for name in ("xp.def", "xp.conf"):
             (self.config / name).unlink(missing_ok=True)
-        self.environment["TM_OLD_V2"] = "1"
+        self.environment["TM_OLD_V2"] = "offset"
         result = self.run_install_v2("--homebrew-v2-cspice")
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        self.assertIn("unknown field optional_markers", result.stderr)
-        self.assertIn("brew update && brew upgrade blogabe/xplanet/xplanet2-cspice",
-                      result.stderr)
+        self.assertIn("xplanet2 2.2.4 or later", result.stderr)
+        self.assertIn("Switch Homebrew variants", result.stderr)
         self.assertIn("Keeping the installed renderer", result.stdout)
         calls = self.trace.read_text().splitlines()
         self.assertIn("scene parser checked", calls)
@@ -187,6 +191,20 @@ esac
         self.assertFalse(any(call.startswith(("setup ", "brew upgrade ", "brew reinstall "))
                              for call in calls))
         self.assertFalse((self.config / "launcher.toml").exists())
+
+    def test_marker_validation_refuses_even_with_successful_exit(self):
+        self.prepare_managed_v2_install()
+        self.assertEqual(self.run_install_v2().returncode, 0)
+        self.trace.unlink()
+        self.environment["TM_OLD_V2"] = "marker"
+        result = self.run_install_v2()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("cannot validate the accent-label scene", result.stderr)
+        self.assertIn("brew upgrade blogabe/xplanet/xplanet2", result.stderr)
+        calls = self.trace.read_text().splitlines()
+        self.assertIn("scene parser checked", calls)
+        self.assertNotIn("brew install python", calls)
+        self.assertFalse(any(call.startswith("setup ") for call in calls))
 
     def test_managed_v2_refuses_outside_binary_or_shared_presenter(self):
         for invalid in ("outside binary", "shared presenter"):
