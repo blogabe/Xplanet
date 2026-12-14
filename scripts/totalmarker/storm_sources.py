@@ -28,6 +28,7 @@ from .storm_model import (ForecastPoint, Storm, StormSnapshot, TrackPoint,
 
 NHC_INDEX = "https://www.nhc.noaa.gov/CurrentStorms.json"
 JTWC_RSS = "https://www.metoc.navy.mil/jtwc/rss/jtwc.rss"
+JTWC_RSS2_NAMESPACE = "http://backend.userland.com/rss2"
 NHC_ATCF = "https://ftp.nhc.noaa.gov/atcf/"
 JTWC_ADVISORIES = {"abpw": "abpwweb.txt", "abio": "abioweb.txt"}
 PROVIDER_GROUPS = {"nhc": frozenset({"nhc"}),
@@ -219,7 +220,14 @@ def parse_jtwc_rss(body):
         root = parse_xml(body)
     except ET.ParseError:
         raise FeedError("Storm JTWC RSS is invalid XML") from None
-    if root.tag != "rss":
+    if root.tag == "rss":
+        namespaces = None
+    elif (root.tag == f"{{{JTWC_RSS2_NAMESPACE}}}rss"
+          and root.get("version") == "2.0"):
+        # JTWC can publish RSS 2.0 with a default XML namespace. Interpret
+        # only exact RSS tags in that namespace, not arbitrary local names.
+        namespaces = {"": JTWC_RSS2_NAMESPACE}
+    else:
         raise FeedError("Storm JTWC RSS root is invalid")
     titles = {
         "Current Northwest Pacific/North Indian Ocean* Tropical Systems": "north",
@@ -235,12 +243,12 @@ def parse_jtwc_rss(body):
         "Ocean, Central/Eastern Pacific, or Southern Hemisphere at this time.")
     items = {}
     advisories = None
-    for item in root.findall("./channel/item"):
-        title = item.findtext("title", "").strip()
+    for item in root.findall("./channel/item", namespaces):
+        title = item.findtext("title", "", namespaces).strip()
         if title == "Current Significant Tropical Weather Advisories":
             if advisories is not None:
                 raise FeedError("Storm JTWC RSS duplicates significant advisories")
-            description = item.findtext("description")
+            description = item.findtext("description", namespaces=namespaces)
             if description is None:
                 raise FeedError("Storm JTWC RSS lacks significant advisory links")
             anchors = _Anchors()
@@ -263,10 +271,10 @@ def parse_jtwc_rss(body):
         if " ".join(title.split()) == worldwide_empty_title:
             if items:
                 raise FeedError("Storm JTWC RSS duplicates a coverage category")
-            description = item.findtext("description", "")
+            description = item.findtext("description", "", namespaces)
             if " ".join(description.split()) != worldwide_empty_description:
                 raise FeedError("Storm JTWC RSS does not confirm worldwide empty warnings")
-            date = _http_stamp(item.findtext("pubDate"))
+            date = _http_stamp(item.findtext("pubDate", namespaces=namespaces))
             items.update(north=(date, []), south=(date, []))
             continue
         if title not in titles:
@@ -274,8 +282,8 @@ def parse_jtwc_rss(body):
         category = titles[title]
         if category in items:
             raise FeedError("Storm JTWC RSS duplicates a coverage category")
-        date = _http_stamp(item.findtext("pubDate"))
-        description = item.findtext("description")
+        date = _http_stamp(item.findtext("pubDate", namespaces=namespaces))
+        description = item.findtext("description", namespaces=namespaces)
         if description is None:
             raise FeedError("Storm JTWC RSS category lacks a description")
         links = _Anchors()
