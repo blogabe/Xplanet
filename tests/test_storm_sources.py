@@ -17,7 +17,7 @@ from totalmarker.features.storm import (run, _SourceCapture, REJECT_CAPTURE,
 from totalmarker.http import Response
 from totalmarker.labels import legacy_time
 from totalmarker.state import StormPublisher, load_state, recover_pending
-from totalmarker.storm_sources import (collect_snapshot, NHC_ATCF, NHC_INDEX,
+from totalmarker.storm_sources import (collect_provider, collect_snapshot, NHC_ATCF, NHC_INDEX,
                                        JTWC_RSS, _fresh_advisory, parse_jtwc_rss,
                                        parse_jtwc_warning, parse_jtwc_formation_alert, parse_jtwc_kmz, parse_nhc_best,
                                        _jtwc_url,
@@ -142,6 +142,41 @@ class StormSourcesTests(Sandbox):
             "nhc", "jtwc_west", "jtwc_indian", "jtwc_south"})
         self.assertIn(b'"Invest 96A"', marker)
         self.assertNotIn(b'   4.00   57.00', arc)
+
+    def test_jtwc_rss2_default_namespace_preserves_snapshot(self):
+        baseline = MappedFetcher()
+        namespaced = MappedFetcher()
+        plain = baseline.payloads[JTWC_RSS]
+        rss = plain.replace(b'<rss version="2.0">',
+                            b'<rss version="2.0" xmlns="http://backend.userland.com/rss2">', 1)
+        self.assertNotEqual(rss, plain)
+        namespaced.payloads[JTWC_RSS] = rss
+        self.assertEqual(parse_jtwc_rss(rss), parse_jtwc_rss(plain))
+        self.assertEqual(collect_snapshot(namespaced, now=NOW),
+                         collect_snapshot(baseline, now=NOW))
+        self.assertEqual(namespaced.calls, baseline.calls)
+        settings = self.config("StormCheckIntervalSeconds=0\n")
+        published = run(self.fs, settings, fetcher=namespaced, now=NOW)
+        self.assertEqual((published.outcome, published.count), ("changed", 5))
+        self.assertIn(b'"Champi"', self.fs.read(settings.storm.marker))
+        self.assertNotIn(b"color=Red", self.fs.read(settings.labels))
+
+    def test_jtwc_rss2_namespace_does_not_widen_allowed_sources_or_freshness(self):
+        fetcher = MappedFetcher()
+        rss = fetcher.payloads[JTWC_RSS].replace(
+            b'<rss version="2.0">', b'<rss version="2.0" xmlns="http://backend.userland.com/rss2">', 1)
+        for rejected in (rss.replace(b"http://backend.userland.com/rss2", b"https://example.invalid/rss2"),
+                         rss.replace(b'version="2.0"', b'version="1.0"', 1)):
+            with self.assertRaisesRegex(FeedError, "RSS root is invalid"):
+                parse_jtwc_rss(rejected)
+        with self.assertRaisesRegex(FeedError, "lacks worldwide coverage"):
+            parse_jtwc_rss(rss.replace(b"<channel>", b'<channel xmlns="">', 1))
+        with self.assertRaisesRegex(FeedError, "outside official JTWC products"):
+            parse_jtwc_rss(rss.replace(JTWC.encode(), b"https://example.invalid/jtwc/products/", 1))
+        fetcher.payloads[JTWC_RSS] = rss
+        with self.assertRaisesRegex(FeedError, "jtwc_west RSS is stale"):
+            collect_provider("jtwc", fetcher, now=NOW + 13 * 3600)
+        self.assertEqual(fetcher.calls, [JTWC_RSS])
 
     def test_nhc_stale_or_past_forecast_fails_and_keeps_last_good_files(self):
         path = NHC_ATCF + "aid_public/aep212026.dat.gz"
