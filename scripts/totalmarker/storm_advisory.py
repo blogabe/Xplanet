@@ -311,6 +311,9 @@ def _final_warning_codes(cyclone, text):
 def parse_advisory(raw, kind, *, rss_issue=None):
     if kind not in AREAS:
         raise FeedError("Storm JTWC advisory region is unsupported")
+    # JTWC has published numeric ranges with a UTF-8 en dash in remarks.
+    # Normalize only that punctuation; the rest of the wire format stays ASCII.
+    raw = re.sub(rb"(?<=[0-9])\xe2\x80\x93(?=[0-9])", b"-", raw)
     try:
         text = raw.decode("ascii")
     except UnicodeError:

@@ -40,3 +40,6 @@ tests/fixtures/storm/live-20261208-mislabeled-predecessor/nhc-current.json -text
 
 # The mission manifest validates these bytes before playback.
 config/replays/voyager-1/trajectory.tsv -text
+
+# Preserve the captured advisory with a UTF-8 en dash byte for byte.
+tests/fixtures/storm/live-20261220-en-dash/abpwweb.txt -text -whitespace
