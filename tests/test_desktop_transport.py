@@ -422,7 +422,7 @@ class DesktopTransportTests(unittest.TestCase):
         self.assertEqual(stopped.returncode, 0, stopped.stderr)
         self.assertFalse(base.exists())
 
-    def test_live_santa_handoff_accepts_the_actual_presenter_renderer(self):
+    def test_live_overlay_handoff_accepts_the_actual_presenter_renderer(self):
         (self.root / "config/xplanet.toml").write_text("fixture")
         config = self.root / "config/totalmarker.toml"
         # Use the shipped settings probe, not a second copy of its logic.
@@ -437,14 +437,18 @@ class DesktopTransportTests(unittest.TestCase):
         alt = self.fixture.desktop_bin / "launchctl.alt.json"
         wrapper = self.root / "scripts/lib/xplanet/santa-renderer"
 
-        for enabled, active, retired, renderer in (
-            (True, alt, base, wrapper),
-            (False, base, alt, self.package),
-            (True, alt, base, self.package),
+        for santa, meteors, warm, active, retired, renderer in (
+            (True, False, False, alt, base, wrapper),
+            (False, True, False, base, alt, wrapper),
+            (False, False, False, alt, base, self.package),
+            (True, False, True, base, alt, self.package),
         ):
-            with self.subTest(enabled=enabled, renderer=renderer.name):
-                config.write_text(f"[santa]\nenabled = {str(enabled).lower()}\n")
-                if enabled and renderer == self.package:
+            with self.subTest(santa=santa, meteors=meteors, warm=warm):
+                config.write_text(
+                    f"[santa]\nenabled = {str(santa).lower()}\n"
+                    f"[meteor_showers]\nenabled = {str(meteors).lower()}\n"
+                )
+                if warm:
                     self.fixture.environment["MOCK_V2_ROWS"] = (
                         "scene\tconfig/xplanet.toml\nlive\ttrue\ntransport\twarm-png\n"
                     )
