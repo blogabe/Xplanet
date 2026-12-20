@@ -366,6 +366,19 @@ desktop_configure_helper_transport() {
     fi
 }
 
+# The presenter reports the executable it was handed, which may be the
+# seasonal wrapper. Call after resolving the actual helper transport.
+desktop_frame_renderer() {
+    REPLY="$XPLANET_BIN"
+    # Only a plain live v2 scene can get a runtime overlay. Reviewed/fixed,
+    # reactive, and warm scenes keep their original inputs.
+    if [[ "${V2_LIVE:-}" == true && -z "${V2_REVIEW_ROOT:-}${V2_REACTIVE:-}" &&
+          -z "${XPLANET_V2_WARM:-}" && -f "$project_root/config/totalmarker.toml" ]] &&
+        "$script_dir/run-totalmarker" --santa-wallpaper --desktop-overlay-enabled; then
+        REPLY="$script_dir/lib/xplanet/santa-renderer"
+    fi
+}
+
 # Run the same native display plan and transport off-screen for a restart.
 # Use no small-frame fallback: it can omit marker fonts and label layout.
 desktop_trial_displays() (
@@ -734,7 +747,12 @@ _stop_xplanet() {
 desktop_handoff_transaction() (
     local incumbent=$1 incumbent_info=$2 incumbent_root=$3
     local candidate=local.xplanet.desktop.alt token desktop_label
-    local expected_renderer=${XPLANET_BIN:A} expected_scene=${V2_REACTIVE:-${V2_SCENE:-}}
+    local expected_renderer expected_scene=${V2_REACTIVE:-${V2_SCENE:-}}
+    expected_renderer=$(
+        desktop_configure_helper_transport
+        desktop_frame_renderer
+        print -r -- "$REPLY"
+    ) || fail "could not resolve the renderer for desktop handoff"
     [[ "$expected_renderer" == /* && "$expected_scene" == /* ]] ||
         fail "no verified renderer or scene for desktop handoff"
     [[ "$incumbent" == "$candidate" ]] && candidate=local.xplanet.desktop

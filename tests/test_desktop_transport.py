@@ -422,6 +422,45 @@ class DesktopTransportTests(unittest.TestCase):
         self.assertEqual(stopped.returncode, 0, stopped.stderr)
         self.assertFalse(base.exists())
 
+    def test_live_overlay_handoff_accepts_the_actual_presenter_renderer(self):
+        (self.root / "config/xplanet.toml").write_text("fixture")
+        config = self.root / "config/totalmarker.toml"
+        # Use the shipped settings probe, not a second copy of its logic.
+        from .support import PROJECT
+        shutil.copy2(PROJECT / "scripts/run-totalmarker", self.root / "scripts/run-totalmarker")
+        shutil.copytree(PROJECT / "scripts/totalmarker", self.root / "scripts/totalmarker")
+        self.fixture.environment["TOTALMARKER_PYTHON"] = sys.executable
+        self.prepare_v2("scene\tconfig/xplanet.toml\nlive\ttrue\ntransport\tone-shot\n")
+        first = self.invoke_with_args("start")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        base = self.fixture.desktop_bin / "launchctl.json"
+        alt = self.fixture.desktop_bin / "launchctl.alt.json"
+        wrapper = self.root / "scripts/lib/xplanet/santa-renderer"
+
+        for santa, meteors, warm, active, retired, renderer in (
+            (True, False, False, alt, base, wrapper),
+            (False, True, False, base, alt, wrapper),
+            (False, False, False, alt, base, self.package),
+            (True, False, True, base, alt, self.package),
+        ):
+            with self.subTest(santa=santa, meteors=meteors, warm=warm):
+                config.write_text(
+                    f"[santa]\nenabled = {str(santa).lower()}\n"
+                    f"[meteor_showers]\nenabled = {str(meteors).lower()}\n"
+                )
+                if warm:
+                    self.fixture.environment["MOCK_V2_ROWS"] = (
+                        "scene\tconfig/xplanet.toml\nlive\ttrue\ntransport\twarm-png\n"
+                    )
+                    self.fixture.environment["MOCK_HELPER_CAPABILITIES"] += "\nWarm frame transport: 1"
+                restarted = self.invoke_with_args("restart", MOCK_READY_USE_HELPER_RENDERER="1")
+                self.assertEqual(restarted.returncode, 0, restarted.stderr)
+                self.assertEqual(self.records()[-1]["args"][0], str(renderer))
+                self.assertTrue(active.exists())
+                self.assertFalse(retired.exists())
+        stopped = self.invoke_with_args("stop")
+        self.assertEqual(stopped.returncode, 0, stopped.stderr)
+
     def test_handoff_saves_binding_for_launchd_environment(self):
         self.prepare_v2()
         (self.root / "config/xplanet.toml").write_text("fixture")
@@ -468,7 +507,7 @@ class DesktopTransportTests(unittest.TestCase):
                    if line.startswith("bootout ")]
         self.assertEqual(retired, ["local.xplanet.desktop", "local.xplanet.desktop.alt"])
 
-    def test_desktop_handoff_rejects_wrong_generation_without_stopping_old(self):
+    def test_desktop_handoff_rejects_wrong_generation_or_renderer_without_stopping_old(self):
         self.prepare_v2()
         (self.root / "config/xplanet.toml").write_text("fixture")
         first = self.invoke_with_args("start")
@@ -491,15 +530,17 @@ desktop_command
 desktop_bind_layer
 desktop_handoff_transaction "$desktop_label" "$info" "$incumbent_root" 1
 """
-        tried = subprocess.run(
-            ["/bin/zsh", "-fc", script], cwd=self.root,
-            env=self.fixture.environment | {"MOCK_READY_MODE": "wrong-token"},
-            capture_output=True, text=True, timeout=10,
-        )
-        self.assertEqual(tried.returncode, 2, tried.stderr)
-        self.assertIn("did not acknowledge a complete first frame batch", tried.stderr)
-        self.assertEqual(base.read_bytes(), before)
-        self.assertFalse((self.fixture.desktop_bin / "launchctl.alt.json").exists())
+        for mode in ("wrong-token", "wrong-renderer"):
+            with self.subTest(mode=mode):
+                tried = subprocess.run(
+                    ["/bin/zsh", "-fc", script], cwd=self.root,
+                    env=self.fixture.environment | {"MOCK_READY_MODE": mode},
+                    capture_output=True, text=True, timeout=10,
+                )
+                self.assertEqual(tried.returncode, 2, tried.stderr)
+                self.assertIn("did not acknowledge a complete first frame batch", tried.stderr)
+                self.assertEqual(base.read_bytes(), before)
+                self.assertFalse((self.fixture.desktop_bin / "launchctl.alt.json").exists())
 
     def test_desktop_trial_render_checks_child_deadline(self):
         # Use the real timeout and job handling with a short budget, without

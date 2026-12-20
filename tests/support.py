@@ -207,9 +207,16 @@ if args[0]=='kickstart':
             phase="waiting for a good frame" if os.environ.get("MOCK_READY_MODE") == "fail" else "displaying"
             if os.environ.get("MOCK_READY_MODE") == "wrong-token":
                 token="11111111-1111-1111-1111-111111111111"
+            renderer = os.environ.get("XPLANET_V2_MANAGED_BIN", "")
+            if os.environ.get("MOCK_READY_USE_HELPER_RENDERER") == "1":
+                # The launch above ran desktop.zsh. Report the helper's actual first argument.
+                launch = json.loads(Path(os.environ["MOCK_HELPER_LOG"]).read_text().splitlines()[-1])
+                renderer = launch["args"][0]
+            if os.environ.get("MOCK_READY_MODE") == "wrong-renderer":
+                renderer += ".foreign"
             wire={"schema": 1, "pid": 910 if slot.endswith(".alt") else 909,
                   "token": token, "phase": phase,
-                  "renderer": os.environ.get("XPLANET_V2_MANAGED_BIN", ""),
+                  "renderer": renderer,
                   "scene": str(Path(doc["WorkingDirectory"])/"config"/
                                ("reviewed.toml" if (Path(doc["WorkingDirectory"])/"config/desktop-v2.scene").exists()
                                 else "xplanet.toml"))}
