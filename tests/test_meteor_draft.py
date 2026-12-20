@@ -33,12 +33,19 @@ PEAK = datetime(2026, 12, 14, 7, tzinfo=timezone.utc)
 class MeteorGeometryTests(unittest.TestCase):
     def test_catalog_validation_and_activity_boundary(self):
         catalog = load_catalog()
-        gem, = catalog.showers
+        gem, urs = catalog.showers
         self.assertEqual((gem.name, gem.ra_deg, gem.dec_deg), ("Geminids", 112, 33))
         self.assertEqual(catalog.active_at(gem.active_from - timedelta(microseconds=1)), ())
         self.assertEqual(catalog.active_at(gem.active_from), (gem,))
-        self.assertEqual(catalog.active_at(gem.active_until - timedelta(microseconds=1)), (gem,))
-        self.assertEqual(catalog.active_at(gem.active_until), ())
+        self.assertEqual((urs.name, urs.ra_deg, urs.dec_deg), ("Ursids", 217, 76))
+        self.assertEqual(urs.active_from, datetime(2026, 12, 17, tzinfo=timezone.utc))
+        self.assertEqual(urs.active_until, datetime(2026, 12, 27, tzinfo=timezone.utc))
+        self.assertEqual(catalog.active_at(urs.active_from - timedelta(microseconds=1)), (gem,))
+        self.assertEqual(catalog.active_at(urs.active_from), (gem, urs))
+        self.assertEqual(catalog.active_at(gem.active_until - timedelta(microseconds=1)), (gem, urs))
+        self.assertEqual(catalog.active_at(gem.active_until), (urs,))
+        self.assertEqual(catalog.active_at(urs.active_until - timedelta(microseconds=1)), (urs,))
+        self.assertEqual(catalog.active_at(urs.active_until), ())
         with self.assertRaisesRegex(FeedError, "No reviewed"):
             render(catalog, PEAK.replace(year=2027))
         with self.assertRaisesRegex(FeedError, "timezone-aware"):
@@ -128,7 +135,10 @@ class MeteorDraftTests(unittest.TestCase):
         self.assertTrue(all(first))
         self.assertEqual(self.refresh().outcome, "unchanged")
         self.assertEqual(self.pair(), first)
-        self.assertEqual(self.refresh(PEAK.replace(day=21)).outcome, "removed")
+        self.assertEqual(self.refresh(PEAK.replace(day=22)).outcome, "changed")
+        self.assertIn(b'"Ursids"', self.pair()[0])
+        self.assertNotIn(b'"Geminids"', self.pair()[0])
+        self.assertEqual(self.refresh(PEAK.replace(day=27)).outcome, "removed")
         self.assertEqual(self.pair(), (None, None))
         self.assertEqual(self.refresh().outcome, "changed")
         self.assertEqual(self.refresh(enable=False).outcome, "removed")
