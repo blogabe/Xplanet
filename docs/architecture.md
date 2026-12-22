@@ -195,10 +195,11 @@ linked, or modified same-name files/jobs are refused. Plain start leaves an old
 Restart checks configuration, selected scene, map, destination, and job identity
 before stopping. It can transfer a recognized desktop from another checkout.
 After an acknowledged handoff, the launcher removes the retired slot's verified
-LaunchAgent file. It also removes a failed candidate's file once its job is
-unloaded. If macOS auto-registers two leftover slots at login, plain start
-recovers only when both are owned by this checkout and neither has run in the
-current session. Other ambiguous registrations still require explicit stop.
+LaunchAgent file. It also removes an unchanged failed candidate's file once
+launchd confirms there is no candidate job, including when registration fails.
+If macOS auto-registers two leftover slots at login, plain start recovers only
+when both are owned by this checkout and neither has run in the current session.
+Other ambiguous registrations still require explicit stop.
 The old `.state` file is left untouched; migration changes the loaded path by
 bootout/bootstrap, not by moving a file beneath a live registration. All CLI
 lifecycle changes cooperate through the same per-user lock; this is not a

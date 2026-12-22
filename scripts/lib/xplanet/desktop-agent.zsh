@@ -139,7 +139,11 @@ desktop_retire_plist() (
     local desktop_label=$1 expected_path=$2 expected_root=$3 expected_token=$4 fingerprint=$5
     desktop_agent_paths read
     [[ "$expected_path" == "$desktop_plist" ]] || return 0
-    ! launchctl print "$desktop_domain/$desktop_label" >/dev/null 2>&1 || return 1
+    # launchctl returns 113 for a missing service; an unknown lookup failure
+    # is not proof that the job is gone.
+    local lookup_status=0
+    launchctl print "$desktop_domain/$desktop_label" >/dev/null 2>&1 || lookup_status=$?
+    (( lookup_status == 113 )) || return 1
     desktop_plist_owner "$desktop_plist" &&
         [[ "$REPLY" == "$expected_root" && "$desktop_plist_token" == "$expected_token" &&
            "$(desktop_plist_fingerprint "$desktop_plist")" == "$fingerprint" ]] ||

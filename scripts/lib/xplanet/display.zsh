@@ -768,19 +768,27 @@ desktop_handoff_transaction() (
     desktop_label=$candidate
     desktop_agent_prepare restart "$token" || return $?
     desktop_agent_paths read
-    local candidate_plist=$desktop_plist
+    local candidate_plist=$desktop_plist candidate_fingerprint
+    candidate_fingerprint=$(desktop_plist_fingerprint "$candidate_plist") ||
+        fail "could not verify the replacement desktop file; the current desktop was left running"
     desktop_status_file "$candidate"
     local status_file=$REPLY candidate_pid='' info='' snapshot='' phase=''
     local armed=false keep_candidate=false
     cleanup_candidate() {
         [[ "$armed" == true && "$keep_candidate" == false ]] || return 0
-        local desktop_label=$candidate owned fingerprint attempt
+        local desktop_label=$candidate owned attempt
         desktop_agent_paths read
-        owned=$(launchctl print "$desktop_domain/$candidate" 2>/dev/null) || return 0
+        owned=$(launchctl print "$desktop_domain/$candidate" 2>/dev/null) || owned=''
+        if [[ -z "$owned" ]]; then
+            # The helper independently requires launchctl's missing-service
+            # status; empty output alone does not establish absence.
+            desktop_retire_plist "$candidate" "$candidate_plist" "$project_root" "$token" "$candidate_fingerprint" ||
+                print -u2 -- "Could not retire the unregistered candidate file; it was left untouched."
+            return 0
+        fi
         desktop_job_owned "$owned" && [[ "$REPLY" == "$project_root" &&
             "$desktop_job_path" == "$candidate_plist" && "$desktop_job_token" == "$token" ]] ||
             { print -u2 -- "Candidate ownership changed; left it untouched."; return 0; }
-        fingerprint=$(desktop_plist_fingerprint "$candidate_plist") || return 0
         launchctl bootout "$desktop_domain/$candidate" || {
             print -u2 -- "Could not remove the candidate slot; use stop to resolve it."
             return 0
@@ -789,7 +797,7 @@ desktop_handoff_transaction() (
             launchctl print "$desktop_domain/$candidate" >/dev/null 2>&1 || break
             sleep 0.25
         done
-        desktop_retire_plist "$candidate" "$candidate_plist" "$project_root" "$token" "$fingerprint" ||
+        desktop_retire_plist "$candidate" "$candidate_plist" "$project_root" "$token" "$candidate_fingerprint" ||
             print -u2 -- "Could not retire the candidate LaunchAgent file; it was left untouched."
     }
     trap 'cleanup_candidate' EXIT
