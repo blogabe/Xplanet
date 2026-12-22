@@ -378,6 +378,9 @@ class DesktopTransportTests(unittest.TestCase):
         self.assertEqual(first.returncode, 0, first.stderr)
         base = self.fixture.desktop_bin / "launchctl.json"
         alt = self.fixture.desktop_bin / "launchctl.alt.json"
+        agents = self.fixture.base / "Library/LaunchAgents"
+        base_plist = agents / "local.xplanet.desktop.plist"
+        alt_plist = agents / "local.xplanet.desktop.alt.plist"
         before = base.read_bytes()
         trace.unlink()
         refused = self.invoke_with_args("restart", **settings, MOCK_READY_MODE="fail")
@@ -385,6 +388,7 @@ class DesktopTransportTests(unittest.TestCase):
         self.assertIn("left running", refused.stderr)
         self.assertEqual(base.read_bytes(), before)
         self.assertFalse(alt.exists())
+        self.assertFalse(alt_plist.exists())
         stopped = [line.split()[-1] for line in trace.read_text().splitlines() if line.startswith("bootout ")]
         self.assertEqual(len(stopped), 1)
         self.assertTrue(stopped[0].endswith("/local.xplanet.desktop.alt"))
@@ -395,6 +399,7 @@ class DesktopTransportTests(unittest.TestCase):
         self.assertIn("incumbent ownership or process changed", changed.stderr)
         self.assertTrue(base.exists())
         self.assertFalse(alt.exists())
+        self.assertFalse(alt_plist.exists())
         self.assertFalse(any(line.endswith("/local.xplanet.desktop") and line.startswith("bootout ")
                              for line in trace.read_text().splitlines()))
         base.write_bytes(before)
@@ -404,6 +409,8 @@ class DesktopTransportTests(unittest.TestCase):
         self.assertEqual(handed.returncode, 0, handed.stderr)
         self.assertFalse(base.exists())
         self.assertTrue(alt.exists())
+        self.assertTrue(alt_plist.exists())
+        self.assertFalse(base_plist.exists())
         calls = trace.read_text().splitlines()
         kick = next(i for i, line in enumerate(calls) if line.startswith("kickstart "))
         bootout = next(i for i, line in enumerate(calls) if line.startswith("bootout "))
@@ -418,9 +425,60 @@ class DesktopTransportTests(unittest.TestCase):
         self.assertEqual(swapped_back.returncode, 0, swapped_back.stderr)
         self.assertTrue(base.exists())
         self.assertFalse(alt.exists())
+        self.assertFalse(alt_plist.exists())
+        # Simulate a new GUI session auto-registering persisted LaunchAgents.
+        base.unlink()
+        for slot_file, state_file in ((base_plist, base), (alt_plist, alt)):
+            if slot_file.exists():
+                doc = plistlib.loads(slot_file.read_bytes())
+                state_file.write_text(json.dumps({**doc, "_path": str(slot_file)}))
+        after_login = self.invoke_with_args("start", **settings)
+        self.assertEqual(after_login.returncode, 0, after_login.stderr)
+        self.assertTrue(json.loads(base.read_text())["_running"])
         stopped = self.invoke_with_args("stop", **settings)
         self.assertEqual(stopped.returncode, 0, stopped.stderr)
         self.assertFalse(base.exists())
+
+    def test_refused_bootstrap_retires_only_the_unchanged_candidate(self):
+        self.prepare_v2()
+        (self.root / "config/xplanet.toml").write_text("fixture")
+        first = self.invoke_with_args("start")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        agents = self.fixture.base / "Library/LaunchAgents"
+        incumbent_plist = agents / "local.xplanet.desktop.plist"
+        candidate_plist = agents / "local.xplanet.desktop.alt.plist"
+        incumbent_state = self.fixture.desktop_bin / "launchctl.json"
+        candidate_state = self.fixture.desktop_bin / "launchctl.alt.json"
+        old_checkout = self.fixture.base / "prior-checkout"
+        old_checkout.mkdir()
+        # Simulate a recognized incumbent launched from a different checkout.
+        doc = plistlib.loads(incumbent_plist.read_bytes())
+        for key in ("WorkingDirectory", "StandardOutPath", "StandardErrorPath"):
+            doc[key] = doc[key].replace(str(self.root), str(old_checkout), 1)
+        doc["ProgramArguments"][1] = doc["ProgramArguments"][1].replace(
+            str(self.root), str(old_checkout), 1
+        )
+        incumbent_plist.write_bytes(plistlib.dumps(doc))
+        incumbent_state.write_text(json.dumps(
+            {**doc, "_path": str(incumbent_plist), "_running": True}
+        ))
+        before = [p.read_bytes() for p in (incumbent_plist, incumbent_state)]
+        trace = self.fixture.base / "launchctl.trace"
+        for mode in ("refuse", "replace"):
+            with self.subTest(mode=mode):
+                trace.unlink(missing_ok=True)
+                result = self.invoke_with_args(
+                    "restart", MOCK_ALT_BOOTSTRAP_REFUSAL=mode,
+                    MOCK_LAUNCHCTL_TRACE=str(trace),
+                )
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn("replacement registration failed", result.stderr)
+                self.assertEqual([p.read_bytes() for p in (incumbent_plist, incumbent_state)], before)
+                self.assertFalse(candidate_state.exists())
+                self.assertEqual(candidate_plist.exists(), mode == "replace", (result.stderr, trace.read_text()))
+                calls = trace.read_text().splitlines()
+                self.assertTrue(any(line.startswith("bootstrap ") for line in calls))
+                self.assertFalse(any(line.startswith(("bootout ", "kickstart ")) for line in calls))
 
     def test_live_overlay_handoff_accepts_the_actual_presenter_renderer(self):
         (self.root / "config/xplanet.toml").write_text("fixture")

@@ -9,8 +9,8 @@ desktop_status_file() {
     REPLY="$REPLY/$1.status.plist"
 }
 
-# No pointer file is trusted. A sole loaded registration identifies the slot;
-# both loaded outside a locked transaction means an interrupted handoff.
+# No pointer file is trusted. A sole loaded registration identifies the slot.
+# Two registered slots are ambiguous until their ownership and state are checked.
 desktop_find_loaded_slot() {
     local slot found=''
     for slot in local.xplanet.desktop local.xplanet.desktop.alt; do
@@ -132,6 +132,65 @@ desktop_job_owned() {
     desktop_job_token="$desktop_plist_token"
     REPLY="$working"
 }
+
+# Only a proven, unloaded generated plist can be retired. An old .state
+# registration is not auto-loaded at login and does not need retiring here.
+desktop_retire_plist() (
+    local desktop_label=$1 expected_path=$2 expected_root=$3 expected_token=$4 fingerprint=$5
+    desktop_agent_paths read
+    [[ "$expected_path" == "$desktop_plist" ]] || return 0
+    # launchctl returns 113 for a missing service; an unknown lookup failure
+    # is not proof that the job is gone.
+    local lookup_status=0
+    launchctl print "$desktop_domain/$desktop_label" >/dev/null 2>&1 || lookup_status=$?
+    (( lookup_status == 113 )) || return 1
+    desktop_plist_owner "$desktop_plist" &&
+        [[ "$REPLY" == "$expected_root" && "$desktop_plist_token" == "$expected_token" &&
+           "$(desktop_plist_fingerprint "$desktop_plist")" == "$fingerprint" ]] ||
+        return 1
+    /bin/rm -- "$desktop_plist"
+)
+
+desktop_plist_fingerprint() {
+    /usr/bin/stat -f '%d:%i:%u:%p:%z:%m:%c:%l' "$1"
+}
+
+# launchd auto-registers both saved LaunchAgents at a fresh login even though
+# neither has a launch trigger. Recover that specific state, not a partial
+# handoff or jobs from another checkout. Called under the lifecycle lock.
+desktop_login_slot_is_unused() {
+    local info=$1
+    [[ $'\n'"$info"$'\n' == *$'\n\tstate = not running\n'* &&
+       $'\n'"$info"$'\n' == *$'\n\tactive count = 0\n'* &&
+       $'\n'"$info"$'\n' == *$'\n\truns = 0\n'* &&
+       $'\n'"$info"$'\n' == *$'\n\tjob state = uninitialized\n'* &&
+       $'\n'"$info"$'\n' != *$'\n\tpid = '* ]]
+}
+
+desktop_recover_login_slots() (
+    local desktop_label info retired_path token fingerprint attempt
+    for desktop_label in local.xplanet.desktop local.xplanet.desktop.alt; do
+        desktop_agent_paths read
+        info=$(launchctl print "$desktop_domain/$desktop_label" 2>/dev/null) &&
+            desktop_login_slot_is_unused "$info" &&
+            desktop_job_owned "$info" &&
+            [[ "$REPLY" == "$project_root" && "$desktop_job_path" == "$desktop_plist" ]] ||
+            return 1
+    done
+    retired_path=$desktop_job_path token=$desktop_job_token
+    fingerprint=$(desktop_plist_fingerprint "$retired_path") || return 1
+    local current
+    current=$(launchctl print "$desktop_domain/$desktop_label" 2>/dev/null) &&
+        [[ "$current" == "$info" ]] &&
+        [[ "$(desktop_plist_fingerprint "$retired_path")" == "$fingerprint" ]] ||
+        return 1
+    launchctl bootout "$desktop_domain/$desktop_label" || return 1
+    for ((attempt = 0; attempt < 20; attempt++)); do
+        launchctl print "$desktop_domain/$desktop_label" >/dev/null 2>&1 || break
+        sleep 0.25
+    done
+    desktop_retire_plist "$desktop_label" "$retired_path" "$project_root" "$token" "$fingerprint"
+)
 
 # With the plist gone there is no on-disk proof of ownership. Only repair the
 # current checkout's standard registration when launchd reports the exact

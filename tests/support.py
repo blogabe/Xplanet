@@ -184,6 +184,14 @@ if args[0] in ('list','print'):
     raise SystemExit(0 if doc else 113)
 if args[0]=='bootstrap':
     if doc: raise SystemExit(5)
+    if slot.endswith(".alt") and os.environ.get("MOCK_ALT_BOOTSTRAP_REFUSAL"):
+        if os.environ["MOCK_ALT_BOOTSTRAP_REFUSAL"] == "replace":
+            candidate = Path(args[2])
+            new_file = candidate.with_suffix(".replacement")
+            new_file.write_bytes(candidate.read_bytes())
+            new_file.chmod(0o600)
+            new_file.replace(candidate)
+        raise SystemExit(5)
     doc=incoming
     doc['_path']=args[2]
     state.write_text(json.dumps(doc)); raise SystemExit(0)

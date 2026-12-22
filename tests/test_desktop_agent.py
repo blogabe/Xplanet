@@ -112,6 +112,65 @@ class DesktopAgentTests(unittest.TestCase):
         self.assertEqual(sum(line.startswith('bootstrap ') for line in self.calls()), 2)
         self.assertFalse((self.root / '.state/xplanet/desktop.plist').exists())
 
+    def register_login_slots(self):
+        (self.root / 'logs').mkdir(exist_ok=True)
+        self.install()
+        slot = "local.xplanet.desktop.alt"
+        alt = self.plist.with_name(slot + ".plist")
+        doc = self.document()
+        doc["Label"] = slot
+        doc["ProgramArguments"] += [slot, "12345678-90ab-cdef-1234-567890abcdef"]
+        alt.write_bytes(plistlib.dumps(doc))
+        alt.chmod(0o600)
+        alt_state = self.bin / "launchctl.alt.json"
+        never_run = "\tactive count = 0\n\truns = 0\n\tjob state = uninitialized"
+        self.register(self.plist, _running=False, _extra_print=never_run)
+        alt_state.write_text(json.dumps(
+            {**doc, "_path": str(alt), "_running": False, "_extra_print": never_run}
+        ))
+        return alt, alt_state
+
+    def test_login_start_recovers_two_owned_never_run_slots(self):
+        alt, alt_state = self.register_login_slots()
+        original = self.snapshot(self.plist)
+        self.success("start")
+        self.assertFalse(alt.exists())
+        self.assertFalse(alt_state.exists())
+        self.assertEqual(self.snapshot(self.plist), original)
+        self.assertEqual(self.renders.read_text().splitlines(), ["render"])
+
+    def test_login_start_keeps_files_when_bootout_fails(self):
+        alt, alt_state = self.register_login_slots()
+        files = (self.plist, self.state, alt, alt_state)
+        original = [self.snapshot(path) for path in files]
+        self.fixture.environment["MOCK_BOOTOUT_FAIL"] = "1"
+        refused = self.invoke("start")
+        self.assertEqual(refused.returncode, 2, refused.stderr)
+        self.assertIn("two Xplanet desktop slots", refused.stderr)
+        self.assertEqual([self.snapshot(path) for path in files], original)
+        self.assertFalse(any(line.startswith("kickstart ") for line in self.calls()))
+
+    def test_start_preserves_dual_slots_if_one_has_run_or_is_unverified(self):
+        for scenario in ("ran", "running", "foreign-plist"):
+            with self.subTest(scenario=scenario):
+                alt, alt_state = self.register_login_slots()
+                if scenario == "foreign-plist":
+                    doc = plistlib.loads(alt.read_bytes())
+                    doc["RunAtLoad"] = True
+                    alt.write_bytes(plistlib.dumps(doc))
+                else:
+                    doc = json.loads(alt_state.read_text())
+                    doc["_running"] = scenario == "running"
+                    doc["_extra_print"] = "\tactive count = 0\n\truns = 1"
+                    alt_state.write_text(json.dumps(doc))
+                files = (self.plist, self.state, alt, alt_state)
+                original = [self.snapshot(path) for path in files]
+                refused = self.invoke("start")
+                self.assertEqual(refused.returncode, 2, refused.stderr)
+                self.assertIn("two Xplanet desktop slots", refused.stderr)
+                self.assertEqual([self.snapshot(path) for path in files], original)
+                self.assert_not_started_or_stopped()
+
     def test_start_repairs_missing_plist_without_replacing_running_job(self):
         self.register(self.plist)
         before = self.state.read_bytes()
