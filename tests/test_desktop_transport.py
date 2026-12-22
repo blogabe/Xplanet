@@ -378,6 +378,9 @@ class DesktopTransportTests(unittest.TestCase):
         self.assertEqual(first.returncode, 0, first.stderr)
         base = self.fixture.desktop_bin / "launchctl.json"
         alt = self.fixture.desktop_bin / "launchctl.alt.json"
+        agents = self.fixture.base / "Library/LaunchAgents"
+        base_plist = agents / "local.xplanet.desktop.plist"
+        alt_plist = agents / "local.xplanet.desktop.alt.plist"
         before = base.read_bytes()
         trace.unlink()
         refused = self.invoke_with_args("restart", **settings, MOCK_READY_MODE="fail")
@@ -385,6 +388,7 @@ class DesktopTransportTests(unittest.TestCase):
         self.assertIn("left running", refused.stderr)
         self.assertEqual(base.read_bytes(), before)
         self.assertFalse(alt.exists())
+        self.assertFalse(alt_plist.exists())
         stopped = [line.split()[-1] for line in trace.read_text().splitlines() if line.startswith("bootout ")]
         self.assertEqual(len(stopped), 1)
         self.assertTrue(stopped[0].endswith("/local.xplanet.desktop.alt"))
@@ -395,6 +399,7 @@ class DesktopTransportTests(unittest.TestCase):
         self.assertIn("incumbent ownership or process changed", changed.stderr)
         self.assertTrue(base.exists())
         self.assertFalse(alt.exists())
+        self.assertFalse(alt_plist.exists())
         self.assertFalse(any(line.endswith("/local.xplanet.desktop") and line.startswith("bootout ")
                              for line in trace.read_text().splitlines()))
         base.write_bytes(before)
@@ -404,6 +409,8 @@ class DesktopTransportTests(unittest.TestCase):
         self.assertEqual(handed.returncode, 0, handed.stderr)
         self.assertFalse(base.exists())
         self.assertTrue(alt.exists())
+        self.assertTrue(alt_plist.exists())
+        self.assertFalse(base_plist.exists())
         calls = trace.read_text().splitlines()
         kick = next(i for i, line in enumerate(calls) if line.startswith("kickstart "))
         bootout = next(i for i, line in enumerate(calls) if line.startswith("bootout "))
@@ -418,6 +425,16 @@ class DesktopTransportTests(unittest.TestCase):
         self.assertEqual(swapped_back.returncode, 0, swapped_back.stderr)
         self.assertTrue(base.exists())
         self.assertFalse(alt.exists())
+        self.assertFalse(alt_plist.exists())
+        # Simulate a new GUI session auto-registering persisted LaunchAgents.
+        base.unlink()
+        for slot_file, state_file in ((base_plist, base), (alt_plist, alt)):
+            if slot_file.exists():
+                doc = plistlib.loads(slot_file.read_bytes())
+                state_file.write_text(json.dumps({**doc, "_path": str(slot_file)}))
+        after_login = self.invoke_with_args("start", **settings)
+        self.assertEqual(after_login.returncode, 0, after_login.stderr)
+        self.assertTrue(json.loads(base.read_text())["_running"])
         stopped = self.invoke_with_args("stop", **settings)
         self.assertEqual(stopped.returncode, 0, stopped.stderr)
         self.assertFalse(base.exists())

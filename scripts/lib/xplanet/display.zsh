@@ -492,8 +492,10 @@ _start_xplanet() {
         require_desktop_layer
     fi
     command -v launchctl >/dev/null || fail "launchctl is required for the desktop"
-    desktop_find_loaded_slot ||
-        fail "two Xplanet desktop slots are registered; use stop before starting a new display"
+    if ! desktop_find_loaded_slot; then
+        desktop_recover_login_slots && desktop_find_loaded_slot ||
+            fail "two Xplanet desktop slots are registered; use stop before starting a new display"
+    fi
     desktop_label=$REPLY
     desktop_agent_preflight "${1:-}"
     if job_info=$(launchctl print "$desktop_domain/$desktop_label" 2>/dev/null); then
@@ -772,14 +774,23 @@ desktop_handoff_transaction() (
     local armed=false keep_candidate=false
     cleanup_candidate() {
         [[ "$armed" == true && "$keep_candidate" == false ]] || return 0
-        local desktop_label=$candidate owned
+        local desktop_label=$candidate owned fingerprint attempt
         desktop_agent_paths read
         owned=$(launchctl print "$desktop_domain/$candidate" 2>/dev/null) || return 0
         desktop_job_owned "$owned" && [[ "$REPLY" == "$project_root" &&
             "$desktop_job_path" == "$candidate_plist" && "$desktop_job_token" == "$token" ]] ||
             { print -u2 -- "Candidate ownership changed; left it untouched."; return 0; }
-        launchctl bootout "$desktop_domain/$candidate" ||
+        fingerprint=$(desktop_plist_fingerprint "$candidate_plist") || return 0
+        launchctl bootout "$desktop_domain/$candidate" || {
             print -u2 -- "Could not remove the candidate slot; use stop to resolve it."
+            return 0
+        }
+        for ((attempt = 0; attempt < 20; attempt++)); do
+            launchctl print "$desktop_domain/$candidate" >/dev/null 2>&1 || break
+            sleep 0.25
+        done
+        desktop_retire_plist "$candidate" "$candidate_plist" "$project_root" "$token" "$fingerprint" ||
+            print -u2 -- "Could not retire the candidate LaunchAgent file; it was left untouched."
     }
     trap 'cleanup_candidate' EXIT
     trap 'exit 130' INT
@@ -831,6 +842,9 @@ desktop_handoff_transaction() (
         desktop_job_owned "$info" && [[ "$REPLY" == "$incumbent_root" && "$desktop_job_token" == "$incumbent_token" ]] &&
         desktop_job_reports_running "$info" && desktop_job_pid "$info" && [[ "$REPLY" == "$incumbent_pid" ]] ||
         fail "incumbent ownership or process changed; no old desktop was stopped"
+    local incumbent_path=$desktop_job_path incumbent_fingerprint
+    incumbent_fingerprint=$(desktop_plist_fingerprint "$incumbent_path") ||
+        fail "could not verify the old desktop file; the current desktop was left running"
     desktop_replacement_snapshot "$status_file" "$candidate_pid" "$token" \
         "$expected_renderer" "$expected_scene" &&
         [[ "$(/usr/bin/plutil -extract phase raw -expect string -o - - 2>/dev/null <<< "$REPLY")" == displaying ]] ||
@@ -847,6 +861,8 @@ desktop_handoff_transaction() (
     done
     ! launchctl print "$desktop_domain/$incumbent" >/dev/null 2>&1 ||
         fail "old desktop removal has not completed; retained the verified replacement"
+    desktop_retire_plist "$incumbent" "$incumbent_path" "$incumbent_root" "$incumbent_token" "$incumbent_fingerprint" ||
+        print -u2 -- "Could not retire the old desktop LaunchAgent file; the verified replacement is running."
     interactive_note "Xplanet desktop restarted after the new frame batch was ready."
 )
 
