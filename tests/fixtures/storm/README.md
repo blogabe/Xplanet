@@ -78,3 +78,11 @@ with URLs, HTTP dates and hashes in `sources.json`. ABPW uses `CORRECTED`,
 a `COR` header suffix and a correction-justification footer. Its TCFA for 95P
 is still an invest, not a numbered warning or forecast track. Tests cover
 strict date/section validation and first-run creation of both output files.
+
+`live-20261224-dissipated/` preserves the exact ABPW response saved at the
+failed December 24 02:10 UTC refresh. The 00:00 UTC reissue says Invest 95P
+has dissipated and IS NOT SUSPECT; 08P (Zita) remains under a warning. The
+source receipt pins the unmodified advisory bytes. Only the complete
+advisory is included (the contemporaneous warning KMZ exceeded the capture
+limit). The offline publication regression uses the existing cancellation
+fixture with the alternative wording, not a reconstructed live packet.
