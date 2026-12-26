@@ -136,6 +136,42 @@ class ScenePackTests(unittest.TestCase):
                     self._import()
                     self.assertEqual((self.output / f"scene.{suffix}").read_bytes(), original)
 
+    def test_pack_preview_requires_exact_renderer_feature_advertisement(self):
+        self.document["maps"]["quality"] = "legacy"
+        self._save()
+        self._export()
+        renderer = self.root / "quality-renderer"
+        preview = self.root / "quality.png"
+        report = {
+            "schema_version": 1,
+            "version": "2.2.4",
+            "profile": "toml-runtime",
+            "codecs": ["PNG"],
+            "tle_catalog_ids": ["Alpha-5"],
+            "freetype": False,
+            "cspice": {"compiled": False, "version": None},
+            "frame_pipe": 1,
+            "authored_frame_worker": 1,
+            "display_label_scale": 1,
+        }
+        for features in ([], ["maps.quality"]):
+            renderer.write_text(
+                f"#!{sys.executable}\n"
+                "from pathlib import Path\nimport sys\n"
+                f"if sys.argv[1:] == ['--capabilities']: print({json.dumps({**report, 'scene_features': features})!r}); raise SystemExit(0)\n"
+                f"Path(sys.argv[4]).write_bytes((Path(sys.argv[2]).parent / {TEXTURE!r}).read_bytes())\n"
+            )
+            renderer.chmod(0o700)
+            if not features:
+                with self.assertRaisesRegex(ValueError, "maps.quality"):
+                    scene_pack.preview_pack(self.archive, preview, renderer=renderer)
+                self.assertFalse(preview.exists())
+            else:
+                self.assertEqual(
+                    scene_pack.preview_pack(self.archive, preview, renderer=renderer), preview
+                )
+                self.assertEqual(preview.read_bytes(), self.texture)
+
     def test_map_quality_refuses_invalid_or_untyped_values(self):
         for invalid in (None, True, 1, 1.0, [], {}, "LINEAR", "other", ""):
             with self.subTest(format="json", quality=invalid):

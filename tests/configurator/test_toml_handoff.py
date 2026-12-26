@@ -233,6 +233,20 @@ class NativeTomlHandoffTests(unittest.TestCase):
         self.call("render")
         self.assertEqual(self.width(), 64)
 
+    @unittest.skipIf(
+        os.getenv("XPLANET_NATIVE_HANDOFF_TEST_RENDERER"), "stub-specific capability refusal"
+    )
+    def test_review_refuses_unadvertised_scene_feature_before_receipt(self):
+        self.scene.write_text(BASE.replace("[maps]", '[maps]\nquality = "legacy"'))
+        self.assertIn(
+            "maps.quality",
+            self.call(
+                "config", "--review-toml-handoff", self.scene, "--receipt", self.receipt, status=2
+            ),
+        )
+        self.assertFalse(self.receipt.exists())
+        self.assertFalse(self.selector.exists())
+
     def test_review_requires_fixed_clock_while_editor_can_preview_live(self):
         self.scene.write_text(BASE.replace('[clock]\nutc = "2026-12-05T00:00:00Z"\n', ""))
         self.assertIn(

@@ -1,6 +1,6 @@
 """Binary evidence is explicit, bounded, scoped and never guessed from failure."""
 
-import asyncio, io, sys, tempfile, unittest
+import asyncio, io, json, sys, tempfile, unittest
 from pathlib import Path
 from dataclasses import replace
 from unittest.mock import patch
@@ -70,6 +70,48 @@ class EvidenceTests(unittest.TestCase):
 
     def report(self, raw, code=0):
         return capabilities(self.binary, self.stamp, io.BytesIO(raw), code)
+
+    def test_optional_scene_features_are_fail_closed_without_losing_legacy_report(self):
+        report = {
+            "schema_version": 1,
+            "version": "2.2.4",
+            "profile": "toml-runtime",
+            "codecs": ["PNG"],
+            "tle_catalog_ids": ["Alpha-5"],
+            "freetype": False,
+            "cspice": {"compiled": False, "version": None},
+            "frame_pipe": 1,
+            "authored_frame_worker": 1,
+            "display_label_scale": 1,
+        }
+        self.assertEqual(self.report(json.dumps(report).encode()).scene_features, ())
+        for invalid in (
+            None,
+            "maps.quality",
+            ["maps.quality", 1],
+            ["maps.quality", "maps.quality"],
+            ["maps.quality", "BAD"],
+            ["maps.quality", "a" * 129],
+            ["maps.quality"] * 129,
+        ):
+            with self.subTest(invalid=invalid):
+                r = self.report(json.dumps({**report, "scene_features": invalid}).encode())
+                self.assertEqual(r.status, "reported")
+                self.assertEqual(r.features, ("PNG",))
+                self.assertTrue(r.frame_pipe_v1)
+                self.assertEqual(r.scene_features, ())
+        supported = self.report(
+            json.dumps(
+                {**report, "scene_features": ["maps.quality", "system.bodies.*.maps"]}
+            ).encode()
+        )
+        self.assertEqual(supported.scene_features, ("maps.quality", "system.bodies.*.maps"))
+        self.assertEqual(
+            self.report(
+                json.dumps({**report, "scene_features": ["maps.quality"]}).encode(), code=1
+            ).scene_features,
+            (),
+        )
 
     def test_supported_missing_unknown_and_failed_are_distinct(self):
         good = self.report(

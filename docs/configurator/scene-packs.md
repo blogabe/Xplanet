@@ -87,8 +87,10 @@ launcher before opening v2 packs with an installed Configurator.
   local-solar-time and north camera options and twilight/night-shade
   settings as inert scene data. The optional `maps.quality` string may be
   `"legacy"` or `"linear"`; it adds no asset. Explicit quality settings require
-  a compatible renderer (2.2.4 rejects the key). Omit it for legacy behavior
-  and compatibility with older renderers. Importing a pack is not proof of
+  a renderer whose machine `--capabilities` advertises `maps.quality` in
+  `scene_features` (published 2.2.4 rejects the key). The pack preview checks
+  the actual executable; export and import are data-only. Omit the field for
+  legacy behavior and compatibility with older renderers. Importing a pack is not proof of
   renderer support. No native marker, arc, or satellite layers are
   allowed in this pack format yet:
   those formats can have nested asset references that must be enumerated

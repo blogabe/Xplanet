@@ -210,6 +210,24 @@ def capabilities_v1(raw):
     return report
 
 
+def scene_feature_ids(report):
+    """An absent or malformed optional list establishes no new scene support."""
+    values = report.get("scene_features", []) if report else []
+    if (
+        not isinstance(values, list)
+        or len(values) > 128
+        or any(
+            type(value) is not str
+            or len(value) > 128
+            or not re.fullmatch(r"[a-z][a-z0-9_]*(?:\.(?:[a-z][a-z0-9_]*|\*))*", value)
+            for value in values
+        )
+        or len(values) != len(set(values))
+    ):
+        return ()
+    return tuple(values)
+
+
 @dataclass(frozen=True)
 class Capabilities:
     renderer: Path
@@ -221,6 +239,10 @@ class Capabilities:
     completed_utc: str
     exit_code: int | None = None
     truncated: bool = False
+
+    @property
+    def scene_features(self):
+        return scene_feature_ids(capabilities_v1(self.raw)) if self.status == "reported" else ()
 
     @property
     def frame_pipe_v1(self):
