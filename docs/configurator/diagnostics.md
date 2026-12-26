@@ -122,8 +122,11 @@ baseline limits of 8,192 lines and 511 bytes per row. Only up to 16 located
 lexical findings are shown. This is a local race check, not a persistent
 receipt or an immutable asset snapshot.
 
-New desktop reviews/approvals, timeline sequence exports, scene packs,
-and offline replay bundles refuse scenes referencing satellite selectors
-until the native dependency manifest can bind their exact bytes and
-nested assets across publication and use. Existing live launcher behavior
+New desktop reviews/approvals, timeline sequence exports, old scene pack
+formats, and offline replay bundles refuse scenes referencing satellite
+selectors until their transport can bind the exact bytes and nested
+assets across publication and use. The opt-in native-certified scene pack
+versions use the separate `dependencies.native.v1` operation to exchange
+immutable project bytes with explicit approvals, not a mutable live approval.
+See [native dependency-certified packs](scene-packs.md#native-dependency-certified-immutable-packs). Existing live launcher behavior
 and the native renderer's current settings remain unchanged.

@@ -108,8 +108,10 @@ Validate or Preview. Camera & time preserves the authored map controls.
 For explicit `layers.satellites` inputs, see
 [satellite record negotiation](diagnostics.md#satellite-selector-records).
 An older renderer may preview baseline-shaped rows with a legacy validation
-warning, but cannot certify their values. New reviewed/portable satellite
-transports remain unavailable until native receipts bind the linked files.
+warning, but cannot certify their values. Immutable native-certified scene
+packs can exchange explicitly approved project bytes with a compatible
+renderer; timeline, replay bundles, and new reviewed desktop approvals
+remain unavailable until those transports bind their dependencies.
 
 
 ```sh

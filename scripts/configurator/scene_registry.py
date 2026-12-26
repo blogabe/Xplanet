@@ -39,7 +39,7 @@ def _keyword(value):
     return value.lower() if isinstance(value, str) and BODY.fullmatch(value) else None
 
 
-def _summary(raw, scene_name):
+def _summary(raw, scene_name, *, native_manifest=None):
     """Inspect structure; never invoke a renderer or open referenced assets."""
     scene = scene_pack.read_scene_object(raw, scene_name)
     layers = scene.get("layers", {})
@@ -62,8 +62,13 @@ def _summary(raw, scene_name):
     # Use the existing pack envelope/path validator for scene fields. Native
     # references can be listed here without being copied or opened; the pack
     # implementation still refuses them.
-    common_doc = {**scene, "layers": common_layers}
-    assets = scene_pack._document_asset_limits(common_doc, scene_name)
+    if native_manifest is None:
+        common_doc = {**scene, "layers": common_layers}
+        assets = scene_pack._document_asset_limits(common_doc, scene_name)
+    else:
+        # The archive has already passed structural integrity checks. Its
+        # exact dependency references are data, not a local renderer verdict.
+        assets = native_manifest["assets"]
     camera = scene.get("camera", {})
     target = scene.get("target", {})
     output = scene["output"]
@@ -84,7 +89,7 @@ def _summary(raw, scene_name):
         "scene_utc": _instant(scene.get("clock", {}).get("utc")),
         "dimensions": [width, height],
         "native_reference_counts": native_count,
-        "packable_reference_subset": not any(native_count.values()),
+        "packable_reference_subset": native_manifest is None and not any(native_count.values()),
         "asset_count": len(assets),
         "scene_sha256": digest(raw),
     }
@@ -142,7 +147,7 @@ def _candidates(root_fd, scope):
                     except OSError:
                         continue
                     try:
-                        for member in scene_pack.SCENE_MEMBERS.values():
+                        for member in dict.fromkeys(scene_pack.SCENE_MEMBERS.values()):
                             try:
                                 info = os.stat(member, dir_fd=bundle, follow_symlinks=False)
                             except OSError:
@@ -167,7 +172,8 @@ def _entry(path, raw):
         pack_sha256 = digest(raw)
         manifest, files = scene_pack.verify_pack(raw)
         member = scene_pack.SCENE_MEMBERS[manifest["version"]]
-        info = _summary(files[member], member)
+        native = manifest if manifest["version"] in scene_pack.NATIVE_VERSIONS else None
+        info = _summary(files[member], member, native_manifest=native)
         return {
             "id": "pack-sha256:" + pack_sha256,
             "kind": "pack",

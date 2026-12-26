@@ -22,6 +22,8 @@ from .declarative import scene_format
 from .scene_features import check_local_renderer
 from .satellite_record_requirements import refuse_unbound_records
 from .resources import verified_identity
+from .native_dependencies import Inspector, validate_report
+from .selection import read_file
 from .exchange import (
     LIMIT,
     PREVIEW_LIMIT,
@@ -40,9 +42,17 @@ from .owned_io import checkpoint
 SCHEMA = "xplanet.authored-scene-pack"
 VERSION = 1  # JSON wire format retained for existing packs.
 TOML_VERSION = 2
+NATIVE_VERSION = 3
+NATIVE_TOML_VERSION = 4
+NATIVE_VERSIONS = (NATIVE_VERSION, NATIVE_TOML_VERSION)
 SCENE = "scene.json"
 TOML_SCENE = "scene.toml"
-SCENE_MEMBERS = {VERSION: SCENE, TOML_VERSION: TOML_SCENE}
+SCENE_MEMBERS = {
+    VERSION: SCENE,
+    TOML_VERSION: TOML_SCENE,
+    NATIVE_VERSION: SCENE,
+    NATIVE_TOML_VERSION: TOML_SCENE,
+}
 MANIFEST = "scene-pack.json"
 RECEIPT = "scene-pack-receipt.json"
 SCENE_LIMIT = 1024 * 1024
@@ -529,7 +539,97 @@ def _publish(destination, files, *, as_directory):
     return target
 
 
-def export_pack(source, destination, *, provenance=None, project_root=None):
+def _native_asset_limits(report):
+    """Select only authorized, portable present project files, never guess dependencies."""
+    report = validate_report(report)
+    paths, stamps = {}, {}
+    image_roles = {
+        "maps.day",
+        "maps.night",
+        "maps.cloud",
+        "maps.bump",
+        "maps.specular",
+        "output.background_image",
+        "marker.image",
+        "satellite.image",
+    }
+    font_roles = {"label.font", "marker.font", "satellite.font", "system.default_font"}
+    record_roles = {
+        "layers.markers",
+        "layers.optional_markers",
+        "layers.arcs",
+        "layers.sky_arcs",
+        "satellite.selector",
+    }
+    for row in report["entries"]:
+        role, relative = row["role"], row["path"]
+        if row["scope"] != "project":
+            raise ValueError(
+                f"Native scene packs do not copy installed dependency {role}: {relative}."
+            )
+        if "resolved_path" in row:
+            raise ValueError(f"Native scene packs do not copy linked/managed aliases: {relative}.")
+        if not _pathsafe(relative):
+            raise ValueError(f"Native dependency path is not portable in scene packs: {relative}.")
+        suffix = Path(relative).suffix.lower()
+        limit = LIMIT
+        if role in image_roles or re.fullmatch(
+            r"system\.[a-z0-9_-]+\.(?:day|night|bump|cloud|specular)", role
+        ):
+            allowed = suffix in IMAGE_SUFFIXES
+        elif role in font_roles:
+            allowed = suffix in FONT_SUFFIXES
+        elif role == "palette":
+            allowed, limit = suffix in PALETTE_SUFFIXES, PALETTE_LIMIT
+        elif role == "camera.observer_track":
+            allowed = suffix in TRACK_SUFFIXES
+        elif role == "layers.stars":
+            allowed = suffix in STAR_SUFFIXES or relative == "stars/BSC"
+        elif role in record_roles:
+            allowed = suffix in ("", ".txt", ".dat")
+        elif role == "satellite.catalog":
+            allowed = suffix == ".tle" or relative.lower().endswith(".omm.csv")
+        elif role == "spice.kernels":
+            allowed = suffix == ".bsp"
+        else:
+            raise ValueError(f"Unsupported native pack dependency role: {role}.")
+        if not allowed:
+            raise ValueError(f"Unsupported native pack asset type for {role}: {relative}.")
+        if row["sha256"] is not None:
+            if row["size"] > limit:
+                raise ValueError(f"Native dependency exceeds scene pack size limit: {relative}.")
+            paths[relative] = min(paths.get(relative, LIMIT), limit)
+            stamps[relative] = (row["size"], row["sha256"])
+    _path_consistency(
+        {row["path"] for row in report["entries"]} | {SCENE, TOML_SCENE, MANIFEST, RECEIPT}
+    )
+    if len(paths) > MAX_ASSETS:
+        raise ValueError(f"Native dependency pack exceeds its {MAX_ASSETS}-asset limit.")
+    return paths, stamps
+
+
+def _match_native_inventory(inspector, project, scene_member, source, expected):
+    actual = inspector.inventory(project / scene_member, project, source)
+    if actual != expected:
+        raise ValueError("Native scene dependency inventory changed or does not match the pack.")
+
+
+def _certify_native_files(inspector, manifest, files):
+    """Stage exact approved bytes, then ask the actual renderer to resolve them."""
+    scene_member = SCENE_MEMBERS[manifest["version"]]
+    with TemporaryDirectory(prefix="xplanet-native-pack-check-") as directory:
+        root = Path(directory).resolve()
+        project = _publish(root / "project", files, as_directory=True)
+        _match_native_inventory(
+            inspector, project, scene_member, files[scene_member], manifest["dependencies"]
+        )
+        inspector.validate_stage(project / scene_member, project, files[scene_member])
+        _match_native_inventory(
+            inspector, project, scene_member, files[scene_member], manifest["dependencies"]
+        )
+
+
+def export_pack(source, destination, *, provenance=None, project_root=None, renderer=None):
     source = Path(source).expanduser()
     if (
         not source.is_absolute()
@@ -544,11 +644,25 @@ def export_pack(source, destination, *, provenance=None, project_root=None):
         raise ValueError("The authored scene must be inside the explicit project root.") from None
     if not relative_scene.parts or ".." in relative_scene.parts:
         raise ValueError("The authored scene must be inside the explicit project root.")
-    version = TOML_VERSION if scene_format(source) == ".toml" else VERSION
+    version = (
+        (NATIVE_TOML_VERSION if scene_format(source) == ".toml" else NATIVE_VERSION)
+        if renderer is not None
+        else (TOML_VERSION if scene_format(source) == ".toml" else VERSION)
+    )
     scene_member = SCENE_MEMBERS[version]
     with _directory(asset_root) as parent:
         scene = _approved_bytes(parent, relative_scene.as_posix(), SCENE_LIMIT)
-        asset_limits = _scene_asset_limits(scene, scene_member)
+        inspector = Inspector(renderer) if renderer is not None else None
+        if inspector is not None:
+            exact_scene, source_identity = read_file(source, SCENE_LIMIT)
+            if exact_scene != scene:
+                raise ValueError("Authored source changed before native dependency export.")
+            report = inspector.inventory(
+                source, asset_root, scene, expected_identity=source_identity
+            )
+            asset_limits, native_stamps = _native_asset_limits(report)
+        else:
+            asset_limits = _scene_asset_limits(scene, scene_member)
         paths = set(asset_limits)
         approvals = (
             {}
@@ -563,16 +677,31 @@ def export_pack(source, destination, *, provenance=None, project_root=None):
             "scene": {"bytes": len(scene), "sha256": digest(scene)},
             "assets": {},
         }
+        logical = {scene_member: scene}
+        if inspector is not None:
+            manifest["dependencies"] = report
+            manifest["renderer_sha256"] = inspector.sha256
         left = LIMIT - META_LIMIT - len(scene) - 2048  # Reserve headers and manifest space.
         for index, relative in enumerate(sorted(paths)):
             raw = _approved_bytes(parent, relative, min(left, asset_limits[relative]))
             entry = approvals[relative]
             if digest(raw) != entry["sha256"]:
                 raise ValueError("Asset changed since approval; review the redistribution again.")
+            if inspector is not None:
+                if (len(raw), digest(raw)) != native_stamps[relative]:
+                    raise ValueError(f"Native dependency changed before copy: {relative}.")
+                logical[relative] = raw
             left -= len(raw)
             member = f"asset-{index:02}"
             files[member] = raw
             manifest["assets"][relative] = entry | {"member": member, "bytes": len(raw)}
+        if inspector is not None:
+            _certify_native_files(inspector, manifest, logical)
+            if (
+                inspector.inventory(source, asset_root, scene, expected_identity=source_identity)
+                != report
+            ):
+                raise ValueError("Native dependency inventory changed during pack staging.")
     manifest_raw = encode(manifest)
     if len(manifest_raw) > META_LIMIT:
         raise ValueError("Scene pack provenance is too large.")
@@ -581,14 +710,19 @@ def export_pack(source, destination, *, provenance=None, project_root=None):
 
 
 def verify_pack(raw):
+    """Check archive integrity; native dependency completeness needs a selected renderer."""
     if len(raw) > LIMIT:
         raise ValueError("Scene pack exceeds 20 MiB.")
     try:
         files = read_stored_archive(raw, min_files=2, max_files=MAX_ASSETS + 2, member_limit=LIMIT)
         manifest_raw = files.pop(MANIFEST)
         manifest = _object(manifest_raw, META_LIMIT, "scene pack manifest")
+        native = manifest.get("version") in NATIVE_VERSIONS
+        expected_fields = {"schema", "version", "scene", "assets"}
+        if native:
+            expected_fields.update(("dependencies", "renderer_sha256"))
         if (
-            set(manifest) != {"schema", "version", "scene", "assets"}
+            set(manifest) != expected_fields
             or manifest["schema"] != SCHEMA
             or type(manifest["version"]) is not int
             or manifest["version"] not in SCENE_MEMBERS
@@ -597,7 +731,15 @@ def verify_pack(raw):
             raise ValueError("Unsupported or noncanonical scene pack manifest.")
         scene_member = SCENE_MEMBERS[manifest["version"]]
         scene = files.pop(scene_member)
-        asset_limits = _scene_asset_limits(scene, scene_member)
+        if native:
+            read_scene_object(scene, scene_member)
+            if not isinstance(manifest["renderer_sha256"], str) or not HASH.fullmatch(
+                manifest["renderer_sha256"]
+            ):
+                raise ValueError("Invalid producer renderer digest in native pack.")
+            asset_limits, native_stamps = _native_asset_limits(manifest["dependencies"])
+        else:
+            asset_limits = _scene_asset_limits(scene, scene_member)
         paths = set(asset_limits)
         statement = manifest["scene"]
         if (
@@ -622,6 +764,8 @@ def verify_pack(raw):
                 raise ValueError("Asset size does not match manifest.")
             if entry.get("sha256") != digest(payload):
                 raise ValueError("Asset digest does not match manifest.")
+            if native and (len(payload), digest(payload)) != native_stamps[relative]:
+                raise ValueError("Asset bytes do not match the native dependency inventory.")
             provenance[relative] = {
                 key: value for key, value in entry.items() if key not in {"member", "bytes"}
             }
@@ -643,15 +787,28 @@ def verify_pack(raw):
         raise ValueError("Invalid or unsupported scene pack.") from None
 
 
-def _restore_pack(source, destination):
+def _restore_pack(source, destination, *, renderer=None):
     raw = _read_input(source, LIMIT)
     manifest, files = verify_pack(raw)
+    inspector = None
+    if manifest["version"] in NATIVE_VERSIONS:
+        if renderer is None:
+            raise ValueError(
+                "Native dependency packs require an explicit compatible renderer for import."
+            )
+        inspector = Inspector(renderer)
+        _certify_native_files(inspector, manifest, files)
     files[RECEIPT] = encode({"archive_sha256": digest(raw), "activated": False, "pack": manifest})
-    return _publish(destination, files, as_directory=True), SCENE_MEMBERS[manifest["version"]]
+    return (
+        _publish(destination, files, as_directory=True),
+        SCENE_MEMBERS[manifest["version"]],
+        manifest,
+        inspector,
+    )
 
 
-def import_pack(source, destination):
-    return _restore_pack(source, destination)[0]
+def import_pack(source, destination, *, renderer=None):
+    return _restore_pack(source, destination, renderer=renderer)[0]
 
 
 def preview_pack(source, destination, *, renderer):
@@ -670,7 +827,9 @@ def preview_pack(source, destination, *, renderer):
     executable = executable.resolve(strict=True)
     with TemporaryDirectory(prefix="xplanet-pack-preview-") as staging:
         root = Path(staging).resolve()
-        bundle, scene_member = _restore_pack(source, root / "bundle")
+        bundle, scene_member, manifest, inspector = _restore_pack(
+            source, root / "bundle", renderer=executable
+        )
         scene = bundle / scene_member
         scene_source = _read_input(scene, SCENE_LIMIT)
         output = read_scene_object(scene_source, scene_member)["output"]
@@ -688,7 +847,13 @@ def preview_pack(source, destination, *, renderer):
                 "The pack preview exceeds 4,096 pixels per side or 8,388,608 pixels total. "
                 "Import the pack and open its scene in the Configurator for a full-size preview."
             )
-        capability_identity = check_local_renderer(scene_source, scene, executable)
+        if inspector is not None:
+            _match_native_inventory(
+                inspector, bundle, scene_member, scene_source, manifest["dependencies"]
+            )
+            capability_identity = None
+        else:
+            capability_identity = check_local_renderer(scene_source, scene, executable)
         frame = root / "preview.png"
         try:
             with open(root / "renderer.log", "wb") as log:
@@ -712,6 +877,10 @@ def preview_pack(source, destination, *, renderer):
             raise ValueError("The renderer timed out before completing a preview.") from None
         if capability_identity is not None:
             verified_identity(executable, *capability_identity)
+        if inspector is not None:
+            _match_native_inventory(
+                inspector, bundle, scene_member, scene_source, manifest["dependencies"]
+            )
         if completed.returncode:
             raise ValueError("The renderer refused this scene. Use a compatible v2 renderer.")
         return _publish(
@@ -741,13 +910,20 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if (args.inspect is None) != (args.destination is not None):
         parser.error("Export, import and preview require --destination; inspection does not write.")
-    if (args.preview_pack is None) != (args.renderer is None):
-        parser.error("--preview-pack requires --renderer; no other mode takes it.")
+    if args.preview_pack is not None and args.renderer is None:
+        parser.error("--preview-pack requires --renderer.")
+    if args.inspect is not None and args.renderer is not None:
+        parser.error("--inspect is data-only and does not take --renderer.")
     if args.export is None and (args.provenance is not None or args.project_root is not None):
         parser.error("--provenance and --project-root are only for export.")
     try:
         if args.inspect:
             manifest, _ = verify_pack(_read_input(args.inspect, LIMIT))
+            if manifest["version"] in NATIVE_VERSIONS:
+                print(
+                    "Archive integrity checked; native completeness requires import or preview with an explicit renderer.",
+                    file=sys.stderr,
+                )
             print(encode(manifest).decode(), end="")
         elif args.preview_pack:
             target = preview_pack(args.preview_pack, args.destination, renderer=args.renderer)
@@ -759,9 +935,10 @@ def main(argv=None):
                     args.destination,
                     provenance=args.provenance,
                     project_root=args.project_root,
+                    renderer=args.renderer,
                 )
                 if args.export
-                else import_pack(args.archive, args.destination)
+                else import_pack(args.archive, args.destination, renderer=args.renderer)
             )
             print(f"Scene pack ready: {target}. Nothing rendered or activated.")
         return 0

@@ -135,3 +135,58 @@ for authored replay cues and explicitly archived replay inputs.
 
 This workflow is independent of renderer binaries, default map
 distribution, Homebrew packaging, and installation.
+
+
+## Native dependency-certified immutable packs
+
+For an authored scene with an explicitly chosen renderer that advertises
+`dependencies.native.v1`, opt into the renderer's dependency inventory
+rather than the older standalone field list:
+
+```sh
+PYTHONPATH=scripts python3 -m configurator.scene_pack \
+  --export /absolute/project/config/example.scene.toml \
+  --project-root /absolute/project \
+  --renderer /absolute/path/to/xplanet2 \
+  --provenance /absolute/path/to/approvals.json \
+  --destination /absolute/path/to/example.zip
+PYTHONPATH=scripts python3 -m configurator.scene_pack \
+  --import /absolute/path/to/example.zip \
+  --renderer /absolute/path/to/xplanet2 \
+  --destination /absolute/path/to/new-project
+```
+
+Versions 3 (JSON) and 4 (TOML) preserve the exact scene bytes and carry the
+ordered native inventory plus the producer executable's SHA-256. Versions
+1 and 2, including existing simple packs, retain their prior data-only
+behavior. Inspection of any archive checks data integrity; inspection of
+a native pack is **not** a certificate of dependency completeness. Native
+import and preview require an explicit compatible renderer. The chosen
+executable is checked by path, identity, and SHA-256 throughout the
+operation, rather than assuming support from its version number.
+
+Every present project dependency must have an exact separate redistribution
+approval. The renderer selects the actual TLE or OMM companion, as well
+as referenced marker/satellite images and fonts. Do not list an unused
+catalog as an extra asset. Missing optional native dependencies are
+recorded as absences rather than invented copies. Installed dependencies,
+linked managed-map aliases, unknown asset roles, nonportable paths, and
+any unapproved bytes are refused. The existing limit of 10 assets, 20 MiB
+per archive, and 32 KiB manifest remains in force; a larger scene cannot
+be represented by these packs. No installed share or linked source
+is copied implicitly.
+
+The launcher reads no-follow regular source files and copies only approved
+bytes. It verifies the native report's count, sizes, and canonical digest,
+checks the source and selected executable, then re-resolves the exact
+staged scene using the same native inspector. Native validation warnings
+are displayed locally without embedding private diagnostic text in the
+archive. A second native report must match before publishing; preview
+also rechecks the exact restored files before and after rendering. A forged
+or altered manifest cannot authorize missing inputs or switch the selected
+orbital catalog. Nothing is activated, transferred to another system, or
+installed by these local operations.
+
+Offline replay bundles, timeline sequence exports, and new reviewed
+desktop approvals involving satellite selectors remain refused pending
+their separate native dependency and managed-producer contracts.

@@ -161,6 +161,81 @@ async def check_replay(launcher, renderer, scene, project, destination):
         sys.path.pop(0)
 
 
+def check_native_dependency_pack(renderer, scratch, env):
+    """Use the native inspector only when the selected renderer advertises it."""
+    probed = subprocess.run(
+        [str(renderer), "--capabilities"], cwd=scratch, env=env,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=10, check=False,
+    )
+    if probed.returncode != 0:
+        return
+    try:
+        capabilities = json.loads(probed.stdout)
+    except ValueError:
+        return
+    if "dependencies.native.v1" not in capabilities.get("scene_features", []):
+        return
+    project = scratch / "native-pack-project"
+    (project / "satellites").mkdir(parents=True)
+    (project / "images").mkdir()
+    selector = project / "satellites/test"
+    selector.write_text('123456 "" image=sat.png trail={ground,-5,10,2}\n', encoding="utf-8")
+    catalog = project / "satellites/test.omm.csv"
+    catalog.write_text(
+        "OBJECT_NAME,NORAD_CAT_ID,EPOCH,MEAN_MOTION,ECCENTRICITY,INCLINATION,RA_OF_ASC_NODE,"
+        "ARG_OF_PERICENTER,MEAN_ANOMALY,BSTAR,MEAN_MOTION_DOT,MEAN_MOTION_DDOT\n"
+        "Synthetic,123456,2004-01-05T12:40:00Z,15.66405366,0.0006431,51.6297,78.4979,"
+        "344.6528,179.5204,0,0,0\n", encoding="utf-8",
+    )
+    icon = project / "images/sat.png"
+    icon.write_bytes(png_fixture())
+    source = project / "input.toml"
+    source.write_text(
+        "schema_version=1\n[camera]\nbody='earth'\nprojection='rectangular'\n"
+        "[clock]\nutc='2004-01-05T12:40:00Z'\n[maps]\nsolid_rgb=[0,0,48]\n"
+        "[layers]\nstar_frequency=0\nsatellites=['satellites/test']\n"
+        f"[output]\nwidth={WIDTH}\nheight={HEIGHT}\n", encoding="utf-8",
+    )
+    paths = (selector, catalog, icon)
+    approvals = project / "approvals.json"
+    approvals.write_text(json.dumps({
+        path.relative_to(project).as_posix(): {
+            "redistribution_confirmed": True, "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+            "source": "Synthetic test asset", "license": "CC0-1.0",
+        } for path in paths
+    }), encoding="utf-8")
+    command = [sys.executable, "-B", "-m", "configurator.scene_pack"]
+    archive = scratch / "native-satellite.zip"
+    export = [*command, "--export", source, "--renderer", renderer, "--provenance", approvals]
+    run([*export, "--destination", archive], project, env)
+    manifest = json.loads(run([*command, "--inspect", archive], project, env))
+    require(manifest["version"] == 4 and set(manifest["assets"]) == {
+        p.relative_to(project).as_posix() for p in paths
+    }, "native pack omitted or added a selected dependency")
+    restored = scratch / "native-import"
+    run([*command, "--import", archive, "--renderer", renderer, "--destination", restored], project, env)
+    require((restored / "scene.toml").read_bytes() == source.read_bytes(), "native pack changed source bytes")
+    for path in paths:
+        require((restored / path.relative_to(project)).read_bytes() == path.read_bytes(), "native pack changed dependency bytes")
+    preview = scratch / "native-preview.png"
+    run([*command, "--preview-pack", archive, "--renderer", renderer, "--destination", preview], project, env)
+    expected = run([renderer, "--scene", source, "--project-root", project, "--output", "-"], project, env)
+    require(rgb_from_png(preview.read_bytes()) == rgb_from_png(expected), "native pack changed rendered pixels")
+    # Keep selector fixed; a newly present TLE shadows the six-digit OMM and
+    # must refuse instead of silently publishing a different satellite input.
+    (project / "satellites/test.tle").write_text(
+        "ISS (ZARYA)\n1 25544U 98067A   04005.51955591  .00019728  00000-0  19085-3 0  9701\n"
+        "2 25544  51.6297  78.4979 0006431 344.6528 119.5204 15.66405360292643\n", encoding="utf-8",
+    )
+    refused = scratch / "shadowed.zip"
+    result = subprocess.run(
+        [str(item) for item in [*export, "--destination", refused]],
+        cwd=project, env=env, capture_output=True, timeout=60, check=False,
+    )
+    require(result.returncode != 0 and not refused.exists(), "shadowed native companion did not refuse")
+    print("PASS: native-certified six-digit OMM/icon pack, exact scene/pixels, TLE-shadow refusal")
+
+
 def check(launcher, renderer, zsh, reference=None, require_toml_runtime=False, require_replay=False):
     with tempfile.TemporaryDirectory(prefix="xplanet-v2-cross-check-") as scratch:
         scratch = Path(scratch).resolve()
@@ -401,6 +476,7 @@ def check(launcher, renderer, zsh, reference=None, require_toml_runtime=False, r
             env | {"TOTALMARKER_PYTHON": sys.executable},
         )
         require(rgb_from_png(destination.read_bytes()) == baseline, "packed scene pixels changed")
+        check_native_dependency_pack(renderer, scratch, env)
         canvas = f"{WIDTH}x{HEIGHT}"
         cold = rgb_from_png(run([renderer, "--frame-pipe", canvas, "--scene", scene], project, env))
         require(cold == baseline, "fast PNG pipe changed authored pixels")
