@@ -14,7 +14,7 @@ import uuid
 
 from .handoff import digest, real_path
 from .selection import prepare_state, read_file, UncertainSelection
-from .scene_features import check_local_renderer
+from .scene_features import check_local_renderer, refuse_satellite_transport
 from .resources import verified_identity
 
 SELECTOR = "desktop-v2.scene"
@@ -140,6 +140,7 @@ async def build_review(root, scene):
     def review():
         binary = current_renderer(root)
         source, _ = read_file(scene, 1024 * 1024)
+        refuse_satellite_transport(source, scene, "Desktop review")
         capability_identity = check_local_renderer(source, scene, binary)
         receipt = native("review", root, binary, scene.relative_to(root).as_posix())
         value, _ = verify(root, receipt, current_renderer(root))
@@ -204,7 +205,11 @@ def switch(root, raw, expected):
             raise ValueError("Selection differs from --expect-selected; inspect and review again.")
         if raw is not None:
             require_mode(root)
-            verify(root, raw, current_renderer(root))
+            value, reviewed_scene = verify(root, raw, current_renderer(root))
+            source, _ = read_file(reviewed_scene, 1024 * 1024)
+            if value["source"]["sha256"] != digest(source):
+                raise ValueError("Scene changed before selection; review again.")
+            refuse_satellite_transport(source, reviewed_scene, "New desktop approval")
         if raw == before[0]:
             return
         with pending(root / "config", raw or b"") as (fd, name):

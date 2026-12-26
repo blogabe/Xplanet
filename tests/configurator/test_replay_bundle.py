@@ -174,6 +174,18 @@ class ReplayBundleTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Not a portable"):
             bundle.verify(self.output)
 
+    def test_satellite_bundle_refused_even_when_selector_and_companion_declared(self):
+        selector = "archives/satellites"
+        # Use a portable extension for the selector in replay bundles.
+        selector += ".txt"
+        self.scene.write_text(SCENE + f'\n[layers]\nsatellites = ["{selector}"]\n')
+        (self.project / selector).parent.mkdir()
+        (self.project / selector).write_text('25544 "ISS" color=red\n')
+        (self.project / (selector + ".tle")).write_bytes(b"synthetic")
+        with self.assertRaisesRegex(ValueError, "Offline replay bundle cannot yet bind"):
+            self.pack([self.asset_path, selector, selector + ".tle"])
+        self.assertFalse(self.output.exists())
+
     def test_archived_eclipse_layers_keep_their_original_relative_paths(self):
         marker = "archives/2024-04-08/eclipse.markers.txt"
         arc = "archives/2024-04-08/eclipse.arcs.txt"

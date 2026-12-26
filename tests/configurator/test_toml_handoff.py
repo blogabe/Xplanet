@@ -247,6 +247,17 @@ class NativeTomlHandoffTests(unittest.TestCase):
         self.assertFalse(self.receipt.exists())
         self.assertFalse(self.selector.exists())
 
+    def test_satellite_receipt_review_is_refused_before_publication(self):
+        self.scene.write_text(BASE + '\n[layers]\nsatellites = ["satellites/test"]\n')
+        self.assertIn(
+            "Desktop review cannot yet bind satellite selector",
+            self.call(
+                "config", "--review-toml-handoff", self.scene, "--receipt", self.receipt, status=2
+            ),
+        )
+        self.assertFalse(self.receipt.exists())
+        self.assertFalse(self.selector.exists())
+
     def test_review_requires_fixed_clock_while_editor_can_preview_live(self):
         self.scene.write_text(BASE.replace('[clock]\nutc = "2026-12-05T00:00:00Z"\n', ""))
         self.assertIn(

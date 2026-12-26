@@ -27,7 +27,15 @@ from .scene_features import (
     required_scene_features,
     SceneCapabilitiesUnavailable,
     require_scene_features,
+    refuse_satellite_transport,
+    satellite_paths,
     UnsupportedSceneFeatures,
+)
+from .satellite_record_requirements import (
+    CAPABILITY as SATELLITE_DIAGNOSTICS,
+    LEGACY_WARNING,
+    SatelliteDiagnosticsRequired,
+    snapshot as satellite_snapshot,
 )
 from .workspace import Workspace, renderer_path
 
@@ -289,25 +297,29 @@ class SceneSession:
         self.preview_snapshot = None
         self._scene_capability_cache = None
 
-    async def _check_scene_features(self, src, binary, stamp, digest, env, *, timeout):
+    async def _check_scene_features(
+        self, src, binary, stamp, digest, env, *, timeout, records=None
+    ):
         required = required_scene_features(src, self.anchor)
-        if not required:
-            return
-        # The executable can be replaced at the same path and version. Cache
-        # only within this editor session and against the actual signed bytes.
+        needs_record_probe = records is not None and records.has_rows
+        probe_for = (*required, SATELLITE_DIAGNOSTICS) if needs_record_probe else required
+        if not probe_for:
+            return False
         key = (binary, stamp[:4], digest)
         if self._scene_capability_cache is None or self._scene_capability_cache[0] != key:
             from .binary_diagnostics import probe
 
             report = await probe(binary, timeout=min(5, timeout), machine_only=True)
             await self.workspace.owned_io.run(verified_identity, binary, stamp, digest)
-            # Failure raises before writing the cache; a valid empty report
-            # is definitive evidence and can be cached.
-            advertised = advertised_scene_features(report, required)
+            advertised = advertised_scene_features(report, probe_for)
             self._scene_capability_cache = (key, advertised)
         else:
             advertised = self._scene_capability_cache[1]
         require_scene_features(required, advertised)
+        legacy = needs_record_probe and SATELLITE_DIAGNOSTICS not in advertised
+        if legacy and records.issues:
+            raise SatelliteDiagnosticsRequired(records.issues)
+        return legacy
 
     async def _invoke(self, text, *, validate, timeout, output=None, replay=None):
         if self.workspace.busy:
@@ -329,7 +341,14 @@ class SceneSession:
             output = BoundedBytes(DIAGNOSTIC_LIMIT, "diagnostic report")
         try:
             stamp, digest = await self.workspace.owned_io.run(binary_signature, binary)
-            await self._check_scene_features(src, binary, stamp, digest, env, timeout=timeout)
+            asset_root = self.project_root or self.anchor.parent
+            paths = satellite_paths(src, self.anchor)
+            records = await self.workspace.owned_io.run(satellite_snapshot, asset_root, paths)
+            legacy_satellites = await self._check_scene_features(
+                src, binary, stamp, digest, env, timeout=timeout, records=records
+            )
+            if paths:
+                await self.workspace.owned_io.run(records.verify, asset_root)
             invocation = [
                 str(binary),
                 *(["--validate"] if validate else []),
@@ -351,14 +370,33 @@ class SceneSession:
             except asyncio.TimeoutError as exc:
                 raise ValueError(f"Renderer exceeded its {timeout:g}-second wait budget.") from exc
             await self.workspace.owned_io.run(verified_identity, binary, stamp, digest)
-            return code, output.value(), log.ending()
+            if paths:
+                await self.workspace.owned_io.run(records.verify, asset_root)
+            details = log.ending()
+            if legacy_satellites:
+                details = LEGACY_WARNING + ("\n" + details if details else "")
+            return code, output.value(), details, legacy_satellites
         finally:
             self.workspace.busy = False
             self.workspace.operation = None
 
     async def validate(self, text, timeout=20):
         try:
-            code, raw, details = await self._invoke(text, validate=True, timeout=timeout)
+            code, raw, details, legacy_satellites = await self._invoke(
+                text, validate=True, timeout=timeout
+            )
+        except SatelliteDiagnosticsRequired as exc:
+            return False, [
+                {
+                    "severity": "error",
+                    "code": "renderer_capability",
+                    "field": "layers.satellites",
+                    "path": path,
+                    "line": line,
+                    "message": f"{message}; requires {SATELLITE_DIAGNOSTICS}.",
+                }
+                for path, line, message in exc.issues
+            ]
         except SceneCapabilitiesUnavailable as exc:
             return False, [
                 {
@@ -397,6 +435,14 @@ class SceneSession:
                 "Renderer did not return a v2 scene validation report. Choose a compatible binary with --renderer."
                 + (f" {safe(details)}" if details else "")
             ) from exc
+        if legacy_satellites:
+            entries.append(
+                {
+                    "severity": "warning",
+                    "code": "legacy_satellite_validation",
+                    "message": LEGACY_WARNING,
+                }
+            )
         return valid, entries
 
     async def preview(self, text, timeout=30, *, replay=None):
@@ -406,7 +452,7 @@ class SceneSession:
             # Decode and strip metadata in bounded blocks into a private image
             # that becomes visible to the editor only after validation.
             with tempfile.TemporaryFile(dir=self.workspace.root) as stream:
-                code, captured, details = await self._invoke(
+                code, captured, details, _ = await self._invoke(
                     text,
                     validate=False,
                     timeout=timeout,
@@ -458,6 +504,7 @@ class SceneSession:
         if dest.exists() or dest.is_symlink() or not dest.parent.is_dir():
             raise ValueError("Choose a new directory inside an existing folder.")
         data = source_bytes(text)
+        refuse_satellite_transport(data, self.anchor, "Sequence export")
         binary = renderer_path(self.renderer)
         work = self.workspace.root
         env = renderer_environment(

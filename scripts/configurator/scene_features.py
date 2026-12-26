@@ -4,9 +4,12 @@ import json
 from pathlib import Path
 import tomllib
 
+from .satellite_record_requirements import CAPABILITY, paths_from_document, refuse_unbound_records
+
 # Stable wire capability IDs. A wildcard walks one table key for per-body
 # feature declarations; no values are validated or inferred here.
 FEATURE_PATHS = ("maps.quality",)
+KNOWN_SCENE_FEATURES = (*FEATURE_PATHS, CAPABILITY)
 
 
 def _contains(value, keys):
@@ -20,14 +23,26 @@ def _contains(value, keys):
     return key in value and _contains(value[key], rest)
 
 
-def required_scene_features(source, path):
-    """Report feature keys present, leaving invalid syntax to native validation."""
+def scene_document(source, path):
     try:
         text = source.decode("utf-8")
-        document = tomllib.loads(text) if Path(path).suffix.lower() == ".toml" else json.loads(text)
+        return tomllib.loads(text) if Path(path).suffix.lower() == ".toml" else json.loads(text)
     except (ValueError, UnicodeError, RecursionError):
-        return ()
+        return None
+
+
+def required_scene_features(source, path):
+    """Report feature keys present, leaving invalid syntax to native validation."""
+    document = scene_document(source, path)
     return tuple(path for path in FEATURE_PATHS if _contains(document, path.split(".")))
+
+
+def satellite_paths(source, path):
+    return paths_from_document(scene_document(source, path))
+
+
+def refuse_satellite_transport(source, path, transport):
+    refuse_unbound_records(scene_document(source, path), transport)
 
 
 class UnsupportedSceneFeatures(ValueError):

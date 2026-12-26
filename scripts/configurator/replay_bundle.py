@@ -13,6 +13,7 @@ import sys
 import tomllib
 
 from .fileio import fingerprint, same_directory
+from .satellite_record_requirements import refuse_unbound_records
 from .scene_pack import _directory, _exclusive_rename, _parent, _pathsafe, _path_consistency
 
 MANIFEST = "replay-bundle.toml"
@@ -155,6 +156,7 @@ def _scene_refs(raw, path):
         or not {"maps", "output"} <= scene.keys()
     ):
         raise ValueError("Use an authored renderer TOML scene with schema_version = 1.")
+    refuse_unbound_records(scene, "Offline replay bundle")
     refs = []
 
     def table(name):

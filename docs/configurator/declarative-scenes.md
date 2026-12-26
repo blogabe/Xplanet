@@ -75,6 +75,12 @@ Existing scenes without the field do not require this capability. Native validat
 owns the settings' value and rendering semantics. Camera & time preserves
 the setting.
 
+For explicit `layers.satellites` inputs, see
+[satellite record negotiation](diagnostics.md#satellite-selector-records).
+An older renderer may preview baseline-shaped rows with a legacy validation
+warning, but cannot certify their values. New reviewed/portable satellite
+transports remain unavailable until native receipts bind the linked files.
+
 ```sh
 ./scripts/xplanet.sh config --scene /path/to/earth.scene.toml \
     --renderer /path/to/xplanet2

@@ -1,0 +1,141 @@
+"""Record capability discovery deliberately does not validate field values."""
+
+from pathlib import Path
+import tempfile
+import unittest
+
+from configurator.declarative import DEFAULT_TOML_SOURCE, DEFAULT_SOURCE, SceneSession
+from configurator.satellite_record_requirements import (
+    CAPABILITY,
+    LEGACY_WARNING,
+    lexical_requirements,
+    snapshot,
+)
+from tests.configurator.test_declarative_editor import fake_renderer
+
+
+class LexicalTests(unittest.TestCase):
+    def test_baseline_and_quote_brace_comment_boundaries(self):
+        raw = b'# comment circle=0\n25544 "circle=0 # text" color="yellow" trail={orbit,-30,30,5} altcirc=5 # bogus=1\n'
+        self.assertEqual(lexical_requirements(raw, "satellites/test"), (True, ()))
+        self.assertEqual(lexical_requirements(b"# { circle=1\n\n", "x"), (False, ()))
+        # This is the native parser's job, not a second value parser.
+        self.assertEqual(lexical_requirements(b"25544 thickness=abc trail=bad\n", "x"), (True, ()))
+
+    def test_new_and_ambiguous_keys_have_locations(self):
+        for row, text in (
+            (b"25544 circle=0", "circle"),
+            (b"25544 arc_thickness=6", "arc_thickness"),
+            (b"25544 unknown=1", "unknown"),
+            (b"25544 {ISS}", "brace title"),
+            (b"25544 trail_output=a.txt", "trail_output"),
+            (b"color=red 25544", "before ID"),
+            (b"25544 25545", "first unique"),
+            (b'25544 "unclosed', "unclosed"),
+            (b"25544 \xff", "UTF-8"),
+            (b"25544 " + b"a" * 511, "overlong"),
+        ):
+            with self.subTest(row=row):
+                has_rows, issues = lexical_requirements(b"# header\n" + row, "satellites/test")
+                self.assertTrue(has_rows)
+                self.assertEqual(issues[0][:2], ("satellites/test", 2))
+                self.assertIn(text, " ".join(message for _, _, message in issues))
+
+
+class SessionTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.source = self.root / "satellites" / "test"
+        self.source.parent.mkdir()
+        self.source.write_bytes(b'25544 "ISS" color=red\n')
+        self.catalog = self.source.with_suffix(".tle")
+        self.catalog.write_bytes(b"synthetic orbital bytes")
+        self.anchor = self.root / "config" / "scene.toml"
+        self.anchor.parent.mkdir()
+        self.t = DEFAULT_TOML_SOURCE + '\n[layers]\nsatellites = ["satellites/test"]\n'
+        self.j = DEFAULT_SOURCE.replace(
+            '"output":', '"layers": {"satellites": ["satellites/test"]}, "output":'
+        )
+
+    def session(self, *, features=None, suffix="toml"):
+        renderer = fake_renderer(self.root, scene_features=features)
+        session = SceneSession(
+            self.anchor.with_suffix("." + suffix), renderer, project_root=self.root
+        )
+        self.addAsyncCleanup(session.close)
+        return session
+
+    async def test_old_baseline_preview_warns_and_unknown_refuses(self):
+        for suffix, draft in (("toml", self.t), ("json", self.j)):
+            with self.subTest(suffix=suffix):
+                s = self.session(suffix=suffix)
+                self.source.write_bytes(b'25544 "ISS" color=red\n')
+                ok, entries = await s.validate(draft)
+                self.assertTrue(ok)
+                self.assertEqual(entries[0]["code"], "legacy_satellite_validation")
+                self.assertIn(LEGACY_WARNING, (await s.preview(draft)).warnings)
+                self.source.write_bytes(b"25544 thickness=abc\n")
+                # A legacy validator may accept malformed known values.
+                ok, entries = await s.validate(draft)
+                self.assertTrue(ok)
+                self.assertIn("malformed known values", entries[0]["message"])
+                self.source.write_bytes(b"# comment\n25544 circle=0\n")
+                ok, entries = await s.validate(draft)
+                self.assertFalse(ok)
+                self.assertEqual(entries[0]["path"], "satellites/test")
+                self.assertEqual(entries[0]["line"], 2)
+                self.assertIn("circle", entries[0]["message"])
+                with self.assertRaisesRegex(ValueError, "satellites/test:2"):
+                    await s.preview(draft)
+
+    async def test_new_diagnostics_renderer_remains_authority(self):
+        s = self.session(features=[CAPABILITY])
+        self.source.write_bytes(b"25544 circle=0\n")
+        # The stub accepts this source. Real candidate validation warns, not
+        # rejected by lexical preflight, and parses values natively.
+        self.assertEqual(await s.validate(self.t), (True, []))
+        self.assertTrue((await s.preview(self.t)).path.is_file())
+
+    async def test_changed_selector_or_companion_refuses_result(self):
+        for asset in (self.source, self.catalog):
+            with self.subTest(asset=asset):
+                s = self.session(features=[CAPABILITY])
+                script = s.renderer.read_text()
+                s.renderer.write_text(
+                    script.replace(
+                        "sys.stdout.buffer.write(",
+                        f"open({str(asset)!r},'ab').write(b'changed')\nsys.stdout.buffer.write(",
+                    )
+                )
+                with self.assertRaisesRegex(ValueError, "changed"):
+                    await s.preview(self.t)
+                self.assertIsNone(s.preview_snapshot)
+                self.source.write_bytes(b'25544 "ISS" color=red\n')
+                self.catalog.write_bytes(b"synthetic orbital bytes")
+
+    async def test_empty_selector_legacy_and_sequence_refusal(self):
+        s = self.session()
+        self.source.write_bytes(b"# empty selector\n")
+        self.assertEqual(await s.validate(self.t), (True, []))
+        self.assertTrue((await s.preview(self.t)).path.is_file())
+        with self.assertRaisesRegex(ValueError, "Sequence export cannot yet bind"):
+            await s.export_sequence(
+                self.t,
+                self.root / "frames",
+                start="2026-12-05T00:00:00Z",
+                end="2026-12-05T00:01:00Z",
+                step=60,
+            )
+        self.assertFalse((self.root / "frames").exists())
+
+    def test_path_escape_symlink_and_companion_shadow(self):
+        first = snapshot(self.root, ("satellites/test",))
+        self.source.with_name("test.omm.csv").write_bytes(b"new companion")
+        with self.assertRaisesRegex(ValueError, "changed"):
+            first.verify(self.root)
+        self.catalog.unlink()
+        self.catalog.symlink_to(self.source)
+        with self.assertRaises(OSError):
+            snapshot(self.root, ("satellites/test",))
