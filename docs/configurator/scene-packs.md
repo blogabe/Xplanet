@@ -90,7 +90,18 @@ launcher before opening v2 packs with an installed Configurator.
   a renderer whose machine `--capabilities` advertises `maps.quality` in
   `scene_features` (published 2.2.4 rejects the key). The pack preview checks
   the actual executable; export and import are data-only. Omit the field for
-  legacy behavior and compatibility with older renderers. Importing a pack is not proof of
+  legacy behavior and compatibility with older renderers. Optional
+  `maps.bounds_deg`, `maps.bounds_fallback_rgb`, and `maps.cloud_ssec`
+  are newer primary-map controls; see [their syntax and renderer requirements](declarative-scenes.md).
+  The corresponding exact capability ID is required for every explicitly
+  present key, including `cloud_ssec = false`. The existing primary-map
+  tuning fields `cloud_threshold`, `cloud_gamma`, `bump_scale`, and
+  `bump_shade` require no new capability. All seven controls are inert in
+  packs, add no implicit asset path, and must be omitted rather than set
+  to JSON null. Referenced day/cloud assets still need exact redistribution
+  approvals. Native renderer validation/rendering is authoritative for
+  the actual scene and asset contents (including SSEC dimensions).
+  Importing a pack is not proof of
   renderer support. No native marker, arc, or satellite layers are
   allowed in this pack format yet:
   those formats can have nested asset references that must be enumerated

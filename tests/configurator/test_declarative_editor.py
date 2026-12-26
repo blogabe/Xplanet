@@ -231,6 +231,45 @@ class DeclarativeEditorSessionTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(saved.read_bytes(), draft.encode())
                 self.assertFalse(anchor.exists())
 
+    async def test_primary_map_controls_are_passed_to_renderer_without_rewriting(self):
+        for suffix, draft in (
+            (
+                "toml",
+                DEFAULT_TOML_SOURCE.replace(
+                    "solid_rgb = [83, 133, 167]",
+                    'day = "day.png"\ncloud = "cloud.png"\nbounds_deg = [40, -180, -30, 180]\n'
+                    "bounds_fallback_rgb = [12, 34, 56] # outside region\ncloud_ssec = true",
+                ),
+            ),
+            (
+                "json",
+                DEFAULT_SOURCE.replace(
+                    '"solid_rgb": [83, 133, 167]',
+                    '"day": "day.png", "cloud": "cloud.png", "bounds_deg": [40, -180, -30, 180], '
+                    '"bounds_fallback_rgb": [12,34,56], "cloud_ssec": true',
+                ),
+            ),
+        ):
+            with self.subTest(suffix=suffix):
+                renderer = fake_renderer(
+                    self.root,
+                    expected_source=draft.encode(),
+                    scene_features=[
+                        "maps.bounds_deg",
+                        "maps.bounds_fallback_rgb",
+                        "maps.cloud_ssec",
+                    ],
+                )
+                anchor = self.root / f"primary-maps.scene.{suffix}"
+                session = SceneSession(anchor, renderer)
+                self.addAsyncCleanup(session.close)
+                self.assertEqual(await session.validate(draft), (True, []))
+                preview = await session.preview(draft)
+                self.assertEqual(preview.path.read_bytes(), base64.b64decode(PNG))
+                saved = await session.save(f"primary-maps-copy.scene.{suffix}", draft)
+                self.assertEqual(saved.read_bytes(), draft.encode())
+                self.assertFalse(anchor.exists())
+
     async def test_scene_feature_gate_refuses_missing_and_malformed_advertisement(self):
         for suffix, draft in (
             ("toml", DEFAULT_TOML_SOURCE.replace("[maps]", '[maps]\nquality = "legacy"')),
@@ -250,6 +289,54 @@ class DeclarativeEditorSessionTest(unittest.IsolatedAsyncioTestCase):
                     # Existing source with no feature use still works.
                     baseline = DEFAULT_TOML_SOURCE if suffix == "toml" else DEFAULT_SOURCE
                     self.assertEqual(await session.validate(baseline), (True, []))
+
+    async def test_primary_map_capability_keys_each_refuse_legacy_renderer(self):
+        for suffix, baseline in (("toml", DEFAULT_TOML_SOURCE), ("json", DEFAULT_SOURCE)):
+            for field, value in (
+                ("bounds_deg", [40, -180, -30, 180]),
+                ("bounds_fallback_rgb", [12, 34, 56]),
+                ("cloud_ssec", False),
+                ("cloud_ssec", True),
+            ):
+                with self.subTest(suffix=suffix, field=field, value=value):
+                    if suffix == "toml":
+                        draft = baseline.replace("[maps]", f"[maps]\n{field} = {json.dumps(value)}")
+                    else:
+                        draft = baseline.replace(
+                            '"maps": {', f'"maps": {{ "{field}": {json.dumps(value)},'
+                        )
+                    others = [
+                        identifier
+                        for identifier in (
+                            "maps.bounds_deg",
+                            "maps.bounds_fallback_rgb",
+                            "maps.cloud_ssec",
+                        )
+                        if identifier != f"maps.{field}"
+                    ]
+                    for scene_features in (None, others):
+                        renderer = fake_renderer(self.root, scene_features=scene_features)
+                        session = SceneSession(self.root / f"required.{suffix}", renderer)
+                        self.addAsyncCleanup(session.close)
+                        ok, diagnostics = await session.validate(draft)
+                        self.assertFalse(ok)
+                        self.assertEqual(diagnostics[0]["code"], "renderer_capability")
+                        self.assertIn(f"maps.{field}", diagnostics[0]["message"])
+                        with self.assertRaisesRegex(ValueError, f"maps.{field}"):
+                            await session.preview(draft)
+                        # Existing controls remain compatible without negotiated IDs.
+                        if suffix == "toml":
+                            tuning = baseline.replace(
+                                "[maps]",
+                                "[maps]\ncloud_threshold=90\ncloud_gamma=1\nbump_scale=1\nbump_shade=20",
+                            )
+                        else:
+                            tuning = baseline.replace(
+                                '"maps": {',
+                                '"maps": { "cloud_threshold": 90, "cloud_gamma": 1, "bump_scale": 1, "bump_shade": 20,',
+                            )
+                        self.assertEqual(await session.validate(tuning), (True, []))
+                        self.assertTrue((await session.preview(tuning)).path.is_file())
 
     async def test_transient_machine_probe_failure_retries_without_reopening(self):
         for mode in ("exit", "timeout", "malformed"):

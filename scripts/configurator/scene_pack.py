@@ -5,6 +5,7 @@ from contextlib import contextmanager
 import ctypes
 import errno
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -212,12 +213,76 @@ def _document_asset_limits(scene, scene_name):
     if "clock" in scene:
         _fields(scene, "clock", ("utc", "seed"), ("utc",))
     maps = _fields(
-        scene, "maps", ("day", "solid_rgb", "night", "cloud", "bump", "specular", "quality")
+        scene,
+        "maps",
+        (
+            "day",
+            "solid_rgb",
+            "night",
+            "cloud",
+            "bump",
+            "specular",
+            "quality",
+            "bounds_deg",
+            "bounds_fallback_rgb",
+            "cloud_ssec",
+            "cloud_threshold",
+            "cloud_gamma",
+            "bump_scale",
+            "bump_shade",
+        ),
     )
     if "quality" in maps and (
         type(maps["quality"]) is not str or maps["quality"] not in ("legacy", "linear")
     ):
         raise ValueError('maps.quality must be "legacy" or "linear".')
+    if "bounds_deg" in maps:
+        bounds = maps["bounds_deg"]
+        if (
+            not isinstance(bounds, list)
+            or len(bounds) != 4
+            or any(
+                type(value) not in (int, float)
+                or not -sys.float_info.max <= value <= sys.float_info.max
+                or not math.isfinite(value)
+                for value in bounds
+            )
+        ):
+            raise ValueError("maps.bounds_deg must contain four finite degree values.")
+        north, west, south, east = map(float, bounds)
+        if not (-90 <= south < north <= 90 and 0 < abs(east - west) <= 360):
+            raise ValueError(
+                "maps.bounds_deg must be [north, west, south, east] with valid latitude order and longitude span."
+            )
+        if maps.get("day") is None:
+            raise ValueError("maps.bounds_deg requires maps.day.")
+    if "bounds_fallback_rgb" in maps:
+        color = maps["bounds_fallback_rgb"]
+        if (
+            not isinstance(color, list)
+            or len(color) != 3
+            or any(type(channel) is not int or not 0 <= channel <= 255 for channel in color)
+        ):
+            raise ValueError(
+                "maps.bounds_fallback_rgb must contain three integers from 0 through 255."
+            )
+        if "bounds_deg" not in maps:
+            raise ValueError("maps.bounds_fallback_rgb requires maps.bounds_deg.")
+    if "cloud_ssec" in maps:
+        if type(maps["cloud_ssec"]) is not bool:
+            raise ValueError("maps.cloud_ssec must be true or false.")
+        if maps["cloud_ssec"] and (maps.get("day") is None or maps.get("cloud") is None):
+            raise ValueError("maps.cloud_ssec requires maps.day and maps.cloud.")
+    for field, maximum in (("cloud_threshold", 255), ("bump_shade", 100)):
+        if field in maps and (type(maps[field]) is not int or not 0 <= maps[field] <= maximum):
+            raise ValueError(f"maps.{field} must be an integer from 0 through {maximum}.")
+    for field, minimum in (("cloud_gamma", sys.float_info.min), ("bump_scale", 0)):
+        if field in maps and (
+            type(maps[field]) not in (int, float) or not minimum <= maps[field] <= 100
+        ):
+            raise ValueError(
+                f"maps.{field} must be a finite number in the supported range {minimum} through 100."
+            )
     _fields(scene, "lighting", ("twilight_deg", "night_shade_percent"))
     layers = _fields(
         scene,

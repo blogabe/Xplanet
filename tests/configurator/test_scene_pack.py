@@ -172,6 +172,78 @@ class ScenePackTests(unittest.TestCase):
                 )
                 self.assertEqual(preview.read_bytes(), self.texture)
 
+    def test_primary_map_preview_negotiates_every_explicit_key(self):
+        report = {
+            "schema_version": 1,
+            "version": "2.2.4",
+            "profile": "toml-runtime",
+            "codecs": ["PNG"],
+            "tle_catalog_ids": ["Alpha-5"],
+            "freetype": False,
+            "cspice": {"compiled": False, "version": None},
+            "frame_pipe": 1,
+            "authored_frame_worker": 1,
+            "display_label_scale": 1,
+        }
+        renderer = self.root / "map-renderer"
+
+        def advertised(features):
+            machine = dict(report)
+            if features is not None:
+                machine["scene_features"] = features
+            renderer.write_text(
+                f"#!{sys.executable}\n"
+                "from pathlib import Path\nimport sys\n"
+                f"if sys.argv[1:] == ['--capabilities']: print({json.dumps(machine)!r}); raise SystemExit(0)\n"
+                f"Path(sys.argv[4]).write_bytes((Path(sys.argv[2]).parent / {TEXTURE!r}).read_bytes())\n"
+            )
+            renderer.chmod(0o700)
+
+        for field, additional in (
+            ("cloud_ssec", {"cloud_ssec": False}),
+            ("cloud_ssec", {"cloud_ssec": True, "cloud": TEXTURE}),
+            ("bounds_deg", {"bounds_deg": [90, 0, -90, 180]}),
+            (
+                "bounds_fallback_rgb",
+                {"bounds_deg": [90, 0, -90, 180], "bounds_fallback_rgb": [0, 127, 255]},
+            ),
+        ):
+            with self.subTest(field=field, additional=additional):
+                self.archive = self.root / f"{field}-{additional.get('cloud_ssec')}.zip"
+                self.document["maps"] = {"day": TEXTURE, **additional}
+                self._save()
+                self._export()
+                preview = self.archive.with_suffix(".png")
+                ids = [
+                    f"maps.{key}"
+                    for key in additional
+                    if key in ("bounds_deg", "bounds_fallback_rgb", "cloud_ssec")
+                ]
+                for claims in (None, [key for key in ids if key != f"maps.{field}"]):
+                    advertised(claims)
+                    with self.assertRaisesRegex(ValueError, f"maps.{field}"):
+                        scene_pack.preview_pack(self.archive, preview, renderer=renderer)
+                    self.assertFalse(preview.exists())
+                advertised(ids)
+                self.assertEqual(
+                    scene_pack.preview_pack(self.archive, preview, renderer=renderer), preview
+                )
+                self.assertEqual(preview.read_bytes(), self.texture)
+        # Existing numeric tuning paths do not negotiate a new feature.
+        self.archive = self.root / "tuning.zip"
+        self.document["maps"] = {
+            "day": TEXTURE,
+            "cloud_threshold": 90,
+            "cloud_gamma": 1,
+            "bump_scale": 1,
+            "bump_shade": 20,
+        }
+        self._save()
+        self._export()
+        advertised(None)
+        preview = self.root / "tuning.png"
+        self.assertEqual(scene_pack.preview_pack(self.archive, preview, renderer=renderer), preview)
+
     def test_map_quality_refuses_invalid_or_untyped_values(self):
         for invalid in (None, True, 1, 1.0, [], {}, "LINEAR", "other", ""):
             with self.subTest(format="json", quality=invalid):
@@ -186,6 +258,129 @@ class ScenePackTests(unittest.TestCase):
                 )
                 with self.assertRaisesRegex(ValueError, "maps.quality"):
                     scene_pack.scene_assets(source.encode(), "scene.toml")
+
+    def test_map_controls_roundtrip_both_formats_preserves_assets_and_bytes(self):
+        cloud = "maps/stock/cloud.png"
+        (self.source_dir / cloud).write_bytes(self.texture)
+        self.approvals[cloud] = dict(self.approvals[TEXTURE])
+        for suffix, version in (("json", 1), ("toml", 2)):
+            for west, east, cloud_ssec in ((-180, 180, True), (420, 200, False)):
+                with self.subTest(suffix=suffix, west=west, east=east, cloud_ssec=cloud_ssec):
+                    label = f"{suffix}-{west}"
+                    self.source = self.source_dir / f"{label}.{suffix}"
+                    self.archive = self.root / f"{label}.zip"
+                    self.output = self.root / f"imported-{label}"
+                    controls = {
+                        "day": TEXTURE,
+                        "cloud": cloud,
+                        "bounds_deg": [90, west, -90, east],
+                        "bounds_fallback_rgb": [0, 127, 255],
+                        "cloud_ssec": cloud_ssec,
+                        "cloud_threshold": 255,
+                        "cloud_gamma": 0.9,
+                        "bump_scale": 0.0,
+                        "bump_shade": 100,
+                    }
+                    if suffix == "json":
+                        self.document["maps"] = controls
+                        self._save()
+                    else:
+                        self.source.write_text(
+                            f"# Retain a regional map and its controls.\nschema_version = 1\n[maps]\n"
+                            + "".join(
+                                f"{key} = {json.dumps(value)}\n" for key, value in controls.items()
+                            )
+                            + f'[layers]\nstars = "{STARS}"\n[output]\nwidth = 128\nheight = 96\n'
+                        )
+                        self.provenance.write_bytes(encode(self.approvals))
+                    original = self.source.read_bytes()
+                    self._export()
+                    manifest, files = scene_pack.verify_pack(self.archive.read_bytes())
+                    self.assertEqual(manifest["version"], version)
+                    self.assertEqual(set(manifest["assets"]), {TEXTURE, cloud, STARS})
+                    self.assertEqual(files[f"scene.{suffix}"], original)
+                    self._import()
+                    self.assertEqual((self.output / f"scene.{suffix}").read_bytes(), original)
+                    self.assertEqual((self.output / cloud).read_bytes(), self.texture)
+
+    def test_map_controls_refuse_invalid_or_untyped_values(self):
+        cases = {
+            "bounds_deg": (
+                None,
+                True,
+                1,
+                [],
+                [90, 0, 0],
+                [91, 0, 0, 180],
+                [90, 0, -91, 180],
+                [0, 0, 0, 180],
+                [-10, 0, 10, 180],
+                [90, 0, 0, 0],
+                [90, 0, 0, 361],
+                [90, 360, 0, -1],
+                [True, 0, 0, 180],
+                ["90", 0, 0, 180],
+                [90, 10**400, 0, 180],
+            ),
+            "bounds_fallback_rgb": (
+                None,
+                True,
+                1,
+                [],
+                [0, 255],
+                [0, 1, 2, 3],
+                [0, -1, 1],
+                [0, 256, 1],
+                [0, 1.0, 2],
+                [0, True, 2],
+                ["0", 1, 2],
+            ),
+            "cloud_ssec": (None, 0, 1, 1.0, "true", [], {}),
+            "cloud_threshold": (None, True, 1.0, -1, 256, "1", [], {}),
+            "cloud_gamma": (None, True, 0, -0.5, 1e-310, 100.1, "1", [], {}),
+            "bump_scale": (None, True, -0.5, 100.1, "1", [], {}),
+            "bump_shade": (None, True, 1.0, -1, 101, "1", [], {}),
+        }
+        for field, invalid_values in cases.items():
+            for value in invalid_values:
+                controls = {"day": TEXTURE, "cloud": TEXTURE, "bounds_deg": [90, 0, -90, 180]}
+                controls[field] = value
+                self.document["maps"] = controls
+                with self.subTest(format="json", field=field, value=value):
+                    with self.assertRaisesRegex(ValueError, f"maps.{field}"):
+                        scene_pack.scene_assets(encode(self.document), "scene.json")
+                if value is not None and value != [90, 10**400, 0, 180]:
+                    with self.subTest(format="toml", field=field, value=value):
+                        source = (
+                            "schema_version = 1\n[maps]\n"
+                            + "".join(
+                                f"{key} = {json.dumps(val)}\n" for key, val in controls.items()
+                            )
+                            + "[output]\nwidth = 128\nheight = 96\n"
+                        )
+                        with self.assertRaisesRegex(ValueError, f"maps.{field}"):
+                            scene_pack.scene_assets(source.encode(), "scene.toml")
+
+    def test_map_controls_require_relevant_assets_and_bounds(self):
+        for controls, field in (
+            ({"solid_rgb": [0, 0, 0], "bounds_deg": [90, 0, -90, 180]}, "bounds_deg"),
+            ({"day": TEXTURE, "bounds_fallback_rgb": [0, 127, 255]}, "bounds_fallback_rgb"),
+            ({"day": TEXTURE, "cloud_ssec": True}, "cloud_ssec"),
+            ({"cloud": TEXTURE, "cloud_ssec": True}, "cloud_ssec"),
+        ):
+            self.document["maps"] = controls
+            with self.subTest(field=field, controls=controls):
+                with self.assertRaisesRegex(ValueError, f"maps.{field}"):
+                    scene_pack.scene_assets(encode(self.document), "scene.json")
+                source = (
+                    "schema_version = 1\n[maps]\n"
+                    + "".join(f"{key} = {json.dumps(val)}\n" for key, val in controls.items())
+                    + "[output]\nwidth = 128\nheight = 96\n"
+                )
+                with self.assertRaisesRegex(ValueError, f"maps.{field}"):
+                    scene_pack.scene_assets(source.encode(), "scene.toml")
+        self.document["maps"] = {"solid_rgb": [0, 0, 0], "cloud_ssec": False}
+        self.assertEqual(scene_pack.scene_assets(encode(self.document)), {STARS})
 
     def test_importer_shaped_toml_pack_preserves_format_and_references(self):
         self.source = self.source.with_suffix(".scene.toml")

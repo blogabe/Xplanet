@@ -75,6 +75,37 @@ Existing scenes without the field do not require this capability. Native validat
 owns the settings' value and rendering semantics. Camera & time preserves
 the setting.
 
+A compatible newer renderer also accepts these optional primary-map controls
+under `[maps]`:
+
+```toml
+day = "regional-day.png"
+bounds_deg = [40.0, -130.0, 20.0, -100.0]
+bounds_fallback_rgb = [255, 255, 255]
+cloud = "ssec-cloud.png"
+cloud_ssec = true
+```
+
+Bounds are north, west, south, east in degrees. North must exceed south;
+both latitudes are within ±90°, and the signed longitude span must be
+nonzero and no larger than 360° in magnitude. Bounds require a day image;
+the optional outside-region color defaults to white. SSEC decoding is
+off by default and requires day and cloud images when enabled; the
+renderer validates the raw SSEC cloud image is 640 × 350 pixels. With
+bounds and SSEC together, legacy map resizing semantics apply, not
+geographic clipping. Omit these three newer keys on older renderers
+such as 2.2.4. Configurator requires the exact matching capability ID
+for each explicit key, including `cloud_ssec = false`. The selected
+renderer remains the authority for field semantics and image dimensions.
+
+The renderer also supports existing optional map tuning fields
+`cloud_threshold` (integer 0–255), `cloud_gamma` (positive normal floating
+point number, at most 100), `bump_scale` (number 0–100), and
+`bump_shade` (integer 0–100). The pack editor now carries those existing
+fields as well; confirm your actual renderer supports the settings using
+Validate or Preview. Camera & time preserves the authored map controls.
+
+
 ```sh
 ./scripts/xplanet.sh config --scene /path/to/earth.scene.toml \
     --renderer /path/to/xplanet2

@@ -74,8 +74,12 @@ redefined: a changed contract gets a new ID. Do not infer these capabilities
 from the version number or legacy `--version` text.
 
 The launcher recognizes `maps.quality` when either explicit authored value
-(`"legacy"` or `"linear"`) is present. Omitting the key retains compatibility
-with older renderers. Only the exact known IDs in the optional
+(`"legacy"` or `"linear"`) is present. It also recognizes the three
+primary-map IDs `maps.bounds_deg`, `maps.bounds_fallback_rgb`, and
+`maps.cloud_ssec` whenever their matching setting is explicitly present
+(including `cloud_ssec = false`). Omitting these keys retains compatibility
+with older renderers. Existing `maps.cloud_threshold`, `maps.cloud_gamma`,
+`maps.bump_scale`, and `maps.bump_shade` do not require new IDs. Only the exact known IDs in the optional
 `scene_features` JSON array advertise support. Duplicate IDs are benign;
 unfamiliar or malformed entries are skipped individually. A missing or
 non-array value advertises no new scene features. The entire machine report

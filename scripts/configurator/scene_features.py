@@ -6,7 +6,7 @@ import tomllib
 
 # Stable wire capability IDs. A wildcard walks one table key for per-body
 # feature declarations; no values are validated or inferred here.
-FEATURE_PATHS = ("maps.quality",)
+FEATURE_PATHS = ("maps.quality", "maps.bounds_deg", "maps.bounds_fallback_rgb", "maps.cloud_ssec")
 
 
 def _contains(value, keys):
