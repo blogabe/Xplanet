@@ -85,7 +85,11 @@ launcher before opening v2 packs with an installed Configurator.
   loaded from an implicit system table, installed, or validated by packing;
   validate the table with a palette-aware renderer. A scene can carry
   local-solar-time and north camera options and twilight/night-shade
-  settings as inert scene data. No native marker, arc, or satellite layers are
+  settings as inert scene data. The optional `maps.quality` string may be
+  `"legacy"` or `"linear"`; it adds no asset. Explicit quality settings require
+  a compatible renderer (2.2.4 rejects the key). Omit it for legacy behavior
+  and compatibility with older renderers. Importing a pack is not proof of
+  renderer support. No native marker, arc, or satellite layers are
   allowed in this pack format yet:
   those formats can have nested asset references that must be enumerated
   before they can be exchanged safely. No automatic staging from

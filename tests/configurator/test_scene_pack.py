@@ -110,6 +110,47 @@ class ScenePackTests(unittest.TestCase):
         )
         self.assertEqual(self._stage_leftovers(), [])
 
+    def test_map_quality_roundtrip_both_formats_preserves_assets_and_bytes(self):
+        for suffix, version in (("json", 1), ("toml", 2)):
+            for quality in ("legacy", "linear"):
+                with self.subTest(suffix=suffix, quality=quality):
+                    label = f"{suffix}-{quality}"
+                    self.source = self.source_dir / f"{label}.{suffix}"
+                    self.archive = self.root / f"{label}.zip"
+                    self.output = self.root / f"imported-{label}"
+                    if suffix == "json":
+                        self.document["maps"]["quality"] = quality
+                        self._save()
+                    else:
+                        self.source.write_text(
+                            f"# Preserve this comment.\nschema_version = 1\n[maps]\n"
+                            f'day = "{TEXTURE}"\nquality = "{quality}"\n'
+                            f'[layers]\nstars = "{STARS}"\n[output]\nwidth = 128\nheight = 96\n'
+                        )
+                    original = self.source.read_bytes()
+                    self._export()
+                    manifest, files = scene_pack.verify_pack(self.archive.read_bytes())
+                    self.assertEqual(manifest["version"], version)
+                    self.assertEqual(set(manifest["assets"]), {TEXTURE, STARS})
+                    self.assertEqual(files[f"scene.{suffix}"], original)
+                    self._import()
+                    self.assertEqual((self.output / f"scene.{suffix}").read_bytes(), original)
+
+    def test_map_quality_refuses_invalid_or_untyped_values(self):
+        for invalid in (None, True, 1, 1.0, [], {}, "LINEAR", "other", ""):
+            with self.subTest(format="json", quality=invalid):
+                self.document["maps"]["quality"] = invalid
+                with self.assertRaisesRegex(ValueError, "maps.quality"):
+                    scene_pack.scene_assets(encode(self.document), "scene.json")
+        for invalid in ("true", "1", "1.0", "[]", "{}", '"LINEAR"', '"other"', '""'):
+            with self.subTest(format="toml", quality=invalid):
+                source = (
+                    f'schema_version = 1\n[maps]\nday = "{TEXTURE}"\nquality = {invalid}\n'
+                    "[output]\nwidth = 128\nheight = 96\n"
+                )
+                with self.assertRaisesRegex(ValueError, "maps.quality"):
+                    scene_pack.scene_assets(source.encode(), "scene.toml")
+
     def test_importer_shaped_toml_pack_preserves_format_and_references(self):
         self.source = self.source.with_suffix(".scene.toml")
         source = f"""

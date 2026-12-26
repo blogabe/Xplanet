@@ -24,7 +24,7 @@ from configurator.declarative import (
 PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNwaPj/HwAFggK/465+UQAAAABJRU5ErkJggg=="
 
 
-def fake_renderer(parent):
+def fake_renderer(parent, *, expected_source=None):
     renderer = parent / "stub-renderer"
     renderer.write_text(
         f"#!{sys.executable}\n"
@@ -34,7 +34,8 @@ def fake_renderer(parent):
         "assert '--stdin' in args\n"
         "assert os.getcwd() != os.path.dirname(args[args.index('--scene') + 1])\n"
         "raw = sys.stdin.buffer.read()\n"
-        "try:\n"
+        + (f"assert raw == {expected_source!r}\n" if expected_source is not None else "")
+        + "try:\n"
         "    filename = args[args.index('--scene') + 1]\n"
         "    data = tomllib.loads(raw.decode()) if filename.endswith('.toml') else json.loads(raw)\n"
         "    if data.get('ill_behaved') == 'sleep': time.sleep(20)\n"
@@ -178,6 +179,23 @@ class DeclarativeEditorSessionTest(unittest.IsolatedAsyncioTestCase):
         output = await session.save("draft-copy.scene.toml", DEFAULT_TOML_SOURCE)
         self.assertEqual(output.read_text(), DEFAULT_TOML_SOURCE)
         self.assertFalse(anchor.exists())
+
+    async def test_map_quality_source_is_passed_to_renderer_without_rewriting(self):
+        for suffix, draft in (
+            ("toml", DEFAULT_TOML_SOURCE.replace("[maps]", '[maps]\nquality = "linear" # Opt in')),
+            ("json", DEFAULT_SOURCE.replace('"maps": {', '"maps": { "quality": "linear",')),
+        ):
+            with self.subTest(suffix=suffix):
+                renderer = fake_renderer(self.root, expected_source=draft.encode())
+                anchor = self.root / f"quality.scene.{suffix}"
+                session = SceneSession(anchor, renderer)
+                self.addAsyncCleanup(session.close)
+                self.assertEqual(await session.validate(draft), (True, []))
+                preview = await session.preview(draft)
+                self.assertEqual(preview.path.read_bytes(), base64.b64decode(PNG))
+                saved = await session.save(f"quality-copy.scene.{suffix}", draft)
+                self.assertEqual(saved.read_bytes(), draft.encode())
+                self.assertFalse(anchor.exists())
 
     async def test_editor_uses_explicit_project_root_for_asset_base(self):
         folder = self.root / "config"

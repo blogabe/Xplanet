@@ -209,7 +209,13 @@ def _document_asset_limits(scene, scene_name):
             )
     if "clock" in scene:
         _fields(scene, "clock", ("utc", "seed"), ("utc",))
-    maps = _fields(scene, "maps", ("day", "solid_rgb", "night", "cloud", "bump", "specular"))
+    maps = _fields(
+        scene, "maps", ("day", "solid_rgb", "night", "cloud", "bump", "specular", "quality")
+    )
+    if "quality" in maps and (
+        type(maps["quality"]) is not str or maps["quality"] not in ("legacy", "linear")
+    ):
+        raise ValueError('maps.quality must be "legacy" or "linear".')
     _fields(scene, "lighting", ("twilight_deg", "night_shade_percent"))
     layers = _fields(
         scene,
