@@ -23,7 +23,9 @@ from .resources import (
     verified_identity,
 )
 from .scene_features import (
+    advertised_scene_features,
     required_scene_features,
+    SceneCapabilitiesUnavailable,
     require_scene_features,
     UnsupportedSceneFeatures,
 )
@@ -297,12 +299,12 @@ class SceneSession:
         if self._scene_capability_cache is None or self._scene_capability_cache[0] != key:
             from .binary_diagnostics import probe
 
-            report = await probe(binary, timeout=min(5, timeout))
+            report = await probe(binary, timeout=min(5, timeout), machine_only=True)
             await self.workspace.owned_io.run(verified_identity, binary, stamp, digest)
-            advertised = report.scene_features
-            # A transient probe failure can be retried without reopening.
-            if report.status == "reported":
-                self._scene_capability_cache = (key, advertised)
+            # Failure raises before writing the cache; a valid empty report
+            # is definitive evidence and can be cached.
+            advertised = advertised_scene_features(report, required)
+            self._scene_capability_cache = (key, advertised)
         else:
             advertised = self._scene_capability_cache[1]
         require_scene_features(required, advertised)
@@ -357,6 +359,14 @@ class SceneSession:
     async def validate(self, text, timeout=20):
         try:
             code, raw, details = await self._invoke(text, validate=True, timeout=timeout)
+        except SceneCapabilitiesUnavailable as exc:
+            return False, [
+                {
+                    "severity": "error",
+                    "code": "renderer_capability_unavailable",
+                    "message": str(exc),
+                }
+            ]
         except UnsupportedSceneFeatures as exc:
             return False, [
                 {"severity": "error", "code": "renderer_capability", "message": str(exc)}

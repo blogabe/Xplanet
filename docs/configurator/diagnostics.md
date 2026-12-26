@@ -33,8 +33,9 @@ absent overlay in both scene validation and rendering. Check whether
 TotalMarker has published the file if you expected to see it. Diagnostics
 does not change the scene or run refresh.
 
-The probe passes only `-version` to the trusted local executable using a
-private temporary HOME and workspace. Version and presenter probes have a
+The version probe first asks the trusted local executable for the structured
+`--capabilities` report, with `--version` and `-version` as legacy
+diagnostic fallbacks, using a private temporary HOME and workspace. Version and presenter probes have a
 five-second wait budget and scene validation has fifteen seconds; owned
 process cleanup and bounded output draining can add time. This is not a
 sandbox for untrusted executable or legacy shell configuration. The
@@ -61,3 +62,31 @@ desktop failure was found, or the requested saved evidence was usable.
 Untested conditions such as live rendering can still appear in the report.
 Exit 1 means the report was inconclusive or stale, or an input or desktop
 requirement failed. Exit 2 means resolution, storage, or inspection failed.
+
+## Authored scene feature negotiation
+
+New authored settings may require a stable feature ID in the renderer's
+schema-1 machine `--capabilities` JSON report. IDs are case-sensitive,
+dot-separated, lowercase ASCII names (segments begin with a letter, then
+letters, digits, or underscores); an entire later segment may be `*` for a
+per-entry table. IDs are at most 128 ASCII characters. A stable ID is never
+redefined: a changed contract gets a new ID. Do not infer these capabilities
+from the version number or legacy `--version` text.
+
+The launcher recognizes `maps.quality` when either explicit authored value
+(`"legacy"` or `"linear"`) is present. Omitting the key retains compatibility
+with older renderers. Only the exact known IDs in the optional
+`scene_features` JSON array advertise support. Duplicate IDs are benign;
+unfamiliar or malformed entries are skipped individually. A missing or
+non-array value advertises no new scene features. The entire machine report
+must be valid JSON and fit in the 32 KiB probe envelope; the launcher
+considers the entire bounded array, rather than imposing a separate count
+limit that could hide a recognized ID in a future report.
+
+When a scene requires an ID, a successful machine report without it is
+reported as unsupported. If the machine report cannot be read, is
+truncated, fails, or exceeds its timeout, the editor reports that
+capabilities could not be read. Retry without reopening; the error is not
+cached. Valid reports are cached in an editor session against the checked
+executable's path, identity, and SHA-256, not its version. The native
+renderer remains responsible for validating setting values and rendering.

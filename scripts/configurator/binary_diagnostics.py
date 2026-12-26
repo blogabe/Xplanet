@@ -149,7 +149,7 @@ async def inspect(executable, arguments, timeout=5, *, separate_stdout=False):
     return code, log, output
 
 
-async def probe(renderer, timeout=5):
+async def probe(renderer, timeout=5, *, machine_only=False):
     binary = Path(renderer).expanduser().resolve(strict=True)
     if not binary.is_file() or not os.access(binary, os.X_OK):
         raise ValueError("Renderer must be an executable regular file.")
@@ -163,6 +163,11 @@ async def probe(renderer, timeout=5):
         and "inherited output pipe remained open" not in log.ending()
     ):
         return capabilities(binary, stamp, output, code, expected_hash=digest)
+    # Scene requirements need genuine machine evidence. Legacy version
+    # fallback can identify a binary and its codecs, but cannot distinguish
+    # an unsupported scene field from a transient capabilities failure.
+    if machine_only:
+        return None
     code, log, _ = await inspect(binary, ["--version"], timeout)
     result = capabilities(binary, stamp, log, code, expected_hash=digest)
     # Classic Xplanet may implement only the historical single-dash spelling.

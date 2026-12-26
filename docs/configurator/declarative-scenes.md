@@ -66,9 +66,12 @@ field retains the legacy profile. The published 2.2.4 renderer rejects the
 explicit key (including `"legacy"`). Configurator checks the selected
 executable's machine `--capabilities` report for `scene_features` containing
 `"maps.quality"` before Validate, Preview, sequence export, or desktop review.
-An absent or malformed list does not advertise support. The same version
-string is not sufficient; the actual binary is checked. Existing scenes
-without the field do not require this capability. Native validation still
+An absent or non-list value advertises no new features; unknown or malformed
+individual IDs do not invalidate recognized IDs. A failed machine probe is
+not proof of absent support: retry Validate or Preview without reopening.
+See [capability negotiation](diagnostics.md#authored-scene-feature-negotiation).
+The same version string is not sufficient; the actual binary is checked.
+Existing scenes without the field do not require this capability. Native validation still
 owns the settings' value and rendering semantics. Camera & time preserves
 the setting.
 

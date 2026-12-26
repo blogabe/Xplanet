@@ -7,6 +7,7 @@ from pathlib import Path
 import hashlib, json, os, re, stat, sys
 from .model import Issue, ROOT
 from .resource_diagnostics import describe as describe_resources
+from .scene_features import FEATURE_PATHS
 
 LOG_LIMIT = 32768
 
@@ -164,8 +165,14 @@ def identity_summary(stamp):
 def capabilities_v1(raw):
     """Return a validated machine report; older/unknown schemas stay unknown."""
     try:
+        # The probe already bounds stdout. Keep this parser bounded for
+        # cached reports and direct callers as well.
+        if not isinstance(raw, (str, bytes, bytearray)) or len(raw) > LOG_LIMIT:
+            return None
+        if isinstance(raw, str) and len(raw.encode("utf-8")) > LOG_LIMIT:
+            return None
         report = json.loads(raw)
-    except (ValueError, RecursionError):
+    except (ValueError, UnicodeError, RecursionError):
         return None
     if (
         not isinstance(report, dict)
@@ -211,21 +218,16 @@ def capabilities_v1(raw):
 
 
 def scene_feature_ids(report):
-    """An absent or malformed optional list establishes no new scene support."""
+    """Recognize known IDs independently in a bounded machine report."""
     values = report.get("scene_features", []) if report else []
-    if (
-        not isinstance(values, list)
-        or len(values) > 128
-        or any(
-            type(value) is not str
-            or len(value) > 128
-            or not re.fullmatch(r"[a-z][a-z0-9_]*(?:\.(?:[a-z][a-z0-9_]*|\*))*", value)
-            for value in values
-        )
-        or len(values) != len(set(values))
-    ):
+    if not isinstance(values, list):
         return ()
-    return tuple(values)
+    # Scan the entire bounded (32 KiB) machine document, not a prefix of
+    # 128 entries: many future entries cannot hide a valid known ID.
+    # Only IDs with stable meanings known to this launcher are retained.
+    return tuple(
+        dict.fromkeys(value for value in values if type(value) is str and value in FEATURE_PATHS)
+    )
 
 
 @dataclass(frozen=True)

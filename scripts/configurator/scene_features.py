@@ -39,6 +39,22 @@ class UnsupportedSceneFeatures(ValueError):
         )
 
 
+class SceneCapabilitiesUnavailable(ValueError):
+    def __init__(self, required):
+        super().__init__(
+            "Could not read the renderer's capabilities for "
+            + ", ".join(sorted(required))
+            + ". Retry with the selected executable; its authored feature support has not been established."
+        )
+
+
+def advertised_scene_features(report, required):
+    """Only genuine, successful machine evidence may establish a feature set."""
+    if report is None or report.status != "reported":
+        raise SceneCapabilitiesUnavailable(required)
+    return report.scene_features
+
+
 def require_scene_features(required, advertised):
     if missing := set(required) - set(advertised):
         raise UnsupportedSceneFeatures(missing)
@@ -54,7 +70,7 @@ def check_local_renderer(source, path, binary):
     from .resources import binary_signature, verified_identity
 
     stamp, digest = binary_signature(binary)
-    report = asyncio.run(probe(binary))
+    report = asyncio.run(probe(binary, machine_only=True))
     checked = verified_identity(binary, stamp, digest)
-    require_scene_features(required, report.scene_features)
+    require_scene_features(required, advertised_scene_features(report, required))
     return checked, digest

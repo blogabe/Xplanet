@@ -25,7 +25,7 @@ from configurator.declarative import (
 PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNwaPj/HwAFggK/465+UQAAAABJRU5ErkJggg=="
 
 
-def fake_renderer(parent, *, expected_source=None, scene_features=None):
+def fake_renderer(parent, *, expected_source=None, scene_features=None, first_probe_failure=None):
     report = {
         "schema_version": 1,
         "version": "2.2.4",
@@ -41,10 +41,26 @@ def fake_renderer(parent, *, expected_source=None, scene_features=None):
     if scene_features is not None:
         report["scene_features"] = scene_features
     renderer = parent / "stub-renderer"
+    failure = ""
+    if first_probe_failure:
+        marker = parent / "probe-attempt"
+        action = {
+            "exit": "raise SystemExit(1)",
+            "timeout": "time.sleep(8)",
+            "malformed": "print('not JSON'); raise SystemExit(0)",
+        }[first_probe_failure]
+        failure = (
+            f"marker = {str(marker)!r}\n"
+            "if args == ['--capabilities'] and not os.path.exists(marker):\n"
+            "    open(marker, 'w').close()\n"
+            f"    {action}\n"
+        )
     renderer.write_text(
         f"#!{sys.executable}\n"
         "import json, os, sys, time, base64, tomllib\n"
         "args = sys.argv[1:]\n"
+        + failure
+        + "if args == ['--version']: print('Xplanet 2.2.4 TOML runtime\\nCompiled with support for:\\n\\tPNG'); raise SystemExit(0)\n"
         f"if args == ['--capabilities']: print({json.dumps(report)!r}); raise SystemExit(0)\n"
         "assert args[args.index('--scene') + 1].startswith('/')\n"
         "assert '--stdin' in args\n"
@@ -220,7 +236,7 @@ class DeclarativeEditorSessionTest(unittest.IsolatedAsyncioTestCase):
             ("toml", DEFAULT_TOML_SOURCE.replace("[maps]", '[maps]\nquality = "legacy"')),
             ("json", DEFAULT_SOURCE.replace('"maps": {', '"maps": { "quality": "linear",')),
         ):
-            for reported in (None, [], ["other.feature"], ["maps.quality", 1], "maps.quality"):
+            for reported in (None, [], ["other.feature"], [1], "maps.quality"):
                 with self.subTest(suffix=suffix, report=reported):
                     renderer = fake_renderer(self.root, scene_features=reported)
                     session = SceneSession(self.root / f"require.{suffix}", renderer)
@@ -234,6 +250,47 @@ class DeclarativeEditorSessionTest(unittest.IsolatedAsyncioTestCase):
                     # Existing source with no feature use still works.
                     baseline = DEFAULT_TOML_SOURCE if suffix == "toml" else DEFAULT_SOURCE
                     self.assertEqual(await session.validate(baseline), (True, []))
+
+    async def test_transient_machine_probe_failure_retries_without_reopening(self):
+        for mode in ("exit", "timeout", "malformed"):
+            with self.subTest(mode=mode):
+                folder = self.root / mode
+                folder.mkdir()
+                renderer = fake_renderer(
+                    folder, scene_features=["maps.quality"], first_probe_failure=mode
+                )
+                draft = DEFAULT_TOML_SOURCE.replace("[maps]", '[maps]\nquality = "legacy"')
+                session = SceneSession(folder / "scene.toml", renderer)
+                self.addAsyncCleanup(session.close)
+                valid, entries = await session.validate(draft, timeout=0.25)
+                self.assertFalse(valid)
+                self.assertEqual(entries[0]["code"], "renderer_capability_unavailable")
+                self.assertIn("Could not read the renderer's capabilities", entries[0]["message"])
+                self.assertIsNone(session._scene_capability_cache)
+                self.assertEqual(await session.validate(draft), (True, []))
+                self.assertTrue((await session.preview(draft)).path.is_file())
+                # A successful legacy fallback must not establish a scene
+                # capability report; the ordinary diagnostics still use it.
+                from configurator.binary_diagnostics import probe
+
+                (folder / "probe-attempt").unlink()
+                report = await probe(renderer, timeout=0.25)
+                self.assertEqual(report.status, "reported")
+                self.assertEqual(report.scene_features, ())
+                self.assertTrue(report.raw.startswith("Xplanet 2.2.4"))
+                (folder / "probe-attempt").unlink()
+                self.assertIsNone(await probe(renderer, timeout=0.25, machine_only=True))
+
+    async def test_invalid_and_unknown_capability_entries_do_not_mask_known_support(self):
+        renderer = fake_renderer(
+            self.root,
+            scene_features=["future.feature"] * 130 + ["maps.quality", None, "maps.quality"],
+        )
+        draft = DEFAULT_TOML_SOURCE.replace("[maps]", '[maps]\nquality = "linear"')
+        session = SceneSession(self.root / "quality-gated.toml", renderer)
+        self.addAsyncCleanup(session.close)
+        self.assertEqual(await session.validate(draft), (True, []))
+        self.assertTrue((await session.preview(draft)).path.is_file())
 
     async def test_capability_cache_reprobes_same_path_and_version_after_binary_changes(self):
         renderer = fake_renderer(self.root, scene_features=["maps.quality"])
