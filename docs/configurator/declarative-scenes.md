@@ -105,6 +105,12 @@ point number, at most 100), `bump_scale` (number 0–100), and
 fields as well; confirm your actual renderer supports the settings using
 Validate or Preview. Camera & time preserves the authored map controls.
 
+For explicit `layers.satellites` inputs, see
+[satellite record negotiation](diagnostics.md#satellite-selector-records).
+An older renderer may preview baseline-shaped rows with a legacy validation
+warning, but cannot certify their values. New reviewed/portable satellite
+transports remain unavailable until native receipts bind the linked files.
+
 
 ```sh
 ./scripts/xplanet.sh config --scene /path/to/earth.scene.toml \

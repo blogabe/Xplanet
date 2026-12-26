@@ -249,6 +249,32 @@ async def scene_status(report, args):
         return None, "not checked; no next-start scene was resolved"
     if not report.toml_runtime:
         return None, "unknown; the version probe did not identify a TOML renderer"
+    # Native record diagnostics are authoritative. For older renderers the
+    # same bounded lexical preflight applies to read-only desktop diagnostics.
+    from .declarative import read_scene_source
+    from .scene_features import advertised_scene_features, satellite_paths
+    from .satellite_record_requirements import (
+        CAPABILITY,
+        LEGACY_WARNING,
+        SatelliteDiagnosticsRequired,
+        snapshot,
+    )
+
+    legacy_records = False
+    try:
+        source_path = Path(args.scene)
+        source = read_scene_source(source_path).encode("utf-8")
+        paths = satellite_paths(source, source_path)
+        records = snapshot(Path(args.scene_root).resolve(), paths)
+        if records.has_rows:
+            machine = await probe(report.renderer, machine_only=True)
+            features = advertised_scene_features(machine, (CAPABILITY,))
+            legacy_records = CAPABILITY not in features
+            if legacy_records and records.issues:
+                raise SatelliteDiagnosticsRequired(records.issues)
+            records.verify(Path(args.scene_root).resolve())
+    except (OSError, ValueError) as error:
+        return False, "input or capability issue: " + safe(str(error))
     code, log, output = await inspect(
         report.renderer,
         ["--validate", "--scene", args.scene, "--project-root", args.scene_root],
@@ -256,6 +282,13 @@ async def scene_status(report, args):
         separate_stdout=True,
     )
     raw, _, truncated = output.excerpt()
+    try:
+        if paths:
+            records.verify(Path(args.scene_root).resolve())
+            if source != read_scene_source(source_path).encode("utf-8"):
+                raise ValueError("Scene changed during satellite validation; retry.")
+    except (OSError, ValueError) as error:
+        return False, "input issue: " + safe(str(error))
     try:
         result = json.loads(raw)
         if (
@@ -276,6 +309,8 @@ async def scene_status(report, args):
     if result["valid"] and code == 0:
         warnings = sum(row.get("severity") == "warning" for row in result["diagnostics"])
         note = f" ({warnings} validation warning{'s' if warnings != 1 else ''})" if warnings else ""
+        if legacy_records:
+            note += "; " + LEGACY_WARNING
         return True, "passes read-only validation" + note
     if not result["valid"]:
         return False, "input issue: " + input_issues(result["diagnostics"], Path(args.scene_root))

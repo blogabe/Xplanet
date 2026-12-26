@@ -7,7 +7,7 @@ from pathlib import Path
 import hashlib, json, os, re, stat, sys
 from .model import Issue, ROOT
 from .resource_diagnostics import describe as describe_resources
-from .scene_features import FEATURE_PATHS
+from .scene_features import KNOWN_SCENE_FEATURES
 
 LOG_LIMIT = 32768
 
@@ -226,7 +226,9 @@ def scene_feature_ids(report):
     # 128 entries: many future entries cannot hide a valid known ID.
     # Only IDs with stable meanings known to this launcher are retained.
     return tuple(
-        dict.fromkeys(value for value in values if type(value) is str and value in FEATURE_PATHS)
+        dict.fromkeys(
+            value for value in values if type(value) is str and value in KNOWN_SCENE_FEATURES
+        )
     )
 
 

@@ -20,6 +20,7 @@ import zipfile
 
 from .declarative import scene_format
 from .scene_features import check_local_renderer
+from .satellite_record_requirements import refuse_unbound_records
 from .resources import verified_identity
 from .exchange import (
     LIMIT,
@@ -311,6 +312,7 @@ def _document_asset_limits(scene, scene_name):
         ("width", "height", "transparent", "background_rgb", "background_image"),
         ("width", "height"),
     )
+    refuse_unbound_records(scene, "Portable scene pack")
     if any(layers.get(field, []) != [] for field in NATIVE_LAYER_FIELDS):
         raise ValueError(
             "This pack version cannot contain native marker, arc or satellite records."

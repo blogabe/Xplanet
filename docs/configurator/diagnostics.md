@@ -94,3 +94,36 @@ capabilities could not be read. Retry without reopening; the error is not
 cached. Valid reports are cached in an editor session against the checked
 executable's path, identity, and SHA-256, not its version. The native
 renderer remains responsible for validating setting values and rendering.
+
+### Satellite selector records
+
+The stable ID `records.satellites.diagnostics.v1` advertises located native
+satellite-row diagnostics, **not** support for every legacy setting. The
+launcher scans explicit `layers.satellites` files for a conservative lexical
+subset of published 2.2.4 (9cd1a39), with quoted names, braced values, and
+comments recognized as token boundaries. New or unknown keys (including
+`circle` and `arc_thickness`), brace titles, ignored `trail_output`, and
+ambiguous token order need a renderer that advertises the ID. An older
+binary is refused with the selector file and line; a diagnostics-capable
+renderer owns the warnings or errors. No field value, orbit geometry,
+or satellite propagation is interpreted in the launcher.
+
+Baseline-shaped records can still be validated or previewed on older
+renderers, but an explicit warning identifies their limited validation.
+Malformed known values, missing orbit records, and other native semantics
+cannot be established by lexical inspection. A generated TotalMarker
+selector follows the same rule; its path alone does not establish
+trust. For a single Validate/Preview, check selector and adjacent `.tle`/
+`.omm.csv` file identity, presence and SHA-256 before and after the
+operation. Concurrent changes refuse the result and require a retry.
+Preflight is limited to 16 selectors, 4 MiB each, 16 MiB per companion,
+and 64 MiB total, with no linked inputs; unsupported lexical rows use the
+baseline limits of 8,192 lines and 511 bytes per row. Only up to 16 located
+lexical findings are shown. This is a local race check, not a persistent
+receipt or an immutable asset snapshot.
+
+New desktop reviews/approvals, timeline sequence exports, scene packs,
+and offline replay bundles refuse scenes referencing satellite selectors
+until the native dependency manifest can bind their exact bytes and
+nested assets across publication and use. Existing live launcher behavior
+and the native renderer's current settings remain unchanged.

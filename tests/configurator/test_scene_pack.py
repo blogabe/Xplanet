@@ -697,7 +697,10 @@ height = 96
         for field in ("arcs", "satellites", "markers", "optional_markers"):
             self.document["layers"] = {field: ["legacy/file"]}
             self._save()
-            with self.assertRaisesRegex(ValueError, "native marker"):
+            expected = (
+                "satellite selector and companion" if field == "satellites" else "native marker"
+            )
+            with self.assertRaisesRegex(ValueError, expected):
                 self._export()
         self.assertFalse(self.archive.exists())
 
