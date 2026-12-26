@@ -60,6 +60,18 @@ You can also open a specific TOML scene, including one created by the importer.
 JSON remains supported for machine-authored scenes. The editor does not
 change older `xp.conf`/`xp.def` views or start the desktop display.
 
+With a renderer that supports authored `maps.quality`, set `quality = "linear"`
+under `[maps]` to opt in to linear-light texture processing. Omitting the
+field retains the legacy profile. The published 2.2.4 renderer rejects the
+explicit key (including `"legacy"`). Configurator checks the selected
+executable's machine `--capabilities` report for `scene_features` containing
+`"maps.quality"` before Validate, Preview, sequence export, or desktop review.
+An absent or malformed list does not advertise support. The same version
+string is not sufficient; the actual binary is checked. Existing scenes
+without the field do not require this capability. Native validation still
+owns the settings' value and rendering semantics. Camera & time preserves
+the setting.
+
 ```sh
 ./scripts/xplanet.sh config --scene /path/to/earth.scene.toml \
     --renderer /path/to/xplanet2

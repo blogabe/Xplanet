@@ -15,7 +15,18 @@ import tempfile
 from .fileio import OwnedFiles, fingerprint, same_directory
 from .owned_io import cleanup_io
 from .png import normalize_png_stream
-from .resources import BoundedLog, binary_signature, renderer_environment, safe, verified_identity
+from .resources import (
+    BoundedLog,
+    binary_signature,
+    renderer_environment,
+    safe,
+    verified_identity,
+)
+from .scene_features import (
+    required_scene_features,
+    require_scene_features,
+    UnsupportedSceneFeatures,
+)
 from .workspace import Workspace, renderer_path
 
 SOURCE_LIMIT = 1024 * 1024
@@ -274,6 +285,27 @@ class SceneSession:
             raise ValueError("Choose a scene inside the explicit project asset root.")
         self.workspace = Workspace()
         self.preview_snapshot = None
+        self._scene_capability_cache = None
+
+    async def _check_scene_features(self, src, binary, stamp, digest, env, *, timeout):
+        required = required_scene_features(src, self.anchor)
+        if not required:
+            return
+        # The executable can be replaced at the same path and version. Cache
+        # only within this editor session and against the actual signed bytes.
+        key = (binary, stamp[:4], digest)
+        if self._scene_capability_cache is None or self._scene_capability_cache[0] != key:
+            from .binary_diagnostics import probe
+
+            report = await probe(binary, timeout=min(5, timeout))
+            await self.workspace.owned_io.run(verified_identity, binary, stamp, digest)
+            advertised = report.scene_features
+            # A transient probe failure can be retried without reopening.
+            if report.status == "reported":
+                self._scene_capability_cache = (key, advertised)
+        else:
+            advertised = self._scene_capability_cache[1]
+        require_scene_features(required, advertised)
 
     async def _invoke(self, text, *, validate, timeout, output=None, replay=None):
         if self.workspace.busy:
@@ -295,6 +327,7 @@ class SceneSession:
             output = BoundedBytes(DIAGNOSTIC_LIMIT, "diagnostic report")
         try:
             stamp, digest = await self.workspace.owned_io.run(binary_signature, binary)
+            await self._check_scene_features(src, binary, stamp, digest, env, timeout=timeout)
             invocation = [
                 str(binary),
                 *(["--validate"] if validate else []),
@@ -322,7 +355,12 @@ class SceneSession:
             self.workspace.operation = None
 
     async def validate(self, text, timeout=20):
-        code, raw, details = await self._invoke(text, validate=True, timeout=timeout)
+        try:
+            code, raw, details = await self._invoke(text, validate=True, timeout=timeout)
+        except UnsupportedSceneFeatures as exc:
+            return False, [
+                {"severity": "error", "code": "renderer_capability", "message": str(exc)}
+            ]
         try:
             result = json.loads(raw)
             version = result["schema_version"]
@@ -434,6 +472,7 @@ class SceneSession:
         self.workspace.operation = "sequence export"
         try:
             stamp, digest = await self.workspace.owned_io.run(binary_signature, binary)
+            await self._check_scene_features(data, binary, stamp, digest, env, timeout=timeout)
             log = BoundedLog()
             try:
                 code = await self.workspace._run_child(

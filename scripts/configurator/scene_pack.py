@@ -18,6 +18,8 @@ import tomllib
 import zipfile
 
 from .declarative import scene_format
+from .scene_features import check_local_renderer
+from .resources import verified_identity
 from .exchange import (
     LIMIT,
     PREVIEW_LIMIT,
@@ -209,7 +211,13 @@ def _document_asset_limits(scene, scene_name):
             )
     if "clock" in scene:
         _fields(scene, "clock", ("utc", "seed"), ("utc",))
-    maps = _fields(scene, "maps", ("day", "solid_rgb", "night", "cloud", "bump", "specular"))
+    maps = _fields(
+        scene, "maps", ("day", "solid_rgb", "night", "cloud", "bump", "specular", "quality")
+    )
+    if "quality" in maps and (
+        type(maps["quality"]) is not str or maps["quality"] not in ("legacy", "linear")
+    ):
+        raise ValueError('maps.quality must be "legacy" or "linear".')
     _fields(scene, "lighting", ("twilight_deg", "night_shade_percent"))
     layers = _fields(
         scene,
@@ -597,7 +605,8 @@ def preview_pack(source, destination, *, renderer):
         root = Path(staging).resolve()
         bundle, scene_member = _restore_pack(source, root / "bundle")
         scene = bundle / scene_member
-        output = read_scene_object(_read_input(scene, SCENE_LIMIT), scene_member)["output"]
+        scene_source = _read_input(scene, SCENE_LIMIT)
+        output = read_scene_object(scene_source, scene_member)["output"]
         width, height = output["width"], output["height"]
         # The pack may carry an 8K scene, but exchanging its illustrative
         # preview has a smaller envelope. Reject that preview before rendering.
@@ -612,6 +621,7 @@ def preview_pack(source, destination, *, renderer):
                 "The pack preview exceeds 4,096 pixels per side or 8,388,608 pixels total. "
                 "Import the pack and open its scene in the Configurator for a full-size preview."
             )
+        capability_identity = check_local_renderer(scene_source, scene, executable)
         frame = root / "preview.png"
         try:
             with open(root / "renderer.log", "wb") as log:
@@ -633,6 +643,8 @@ def preview_pack(source, destination, *, renderer):
                 )
         except subprocess.TimeoutExpired:
             raise ValueError("The renderer timed out before completing a preview.") from None
+        if capability_identity is not None:
+            verified_identity(executable, *capability_identity)
         if completed.returncode:
             raise ValueError("The renderer refused this scene. Use a compatible v2 renderer.")
         return _publish(

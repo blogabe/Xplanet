@@ -1,6 +1,7 @@
 """Exercise the opt-in editor separately from the legacy Configurator view."""
 
 import base64
+import json
 from io import BytesIO
 from pathlib import Path
 import tempfile
@@ -24,17 +25,33 @@ from configurator.declarative import (
 PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNwaPj/HwAFggK/465+UQAAAABJRU5ErkJggg=="
 
 
-def fake_renderer(parent):
+def fake_renderer(parent, *, expected_source=None, scene_features=None):
+    report = {
+        "schema_version": 1,
+        "version": "2.2.4",
+        "profile": "toml-runtime",
+        "codecs": ["PNG"],
+        "tle_catalog_ids": ["Alpha-5"],
+        "freetype": False,
+        "cspice": {"compiled": False, "version": None},
+        "frame_pipe": 1,
+        "authored_frame_worker": 1,
+        "display_label_scale": 1,
+    }
+    if scene_features is not None:
+        report["scene_features"] = scene_features
     renderer = parent / "stub-renderer"
     renderer.write_text(
         f"#!{sys.executable}\n"
         "import json, os, sys, time, base64, tomllib\n"
         "args = sys.argv[1:]\n"
+        f"if args == ['--capabilities']: print({json.dumps(report)!r}); raise SystemExit(0)\n"
         "assert args[args.index('--scene') + 1].startswith('/')\n"
         "assert '--stdin' in args\n"
         "assert os.getcwd() != os.path.dirname(args[args.index('--scene') + 1])\n"
         "raw = sys.stdin.buffer.read()\n"
-        "try:\n"
+        + (f"assert raw == {expected_source!r}\n" if expected_source is not None else "")
+        + "try:\n"
         "    filename = args[args.index('--scene') + 1]\n"
         "    data = tomllib.loads(raw.decode()) if filename.endswith('.toml') else json.loads(raw)\n"
         "    if data.get('ill_behaved') == 'sleep': time.sleep(20)\n"
@@ -178,6 +195,58 @@ class DeclarativeEditorSessionTest(unittest.IsolatedAsyncioTestCase):
         output = await session.save("draft-copy.scene.toml", DEFAULT_TOML_SOURCE)
         self.assertEqual(output.read_text(), DEFAULT_TOML_SOURCE)
         self.assertFalse(anchor.exists())
+
+    async def test_map_quality_source_is_passed_to_renderer_without_rewriting(self):
+        for suffix, draft in (
+            ("toml", DEFAULT_TOML_SOURCE.replace("[maps]", '[maps]\nquality = "linear" # Opt in')),
+            ("json", DEFAULT_SOURCE.replace('"maps": {', '"maps": { "quality": "linear",')),
+        ):
+            with self.subTest(suffix=suffix):
+                renderer = fake_renderer(
+                    self.root, expected_source=draft.encode(), scene_features=["maps.quality"]
+                )
+                anchor = self.root / f"quality.scene.{suffix}"
+                session = SceneSession(anchor, renderer)
+                self.addAsyncCleanup(session.close)
+                self.assertEqual(await session.validate(draft), (True, []))
+                preview = await session.preview(draft)
+                self.assertEqual(preview.path.read_bytes(), base64.b64decode(PNG))
+                saved = await session.save(f"quality-copy.scene.{suffix}", draft)
+                self.assertEqual(saved.read_bytes(), draft.encode())
+                self.assertFalse(anchor.exists())
+
+    async def test_scene_feature_gate_refuses_missing_and_malformed_advertisement(self):
+        for suffix, draft in (
+            ("toml", DEFAULT_TOML_SOURCE.replace("[maps]", '[maps]\nquality = "legacy"')),
+            ("json", DEFAULT_SOURCE.replace('"maps": {', '"maps": { "quality": "linear",')),
+        ):
+            for reported in (None, [], ["other.feature"], ["maps.quality", 1], "maps.quality"):
+                with self.subTest(suffix=suffix, report=reported):
+                    renderer = fake_renderer(self.root, scene_features=reported)
+                    session = SceneSession(self.root / f"require.{suffix}", renderer)
+                    self.addAsyncCleanup(session.close)
+                    ok, diagnostics = await session.validate(draft)
+                    self.assertFalse(ok)
+                    self.assertEqual(diagnostics[0]["code"], "renderer_capability")
+                    self.assertIn("maps.quality", diagnostics[0]["message"])
+                    with self.assertRaisesRegex(ValueError, "maps.quality"):
+                        await session.preview(draft)
+                    # Existing source with no feature use still works.
+                    baseline = DEFAULT_TOML_SOURCE if suffix == "toml" else DEFAULT_SOURCE
+                    self.assertEqual(await session.validate(baseline), (True, []))
+
+    async def test_capability_cache_reprobes_same_path_and_version_after_binary_changes(self):
+        renderer = fake_renderer(self.root, scene_features=["maps.quality"])
+        draft = DEFAULT_TOML_SOURCE.replace("[maps]", '[maps]\nquality = "legacy"')
+        session = SceneSession(self.root / "quality-gated.toml", renderer)
+        self.addAsyncCleanup(session.close)
+        self.assertEqual(await session.validate(draft), (True, []))
+        fake_renderer(self.root, scene_features=[])
+        self.assertFalse((await session.validate(draft))[0])
+        fake_renderer(self.root, scene_features=["maps.quality"])
+        self.assertEqual(await session.validate(draft), (True, []))
+        # Presence discovery does not replace native syntax validation.
+        self.assertFalse((await session.validate(draft + "\n[broken"))[0])
 
     async def test_editor_uses_explicit_project_root_for_asset_base(self):
         folder = self.root / "config"
