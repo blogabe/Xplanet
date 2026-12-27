@@ -54,8 +54,12 @@ paths; the manifest adds renderer provenance and a checksummed machine
 native dependency report. Explicit `--asset` choices must be exactly the
 present project assets resolved by that renderer, including selected orbital
 catalogs and nested marker icons/fonts. Optional absent files are recorded,
-not created. Unknown roles, installed prerequisites, linked or managed aliases,
-known live-producer paths, omitted or extra assets, and changed inputs refuse.
+not created. Installed prerequisites are bound by role, relative name, size,
+and content hash and must be present in the selected renderer installation;
+they are not copied as project assets. Ordinary contained symbolic links are
+materialized as regular files at their logical paths after verification.
+Unknown roles, escaping or managed aliases, known live-producer paths,
+omitted or extra assets, and changed inputs refuse with the named paths.
 Archive mutable source products to dated paths first. This is a static offline
 snapshot, never an approval for continuously changing desktop assets.
 

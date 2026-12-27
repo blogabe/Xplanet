@@ -15,6 +15,7 @@ SATELLITES_V2 = "records.satellites.v2"
 ARCS_V2 = "records.arcs.v2"
 MARKERS_V2 = "records.markers.v2"
 MARKER_BODY_POSITION = "records.markers.body_position.v1"
+MARKER_BODY_LIGHT_TIME = "records.markers.body_position.light_time.v1"
 # Renderer 4eaaf65 adds named position; no body-name or geometry validation here.
 # Exact new lexical forms from renderer 893292c, src/overlay/{satellites,arcs}.rs.
 # Neither this registry nor the scan interprets field values.
@@ -46,6 +47,7 @@ TOTAL_LIMIT = 64 * 1024 * 1024
 LINE_LIMIT = 8192
 LINE_BYTES = 511
 MAX_SELECTORS = 16
+MAX_RECORD_FILES = 4096
 MAX_DIAGNOSTICS = 16
 LEGACY_WARNING = (
     "Legacy satellite validation: the selected renderer does not advertise complete "
@@ -67,8 +69,12 @@ def paths_from_document(document, field="satellites"):
         raise RecordInputError(
             f"layers.{field} must be an array of explicit project-relative paths."
         )
-    if len(paths) > MAX_SELECTORS:
-        raise RecordInputError(f"layers.{field} preflight supports at most 16 explicit files.")
+    # The native explicit satellite and sky-arc arrays are bounded at 16.
+    # Ground records have no such per-list bound in 2.2.4; enforce only a
+    # large aggregate safety cap across all lists and companion files.
+    limit = MAX_SELECTORS if field in ("satellites", "sky_arcs") else MAX_RECORD_FILES
+    if len(paths) > limit:
+        raise RecordInputError(f"layers.{field} preflight supports at most {limit} explicit files.")
     for path in paths:
         if any(
             part in ("", ".", "..") or any(not c.isprintable() or c in '\\:"<>|?*' for c in part)
@@ -283,6 +289,8 @@ class RecordSnapshot:
     issues: tuple
     annotation_paths: tuple = ()
     v2_issues: tuple = ()
+    named_light_time: bool = False
+    allow_external: bool = True
 
     @property
     def required_features(self):
@@ -295,7 +303,13 @@ class RecordSnapshot:
 
     def verify(self, root):
         try:
-            current = snapshot(root, self.paths, self.annotation_paths)
+            current = snapshot(
+                root,
+                self.paths,
+                self.annotation_paths,
+                self.named_light_time,
+                allow_external=self.allow_external,
+            )
         except (OSError, ValueError) as error:
             raise ValueError(
                 "Record selector, annotation or companion changed or became unavailable; retry."
@@ -306,44 +320,104 @@ class RecordSnapshot:
             )
 
 
-def _file(root_fd, relative, limit, *, optional=False):
-    from .scene_pack import _parent
+def _file(root, root_fd, relative, limit, *, optional=False, allow_external=True):
+    """Follow the renderer's explicit linked record, bind its resolved bytes.
 
-    with _parent(root_fd, relative) as (parent, name):
-        parent_before = fingerprint(os.fstat(parent))
+    Local compatibility follows ordinary project and external symlinks. Native
+    certification allows only contained targets. Open resolved parent components
+    with NOFOLLOW and re-resolve the authored name before returning the stamp.
+    """
+    from .scene_pack import _directory, _parent
+
+    logical = root / relative
+
+    def resolve_link():
         try:
-            fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
-        except FileNotFoundError:
-            if optional:
-                return None, (relative, parent_before, None)
-            raise ValueError(f"Record input is missing: {relative}.") from None
+            return logical.resolve(strict=False)
+        except (OSError, RuntimeError) as error:
+            raise RecordInputError(
+                f"Record link could not be resolved safely: {relative}."
+            ) from error
+
+    target = resolve_link()
+    contained = target.is_relative_to(root)
+    if not contained and not allow_external:
+        raise RecordInputError(
+            f"Native static review requires a contained record target: {relative}."
+        )
+
+    def read_at(parent, name):
+        parent_before = fingerprint(os.fstat(parent))
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
         with os.fdopen(fd, "rb") as stream:
             before = fingerprint(os.fstat(stream.fileno()))
             if not stat.S_ISREG(before[2]) or before[3] > limit:
-                raise ValueError(f"Record asset is not a bounded regular file: {relative}.")
+                raise RecordInputError(f"Record asset is not a bounded regular file: {relative}.")
             raw = stream.read(limit + 1)
             if (
                 len(raw) != before[3]
                 or before != fingerprint(os.fstat(stream.fileno()))
                 or before != fingerprint(os.stat(name, dir_fd=parent, follow_symlinks=False))
                 or parent_before != fingerprint(os.fstat(parent))
+                or resolve_link() != target
             ):
-                raise ValueError(f"Record asset changed while checking: {relative}.")
-        return raw, (relative, parent_before, before, hashlib.sha256(raw).digest())
+                raise RecordInputError(f"Record asset or link changed while checking: {relative}.")
+        return raw, (relative, str(target), parent_before, before, hashlib.sha256(raw).digest())
+
+    try:
+        if contained:
+            if target == root:
+                raise RecordInputError(f"Record asset is not a regular file: {relative}.")
+            with _parent(root_fd, target.relative_to(root).as_posix()) as (parent, name):
+                return read_at(parent, name)
+        # The local explicit renderer input can be outside the project. Its
+        # resolved parent is still walked safely; we never read an unrelated
+        # implicit external file or permit this in native transport.
+        if not target.parent.exists():
+            raise FileNotFoundError
+        with _directory(target.parent) as parent:
+            return read_at(parent, target.name)
+    except FileNotFoundError as error:
+        if optional and resolve_link() == target:
+            return None, (relative, str(target), None)
+        raise RecordInputError(f"Record input is missing or changed: {relative}.") from error
+    except RecordInputError:
+        raise
+    except (OSError, RuntimeError, ValueError) as error:
+        raise RecordInputError(
+            f"Record asset or link could not be opened safely: {relative}."
+        ) from error
 
 
-def snapshot(root, paths, annotation_paths=()):
+def snapshot(root, paths, annotation_paths=(), named_light_time=False, *, allow_external=True):
     if not paths and not annotation_paths:
-        return RecordSnapshot((), (), False, ())
+        return RecordSnapshot(
+            (), (), False, (), named_light_time=named_light_time, allow_external=allow_external
+        )
     from .scene_pack import _directory
 
-    root = Path(root)
+    root = Path(root).resolve(strict=True)
+    if 3 * len(paths) + len(annotation_paths) > MAX_RECORD_FILES:
+        raise RecordInputError(
+            f"Record preflight exceeds {MAX_RECORD_FILES} total files including companions."
+        )
     files, issues, v2 = [], [], []
     has_rows, remaining = False, TOTAL_LIMIT
     with _directory(root) as folder:
         for path in paths:
-            raw, stamp = _file(folder, path, min(SELECTOR_LIMIT, remaining))
+            raw, stamp = _file(
+                root,
+                folder,
+                path,
+                min(SELECTOR_LIMIT, remaining),
+                optional=True,
+                allow_external=allow_external,
+            )
             files.append(stamp)
+            if raw is None:
+                # No selected rows yet; the native renderer can draw the
+                # rest of the scene. The missing selector is still stamped.
+                continue
             remaining -= len(raw)
             rows, found, new = _satellite_scan(raw, path)
             if new and not any(item[0] == SATELLITES_V2 for item in v2):
@@ -354,7 +428,12 @@ def snapshot(root, paths, annotation_paths=()):
             # presence/absence of both to detect a newly introduced shadow.
             for suffix in (".tle", ".omm.csv"):
                 raw, stamp = _file(
-                    folder, path + suffix, min(CATALOG_LIMIT, remaining), optional=True
+                    root,
+                    folder,
+                    path + suffix,
+                    min(CATALOG_LIMIT, remaining),
+                    optional=True,
+                    allow_external=allow_external,
                 )
                 files.append(stamp)
                 if raw is not None:
@@ -365,10 +444,14 @@ def snapshot(root, paths, annotation_paths=()):
             # ground arc or marker from a genuinely invalid scene; stamp absence and
             # reject appearance during the operation. Missing sky arcs fail native validation; absent optional markers
             # are valid, and their absence is explicitly snapshotted.
-            try:
-                raw, stamp = _file(folder, path, min(limit, remaining), optional=True)
-            except FileNotFoundError:
-                raw, stamp = None, (path, None, None)
+            raw, stamp = _file(
+                root,
+                folder,
+                path,
+                min(limit, remaining),
+                optional=True,
+                allow_external=allow_external,
+            )
             files.append(stamp)
             if raw is None:
                 continue
@@ -382,7 +465,29 @@ def snapshot(root, paths, annotation_paths=()):
             # prolific file suppress a different requested capability.
             existing = {item[0] for item in v2}
             v2.extend(item for item in new if item[0] not in existing)
-    return RecordSnapshot(paths, tuple(files), has_rows, tuple(issues), annotation_paths, tuple(v2))
+            if named_light_time and MARKER_BODY_LIGHT_TIME not in existing:
+                for capability, label, relative, line, _ in new:
+                    if capability == MARKER_BODY_POSITION:
+                        v2.append(
+                            (
+                                MARKER_BODY_LIGHT_TIME,
+                                label,
+                                relative,
+                                line,
+                                "named marker body position with camera.light_time=true",
+                            )
+                        )
+                        break
+    return RecordSnapshot(
+        paths,
+        tuple(files),
+        has_rows,
+        tuple(issues),
+        annotation_paths,
+        tuple(v2),
+        named_light_time,
+        allow_external,
+    )
 
 
 def refuse_unbound_records(document, transport):

@@ -273,7 +273,11 @@ class ReplayTimeline(ModalScreen[ReplayOutcome]):
         except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
             self.status(f"Export failed. {exc}")
         else:
-            self.status(f"Exported {spec.count:,} PNG frames and index.tsv to {path}.")
+            warning = (
+                self.session.sequence_warnings
+                or "Ordinary sequence export, not a dependency-certified replay snapshot."
+            )
+            self.status(f"Exported {spec.count:,} PNG frames and index.tsv to {path}. {warning}")
 
     def open_voyager(self):
         try:

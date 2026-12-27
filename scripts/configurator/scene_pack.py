@@ -57,8 +57,10 @@ MANIFEST = "scene-pack.json"
 RECEIPT = "scene-pack-receipt.json"
 SCENE_LIMIT = 1024 * 1024
 META_LIMIT = 32 * 1024
+NATIVE_META_LIMIT = 256 * 1024
 PALETTE_LIMIT = 128 * 1024
 MAX_ASSETS = 10  # Five maps, background, stars, palette, label font, observer track.
+MAX_NATIVE_ASSETS = 128  # Native scenes may contain many independently approved small files.
 COMPONENT = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
 HASH = re.compile(r"[0-9a-f]{64}")
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".gif", ".pbm", ".pgm", ".ppm", ".pnm"}
@@ -539,7 +541,9 @@ def _publish(destination, files, *, as_directory):
     return target
 
 
-def _native_asset_limits(report, *, asset_limit=LIMIT, max_assets=MAX_ASSETS, allow_jpl=True):
+def _native_asset_limits(
+    report, *, asset_limit=LIMIT, max_assets=MAX_NATIVE_ASSETS, allow_jpl=True
+):
     """Select only authorized, portable present project files, never guess dependencies."""
     report = validate_report(report)
     paths, stamps = {}, {}
@@ -572,12 +576,35 @@ def _native_asset_limits(report, *, asset_limit=LIMIT, max_assets=MAX_ASSETS, al
     }
     for row in report["entries"]:
         role, relative = row["role"], row["path"]
-        if row["scope"] != "project":
-            raise ValueError(
-                f"Native scene packs do not copy installed dependency {role}: {relative}."
-            )
-        if "resolved_path" in row:
-            raise ValueError(f"Native scene packs do not copy linked/managed aliases: {relative}.")
+        if row["scope"] == "installed":
+            # Installation resources are prerequisites, not redistributable
+            # project assets. Keep their exact role/name/hash in the report;
+            # the selected receiving renderer must resolve the same bytes.
+            if (
+                not (
+                    (role == "layers.stars" and relative == "stars/BSC")
+                    or (role == "palette" and relative == "rgb.txt")
+                    or (
+                        role in font_roles
+                        and relative.startswith("fonts/")
+                        and Path(relative).suffix.lower() in FONT_SUFFIXES
+                    )
+                    or (
+                        (
+                            role in image_roles
+                            or re.fullmatch(
+                                r"system\.[a-z0-9_-]+\.(?:day|night|bump|cloud|specular)", role
+                            )
+                        )
+                        and relative.startswith("images/")
+                        and Path(relative).suffix.lower() in IMAGE_SUFFIXES
+                    )
+                )
+                or not _pathsafe(relative)
+                or "resolved_path" in row
+            ):
+                raise ValueError(f"Unsupported installed native prerequisite {role}: {relative}.")
+            continue
         if not _pathsafe(relative):
             raise ValueError(f"Native dependency path is not portable in scene packs: {relative}.")
         suffix = Path(relative).suffix.lower()
@@ -586,7 +613,9 @@ def _native_asset_limits(report, *, asset_limit=LIMIT, max_assets=MAX_ASSETS, al
             r"system\.[a-z0-9_-]+\.(?:day|night|bump|cloud|specular)", role
         ):
             allowed = suffix in IMAGE_SUFFIXES
-        elif role in font_roles:
+        elif role in font_roles or re.fullmatch(
+            r"system\.[a-z0-9_-]+\.annotation\.marker_font", role
+        ):
             allowed = suffix in FONT_SUFFIXES
         elif role == "palette":
             allowed, limit = suffix in PALETTE_SUFFIXES, PALETTE_LIMIT
@@ -594,15 +623,19 @@ def _native_asset_limits(report, *, asset_limit=LIMIT, max_assets=MAX_ASSETS, al
             allowed = suffix in TRACK_SUFFIXES
         elif role == "layers.stars":
             allowed = suffix in STAR_SUFFIXES or relative == "stars/BSC"
-        elif role in record_roles:
+        elif role in record_roles or re.fullmatch(
+            r"system\.[a-z0-9_-]+\.layers\.(?:markers|arcs)", role
+        ):
             allowed = suffix in ("", ".txt", ".dat")
-        elif role == "satellite.catalog":
+        elif role in {"satellite.catalog", "camera.norad_catalog"}:
             allowed = suffix == ".tle" or relative.lower().endswith(".omm.csv")
+            if role == "camera.norad_catalog":
+                limit = min(limit, 16 * 1024 * 1024)
         elif role == "spice.kernels":
             allowed = suffix == ".bsp"
         elif role in {"rayleigh.recipe", "rayleigh.table"}:
             # Native active Rayleigh has ≥273 mandatory tables plus its recipe.
-            # Neither 10-asset scene packs nor 64-asset replay directories fit.
+            # Neither bounded portable format fits an active table family.
             raise ValueError(
                 "Rayleigh recipe and table sets are local-only: their mandatory dependency count exceeds portable pack and replay limits."
             )
@@ -620,17 +653,64 @@ def _native_asset_limits(report, *, asset_limit=LIMIT, max_assets=MAX_ASSETS, al
             paths[relative] = min(paths.get(relative, asset_limit), limit)
             stamps[relative] = (row["size"], row["sha256"])
     _path_consistency(
-        {row["path"] for row in report["entries"]} | {SCENE, TOML_SCENE, MANIFEST, RECEIPT}
+        {row["path"] for row in report["entries"] if row["scope"] == "project"}
+        | {SCENE, TOML_SCENE, MANIFEST, RECEIPT}
     )
     if len(paths) > max_assets:
         raise ValueError(f"Native dependency pack exceeds its {max_assets}-asset limit.")
     return paths, stamps
 
 
+def _native_source_paths(report):
+    """Use the renderer's contained resolved targets, not pathname re-resolution.
+
+    The source is re-inspected before publication and every copied byte is
+    checked against the original stamp. A staged pack materializes aliases as
+    regular logical files; the receiving machine never follows a source link.
+    """
+    return {
+        row["path"]: row.get("resolved_path", row["path"])
+        for row in validate_report(report)["entries"]
+        if row["scope"] == "project" and row["sha256"] is not None
+    }
+
+
+def _portable_native_report(report):
+    normalized = validate_report(report)
+    rows = [
+        {key: value for key, value in row.items() if key != "resolved_path"}
+        for row in normalized["entries"]
+    ]
+    canonical = json.dumps(rows, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode(
+        "utf-8"
+    )
+    return validate_report({**normalized, "entries": rows, "sha256": digest(canonical)})
+
+
+def _native_inventory_difference(expected, actual):
+    def keyed(report):
+        return {(row["scope"], row["role"], row["path"]): row for row in report["entries"]}
+
+    before, after = keyed(expected), keyed(actual)
+    keys = sorted(set(before) | set(after))
+    changes = [
+        f"{scope}:{path} ({role})"
+        for scope, role, path in keys
+        if before.get((scope, role, path)) != after.get((scope, role, path))
+    ]
+    if not changes:
+        return "dependency ordering or digest changed"
+    return ", ".join(changes[:8]) + (f", and {len(changes) - 8} more" if len(changes) > 8 else "")
+
+
 def _match_native_inventory(inspector, project, scene_member, source, expected):
     actual = inspector.inventory(project / scene_member, project, source)
     if actual != expected:
-        raise ValueError("Native scene dependency inventory changed or does not match the pack.")
+        raise ValueError(
+            "Native scene dependency inventory changed or does not match the pack: "
+            + _native_inventory_difference(expected, actual)
+            + "."
+        )
 
 
 def _certify_native_files(inspector, manifest, files):
@@ -679,14 +759,21 @@ def export_pack(source, destination, *, provenance=None, project_root=None, rend
             report = inspector.inventory(
                 source, asset_root, scene, expected_identity=source_identity
             )
+            from .toml_handoff import _reject_mutable_dependencies
+
+            _reject_mutable_dependencies(asset_root, report)
             asset_limits, native_stamps = _native_asset_limits(report)
+            source_paths = _native_source_paths(report)
         else:
             asset_limits = _scene_asset_limits(scene, scene_member)
+            if len(asset_limits) > MAX_ASSETS:
+                raise ValueError(f"Legacy scene pack exceeds its {MAX_ASSETS}-asset limit.")
         paths = set(asset_limits)
+        meta_limit = NATIVE_META_LIMIT if inspector is not None else META_LIMIT
         approvals = (
             {}
             if provenance is None
-            else _object(_read_input(provenance, META_LIMIT), META_LIMIT, "asset provenance")
+            else _object(_read_input(provenance, meta_limit), meta_limit, "asset provenance")
         )
         _provenance(approvals, paths)
         files = {scene_member: scene}
@@ -698,11 +785,12 @@ def export_pack(source, destination, *, provenance=None, project_root=None, rend
         }
         logical = {scene_member: scene}
         if inspector is not None:
-            manifest["dependencies"] = report
+            manifest["dependencies"] = _portable_native_report(report)
             manifest["renderer_sha256"] = inspector.sha256
-        left = LIMIT - META_LIMIT - len(scene) - 2048  # Reserve headers and manifest space.
+        left = LIMIT - meta_limit - len(scene) - (len(paths) + 2) * 128
         for index, relative in enumerate(sorted(paths)):
-            raw = _approved_bytes(parent, relative, min(left, asset_limits[relative]))
+            selected = source_paths[relative] if inspector is not None else relative
+            raw = _approved_bytes(parent, selected, min(left, asset_limits[relative]))
             entry = approvals[relative]
             if digest(raw) != entry["sha256"]:
                 raise ValueError("Asset changed since approval; review the redistribution again.")
@@ -722,7 +810,7 @@ def export_pack(source, destination, *, provenance=None, project_root=None, rend
             ):
                 raise ValueError("Native dependency inventory changed during pack staging.")
     manifest_raw = encode(manifest)
-    if len(manifest_raw) > META_LIMIT:
+    if len(manifest_raw) > meta_limit:
         raise ValueError("Scene pack provenance is too large.")
     files[MANIFEST] = manifest_raw
     return _publish(destination, {"pack": write_stored_archive(files)}, as_directory=False)
@@ -733,10 +821,14 @@ def verify_pack(raw):
     if len(raw) > LIMIT:
         raise ValueError("Scene pack exceeds 20 MiB.")
     try:
-        files = read_stored_archive(raw, min_files=2, max_files=MAX_ASSETS + 2, member_limit=LIMIT)
+        files = read_stored_archive(
+            raw, min_files=2, max_files=MAX_NATIVE_ASSETS + 2, member_limit=LIMIT
+        )
         manifest_raw = files.pop(MANIFEST)
-        manifest = _object(manifest_raw, META_LIMIT, "scene pack manifest")
+        manifest = _object(manifest_raw, NATIVE_META_LIMIT, "scene pack manifest")
         native = manifest.get("version") in NATIVE_VERSIONS
+        if not native and (len(manifest_raw) > META_LIMIT or len(files) > MAX_ASSETS + 1):
+            raise ValueError("Legacy scene pack exceeds its asset or manifest limit.")
         expected_fields = {"schema", "version", "scene", "assets"}
         if native:
             expected_fields.update(("dependencies", "renderer_sha256"))
@@ -757,6 +849,8 @@ def verify_pack(raw):
             ):
                 raise ValueError("Invalid producer renderer digest in native pack.")
             asset_limits, native_stamps = _native_asset_limits(manifest["dependencies"])
+            if manifest["dependencies"] != _portable_native_report(manifest["dependencies"]):
+                raise ValueError("Portable native dependencies must not contain source aliases.")
         else:
             asset_limits = _scene_asset_limits(scene, scene_member)
         paths = set(asset_limits)

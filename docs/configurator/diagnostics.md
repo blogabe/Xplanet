@@ -136,8 +136,25 @@ coordinates. `lang` is recognized with a located not-applied warning,
 not language rendering. `position=Sun` (a full catalogue body name)
 requires the independent `records.markers.body_position.v1` capability;
 marker v2 grammar alone does not provide named positions. Native validation
-checks coordinate and host compatibility and refuses unsupported names or
-light-time mode.
+checks coordinate and host compatibility. When `camera.light_time = true`
+with named-body markers, `records.markers.body_position.light_time.v1` is
+required separately; unsupported framing or provider combinations remain
+native refusals. Explicit `camera.observer_norad_id`, `camera.aim_norad_id`,
+and `camera.norad_catalog` each require their own stable ID, and a NORAD
+camera with `light_time = true` additionally requires
+`camera.norad_light_time.v1`. `system.body_ground_layers.v1` gates scoped
+`system.defaults.layers` and `system.bodies.<body>.layers`; ground markers
+and arcs follow the same record grammar checks as the top-level lists;
+identical lexical inputs are deduplicated within the bounded 4,096-file
+aggregate (including satellite companions) and 64 MiB byte preflight.
+Explicit per-body/default annotation styling requires
+`system.body_annotation_style.v1`; an authored font is validated by the
+renderer with its actual FreeType support and exact local dependency.
+With compiled CSPICE, a signed NAIF observer or aim with light time
+requires `camera.naif_light_time.v1`, and a nonempty explicit SPICE
+annotation list with light time additionally requires
+`layers.spice_annotations.light_time.v1`. An empty list does not request
+the latter capability; unsupported projection combinations are native errors.
 Older binaries are refused with file and
 line. The renderer owns the actual warnings, errors, and values. No field value, orbit geometry,
 or satellite propagation is interpreted in the launcher.
@@ -150,8 +167,14 @@ selector follows the same rule; its path alone does not establish
 trust. For a single Validate/Preview, check selector and adjacent `.tle`/
 `.omm.csv` file identity, presence and SHA-256 before and after the
 operation. Concurrent changes refuse the result and require a retry.
-Preflight is limited to 16 selectors, 4 MiB each, 16 MiB per companion,
-and 64 MiB total, with no linked inputs; unsupported lexical rows use the
+Preflight is limited to 16 satellite selectors, 16 sky-arc files, 4 MiB
+per ground record, 16 MiB per catalog companion, and 64 MiB total.
+Ground marker/arc lists retain their ordinary larger limits. Local validation,
+preview and ordinary sequence follow explicit internal and external record links
+where the native renderer accepts them, binding the target identity and hash
+before/after. Native static certification permits contained aliases only and
+records the resolved project path, including an optional absent leaf beneath a
+linked parent. Unsupported lexical rows use the
 baseline limits of 8,192 lines and 511 bytes per row. The scanner still
 checks later rows within the bounded file for explicit v2 syntax; the
 16-finding diagnostic cap cannot hide a requested feature. Arc and marker inputs
@@ -161,12 +184,16 @@ marker files and unpublished ground records are stamped as absent and
 native diagnostics remain authoritative. This is a local race check, not a persistent
 receipt or an immutable asset snapshot.
 
-Legacy desktop receipts, ordinary timeline sequence exports, old scene pack
-formats, and legacy schema-1 offline replay bundles refuse scenes referencing satellite
-selectors until their transport can bind the exact bytes and nested
-assets across publication and use. Native schema-4 fixed desktop receipts
-bind all dependencies and verify before and after render; managed mutable
-producer paths cannot be reviewed as static inputs. The opt-in native-certified scene pack
+Legacy desktop review (`--toml-handoff-v1`, schema-3 receipts) and ordinary
+sequence exports retain compatible satellite settings, including links, but
+are not dependency-certified. Ordinary sequence checks the explicit record
+selection at operation boundaries and warns about incomplete legacy validation.
+Old scene-pack formats and legacy schema-1 offline replay bundles retain their
+narrower satellite refusal. With `handoff.native_dependencies.v2` and
+`dependencies.native.v1`, `--toml-handoff-v2` creates schema-4 fixed desktop
+receipts that bind exact dependencies and verify before and after render;
+managed mutable producer paths cannot be reviewed as static inputs. v1 remains
+available to an older launcher, and old receipts continue to use v1 verification. The opt-in native-certified scene pack
 versions use the separate `dependencies.native.v1` operation to exchange
 immutable project bytes with explicit approvals, not a mutable live approval.
 The separate schema 2 [native replay commands](replay-bundles.md#native-dependency-certified-replay-schema-2)

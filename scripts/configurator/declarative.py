@@ -27,9 +27,9 @@ from .scene_features import (
     required_scene_features,
     SceneCapabilitiesUnavailable,
     require_scene_features,
-    refuse_satellite_transport,
     satellite_paths,
     annotation_paths,
+    snapshot_scene,
     UnsupportedSceneFeatures,
 )
 from .satellite_record_requirements import (
@@ -38,7 +38,6 @@ from .satellite_record_requirements import (
     SatelliteDiagnosticsRequired,
     RecordFeaturesRequired,
     RecordInputError,
-    snapshot as satellite_snapshot,
 )
 from .workspace import Workspace, renderer_path
 
@@ -298,6 +297,7 @@ class SceneSession:
             raise ValueError("Choose a scene inside the explicit project asset root.")
         self.workspace = Workspace()
         self.preview_snapshot = None
+        self.sequence_warnings = ""
         self._scene_capability_cache = None
 
     async def _check_scene_features(
@@ -352,7 +352,7 @@ class SceneSession:
             paths = satellite_paths(src, self.anchor)
             annotations = annotation_paths(src, self.anchor)
             records = await self.workspace.owned_io.run(
-                satellite_snapshot, asset_root, paths, annotations
+                snapshot_scene, asset_root, src, self.anchor
             )
             legacy_satellites = await self._check_scene_features(
                 src, binary, stamp, digest, env, timeout=timeout, records=records
@@ -528,7 +528,7 @@ class SceneSession:
         if dest.exists() or dest.is_symlink() or not dest.parent.is_dir():
             raise ValueError("Choose a new directory inside an existing folder.")
         data = source_bytes(text)
-        refuse_satellite_transport(data, self.anchor, "Sequence export")
+        self.sequence_warnings = ""
         binary = renderer_path(self.renderer)
         work = self.workspace.root
         env = renderer_environment(
@@ -554,14 +554,13 @@ class SceneSession:
         try:
             stamp, digest = await self.workspace.owned_io.run(binary_signature, binary)
             asset_root = self.project_root or self.anchor.parent
-            annotations = annotation_paths(data, self.anchor)
             records = await self.workspace.owned_io.run(
-                satellite_snapshot, asset_root, (), annotations
+                snapshot_scene, asset_root, data, self.anchor
             )
-            await self._check_scene_features(
+            legacy_records = await self._check_scene_features(
                 data, binary, stamp, digest, env, timeout=timeout, records=records
             )
-            if annotations:
+            if records.paths or records.annotation_paths:
                 await self.workspace.owned_io.run(records.verify, asset_root)
             log = BoundedLog()
             try:
@@ -579,8 +578,13 @@ class SceneSession:
                     "Sequence exceeded its wait budget. Check the output for partial frames."
                 ) from exc
             await self.workspace.owned_io.run(verified_identity, binary, stamp, digest)
-            if annotations:
-                await self.workspace.owned_io.run(records.verify, asset_root)
+            if records.paths or records.annotation_paths:
+                try:
+                    await self.workspace.owned_io.run(records.verify, asset_root)
+                except ValueError as exc:
+                    raise ValueError(
+                        f"{exc} Ordinary sequence output may contain unverified frames; retry to a new directory."
+                    ) from exc
             if code != 0:
                 detail = safe(log.ending())
                 if "expected --scene file" in detail.lower():
@@ -590,6 +594,11 @@ class SceneSession:
                 raise ValueError(detail or f"Renderer exited with status {code}.")
             if not (dest / "index.tsv").is_file():
                 raise ValueError("The renderer did not produce a complete sequence index.")
+            self.sequence_warnings = (
+                "Ordinary sequence export, not a dependency-certified replay snapshot."
+            )
+            if legacy_records:
+                self.sequence_warnings += " " + LEGACY_WARNING
             return dest
         finally:
             self.workspace.busy = False

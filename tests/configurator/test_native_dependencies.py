@@ -97,10 +97,19 @@ class ReportTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "byte limit"):
             parse_report(b" " * (2 * 1024 * 1024 + 4097))
 
-    def test_installed_alias_unknown_role_and_type_refused_by_portable_policy(self):
-        for entry in (
+    def test_installed_prerequisites_are_bound_not_copied(self):
+        installed = [
             row("satellite.font", "fonts/a.ttf", b"font", scope="installed"),
-            row("maps.day", "images/earth.png", b"day", resolved_path="images/month.png"),
+            row("layers.stars", "stars/BSC", b"stars", scope="installed"),
+            row("palette", "rgb.txt", b"palette", scope="installed"),
+        ]
+        self.assertEqual(scene_pack._native_asset_limits(report(installed)), ({}, {}))
+
+    def test_unknown_installed_role_and_type_refused_by_portable_policy(self):
+        for entry in (
+            row("maps.day", "arbitrary/earth.png", b"day", scope="installed"),
+            row("layers.stars", "stars/unsafe.txt", b"stars", scope="installed"),
+            row("satellite.font", "arbitrary/a.ttf", b"font", scope="installed"),
             row("unknown.role", "data.txt", b"one"),
             row("satellite.catalog", "data.csv", b"one"),
             row("satellite.image", "text.sh", b"one"),
@@ -145,7 +154,7 @@ class NativePackTests(unittest.TestCase):
         self.archive = self.root / "pack.zip"
         self._renderer()
 
-    def _renderer(self, capabilities=CAPS, mutation="", extra_entries=()):
+    def _renderer(self, capabilities=CAPS, mutation="", extra_entries=(), installed_entries=()):
         # A fixed fixture contract stub, not a second satellite record parser.
         # It resolves the one fixture's chosen companion; actual values and
         # nested asset enumeration are independently tested with the renderer.
@@ -161,7 +170,13 @@ class NativePackTests(unittest.TestCase):
             " entries=[]\n"
             f" for role,path in [('satellite.selector','satellites/iss'),('satellite.catalog',catalog),('satellite.image','images/sat.png'),('satellite.font','fonts/test.ttf')] + {list(extra_entries)!r}:\n"
             "  data=(root/path).read_bytes()\n"
-            "  entries.append(dict(role=role,scope='project',path=path,sha256=hashlib.sha256(data).hexdigest(),size=len(data)))\n"
+            "  entry=dict(role=role,scope='project',path=path)\n"
+            "  resolved=(root/path).resolve().relative_to(root).as_posix()\n"
+            "  if resolved!=path: entry['resolved_path']=resolved\n"
+            "  entries.append(dict(entry,sha256=hashlib.sha256(data).hexdigest(),size=len(data)))\n"
+            f" for role,path in {list(installed_entries)!r}:\n"
+            "  data=(Path(sys.argv[0]).parent/'installed'/path).read_bytes()\n"
+            "  entries.append(dict(role=role,scope='installed',path=path,sha256=hashlib.sha256(data).hexdigest(),size=len(data)))\n"
             " canonical=json.dumps(entries,ensure_ascii=False,separators=(',',':')).encode()\n"
             " print(json.dumps(dict(schema_version=1,count=len(entries),total_bytes=sum(r['size'] for r in entries),sha256=hashlib.sha256(canonical).hexdigest(),entries=entries)))\n"
             " raise SystemExit(0)\n"
@@ -222,6 +237,83 @@ class NativePackTests(unittest.TestCase):
         self.assertEqual(result["validation"], "local-pack-integrity")
         self.assertFalse(result["packable_reference_subset"])
         self.assertEqual(result["native_reference_counts"]["satellites"], 1)
+
+    def test_installed_pack_prerequisites_are_not_copied_and_changed_bytes_refuse(self):
+        files = {"stars/BSC": b"stars", "fonts/FreeMonoBold.ttf": b"font", "rgb.txt": b"palette"}
+        for path, data in files.items():
+            destination = self.root / "installed" / path
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(data)
+        self._renderer(
+            installed_entries=[
+                ("layers.stars", "stars/BSC"),
+                ("system.default_font", "fonts/FreeMonoBold.ttf"),
+                ("palette", "rgb.txt"),
+            ]
+        )
+        self._export()
+        m, staged = scene_pack.verify_pack(self.archive.read_bytes())
+        self.assertEqual(set(m["assets"]), set(self.assets))
+        self.assertEqual(
+            {row["path"] for row in m["dependencies"]["entries"] if row["scope"] == "installed"},
+            set(files),
+        )
+        self.assertTrue(set(files).isdisjoint(staged))
+        restored = self.root / "installed-restore"
+        scene_pack.import_pack(self.archive, restored, renderer=self.renderer)
+        self.assertFalse((restored / "stars/BSC").exists())
+        (self.root / "installed/stars/BSC").write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "installed:stars/BSC"):
+            scene_pack.import_pack(
+                self.archive, self.root / "changed-install", renderer=self.renderer
+            )
+        self.assertFalse((self.root / "changed-install").exists())
+
+    def test_native_many_small_files_remain_bounded_and_roundtrip(self):
+        extra = []
+        for i in range(25):
+            relative = f"markers/extra-{i}.txt"
+            path = self.project / relative
+            path.parent.mkdir(exist_ok=True)
+            data = b"1 2\n"
+            path.write_bytes(data)
+            self.approvals[relative] = {
+                "redistribution_confirmed": True,
+                "sha256": digest(data),
+                "source": "synthetic",
+                "license": "CC0-1.0",
+            }
+            extra.append(("layers.markers", relative))
+        self.provenance.write_bytes(encode(self.approvals))
+        self._renderer(extra_entries=extra)
+        self._export()
+        m, _ = scene_pack.verify_pack(self.archive.read_bytes())
+        self.assertEqual(len(m["assets"]), 29)
+        scene_pack.import_pack(self.archive, self.root / "many", renderer=self.renderer)
+        with self.assertRaisesRegex(ValueError, "asset limit"):
+            scene_pack._native_asset_limits(
+                report(
+                    [
+                        row("layers.markers", f"markers/{i}.txt", b"x")
+                        for i in range(scene_pack.MAX_NATIVE_ASSETS + 1)
+                    ]
+                )
+            )
+
+    def test_contained_alias_copies_bytes_not_link(self):
+        logical = self.project / "images/sat.png"
+        target = self.project / "images/archived-sat.png"
+        logical.rename(target)
+        logical.symlink_to(target.name)
+        self._export()
+        m, staged = scene_pack.verify_pack(self.archive.read_bytes())
+        self.assertEqual(staged["images/sat.png"], target.read_bytes())
+        self.assertNotIn("images/archived-sat.png", staged)
+        self.assertTrue(all("resolved_path" not in row for row in m["dependencies"]["entries"]))
+        restored = self.root / "linked-restore"
+        scene_pack.import_pack(self.archive, restored, renderer=self.renderer)
+        self.assertFalse((restored / "images/sat.png").is_symlink())
+        self.assertEqual((restored / "images/sat.png").read_bytes(), target.read_bytes())
 
     def test_old_renderer_refuses_native_packs_but_legacy_remains_inert(self):
         self._export()
@@ -379,6 +471,35 @@ class NativePackTests(unittest.TestCase):
             self.assertEqual(self.source.read_bytes(), original)
             self.assertFalse(self.archive.exists())
 
+    def test_camera_and_scoped_ground_records_exact_native_roles(self):
+        entries = [
+            row("camera.norad_catalog", "orbits/iss.omm.csv", b"bytes"),
+            row("system.moon.layers.markers", "markers/moon", b"bytes"),
+            row("system.earth.layers.arcs", "arcs/earth.txt", b"bytes"),
+        ]
+        allowed, _ = scene_pack._native_asset_limits(report(entries))
+        self.assertEqual(set(allowed), {entry["path"] for entry in entries})
+        for role, path in (
+            ("camera.norad_catalog", "orbits/iss.csv"),
+            ("system.moon.layers.markers", "markers/sneaky.exe"),
+            ("system.moon.layers.satellites", "satellites/moon"),
+        ):
+            with self.subTest(role=role, path=path), self.assertRaises(ValueError):
+                scene_pack._native_asset_limits(report([row(role, path, b"bytes")]))
+
+    def test_body_annotation_explicit_font_roles(self):
+        entries = [
+            row("system.moon.annotation.marker_font", "fonts/moon.ttf", b"bytes"),
+            row("system.defaults.annotation.marker_font", "fonts/default.otf", b"bytes"),
+            row("system.default_font", "fonts/label.ttf", b"bytes"),
+        ]
+        allowed, _ = scene_pack._native_asset_limits(report(entries))
+        self.assertEqual(set(allowed), {entry["path"] for entry in entries})
+        with self.assertRaises(ValueError):
+            scene_pack._native_asset_limits(
+                report([row("system.moon.annotation.marker_font", "fonts/fake.bin", b"bytes")])
+            )
+
     def test_advanced_native_role_whitelist_uses_actual_bound_references(self):
         entries = [
             row("maps.implicit_day", "earth.jpg", b"map"),
@@ -503,7 +624,7 @@ class NativePackTests(unittest.TestCase):
         external.write_bytes(asset.read_bytes())
         asset.unlink()
         asset.symlink_to(external)
-        with self.assertRaises(OSError):
+        with self.assertRaisesRegex(ValueError, "Native dependency inspection refused"):
             self._export()
         self.assertFalse(self.archive.exists())
 

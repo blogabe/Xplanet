@@ -11,6 +11,7 @@ from configurator.satellite_record_requirements import (
     ARCS_V2,
     MARKERS_V2,
     MARKER_BODY_POSITION,
+    MARKER_BODY_LIGHT_TIME,
     _marker_scan,
     _satellite_scan,
     _arc_scan,
@@ -300,6 +301,43 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
                     )
                 self.assertFalse((self.root / "frames").exists())
 
+    async def test_named_light_time_and_scoped_record_gates(self):
+        marker = self.root / "markers/test"
+        marker.parent.mkdir()
+        marker.write_text("position=Sun {}\n")
+        for scoped in ("[layers]", "[system.bodies.moon.layers]", "[system.defaults.layers]"):
+            draft = (
+                DEFAULT_TOML_SOURCE.replace("[camera]", "[camera]\nlight_time=true")
+                + f'\n{scoped}\nmarkers=["markers/test"]\n'
+            )
+            features = [CAPABILITY, SATELLITES_V2, ARCS_V2, MARKERS_V2, MARKER_BODY_POSITION]
+            if scoped != "[layers]":
+                features.append("system.body_ground_layers.v1")
+            session = self.session(features=features)
+            valid, entries = await session.validate(draft)
+            self.assertFalse(valid)
+            self.assertIn(MARKER_BODY_LIGHT_TIME, entries[0]["message"])
+            self.assertEqual("markers/test", entries[0]["path"])
+            with self.assertRaisesRegex(ValueError, MARKER_BODY_LIGHT_TIME):
+                await session.preview(draft)
+            with self.assertRaisesRegex(ValueError, MARKER_BODY_LIGHT_TIME):
+                await session.export_sequence(
+                    draft,
+                    self.root / "frames",
+                    start="2026-12-05T00:00:00Z",
+                    end="2026-12-05T00:01:00Z",
+                    step=60,
+                )
+            self.assertFalse((self.root / "frames").exists())
+            self.assertTrue(
+                (await session.validate(draft.replace("light_time=true", "light_time=false")))[0]
+            )
+            session = self.session(features=features + [MARKER_BODY_LIGHT_TIME])
+            self.assertTrue((await session.validate(draft))[0])
+            self.assertTrue((await session.preview(draft)).path.is_file())
+        marker.write_text("1 2 {}\n")
+        self.assertTrue((await self.session(features=features).validate(draft))[0])
+
     async def test_integrated_map_requirements_are_separate_from_record_diagnostics(self):
         from configurator.scene_features import (
             FEATURE_PATHS,
@@ -349,20 +387,34 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
                 self.source.write_bytes(b'25544 "ISS" color=red\n')
                 self.catalog.write_bytes(b"synthetic orbital bytes")
 
-    async def test_empty_selector_legacy_and_sequence_refusal(self):
+    async def test_empty_and_baseline_satellites_legacy_sequence_compatibility(self):
         s = self.session()
-        self.source.write_bytes(b"# empty selector\n")
-        self.assertEqual(await s.validate(self.t), (True, []))
-        self.assertTrue((await s.preview(self.t)).path.is_file())
-        with self.assertRaisesRegex(ValueError, "Sequence export cannot yet bind"):
-            await s.export_sequence(
-                self.t,
-                self.root / "frames",
-                start="2026-12-05T00:00:00Z",
-                end="2026-12-05T00:01:00Z",
-                step=60,
+        original = s.renderer.read_text()
+        s.renderer.write_text(
+            original.replace(
+                "assert args[-2:] == ['--output', '-']",
+                "if args[0] == '--timeline':\n    from pathlib import Path\n    dest=Path(args[args.index('--output-dir')+1]);dest.mkdir();(dest/'index.tsv').write_text('complete');raise SystemExit(0)\nassert args[-2:] == ['--output', '-']",
             )
-        self.assertFalse((self.root / "frames").exists())
+        )
+        for name, content in (
+            ("empty", b"# empty selector\n"),
+            ("baseline", b'25544 "ISS" color=red\n'),
+        ):
+            self.source.write_bytes(content)
+            s._scene_capability_cache = None
+            self.assertTrue((await s.validate(self.t))[0])
+            self.assertTrue((await s.preview(self.t)).path.is_file())
+            dest = self.root / f"frames-{name}"
+            self.assertEqual(
+                await s.export_sequence(
+                    self.t, dest, start="2026-12-05T00:00:00Z", end="2026-12-05T00:01:00Z", step=60
+                ),
+                dest,
+            )
+            self.assertTrue((dest / "index.tsv").is_file())
+            self.assertIn("not a dependency-certified", s.sequence_warnings)
+            if name == "baseline":
+                self.assertIn("Legacy satellite validation", s.sequence_warnings)
 
     def test_optional_marker_absence_and_changed_marker_are_stamped(self):
         path = self.root / "markers" / "optional"
@@ -394,5 +446,88 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
             first.verify(self.root)
         self.catalog.unlink()
         self.catalog.symlink_to(self.source)
-        with self.assertRaises(OSError):
-            snapshot(self.root, ("satellites/test",))
+        linked = snapshot(self.root, ("satellites/test",), allow_external=False)
+        linked.verify(self.root)
+        self.catalog.unlink()
+        with tempfile.TemporaryDirectory() as external:
+            target = Path(external) / "catalog.tle"
+            target.write_bytes(b"synthetic orbital bytes")
+            self.catalog.symlink_to(target)
+            with self.assertRaisesRegex(ValueError, "changed"):
+                linked.verify(self.root)
+            local = snapshot(self.root, ("satellites/test",))
+            local.verify(self.root)
+            with self.assertRaisesRegex(ValueError, "contained record target.*satellites/test.tle"):
+                snapshot(self.root, ("satellites/test",), allow_external=False)
+
+    async def test_linked_ground_records_and_large_lists_preserve_old_preview(self):
+        markers = self.root / "markers"
+        arcs = self.root / "arcs"
+        archive = self.root / "archives"
+        for folder in (markers, arcs, archive):
+            folder.mkdir()
+        (archive / "marker").write_text('1 2 "" color=red\n')
+        (archive / "arc").write_text("1 2 3 4 color=red\n")
+        (markers / "link").symlink_to(archive / "marker")
+        (arcs / "link").symlink_to(archive / "arc")
+        for index in range(40):
+            (markers / f"p{index}").write_text('1 2 ""\n')
+            (arcs / f"p{index}").write_text("1 2 3 4\n")
+        import json
+
+        marker_paths = ["markers/link", *(f"markers/p{i}" for i in range(40))]
+        arc_paths = ["arcs/link", *(f"arcs/p{i}" for i in range(40))]
+        draft = (
+            DEFAULT_TOML_SOURCE
+            + "\n[layers]\nmarkers="
+            + json.dumps(marker_paths)
+            + "\noptional_markers="
+            + json.dumps(marker_paths)
+            + "\narcs="
+            + json.dumps(arc_paths)
+            + "\n"
+        )
+        s = self.session()
+        self.assertTrue((await s.validate(draft))[0])
+        self.assertTrue((await s.preview(draft)).path.is_file())
+        records = snapshot(
+            self.root,
+            (),
+            (("markers", "markers/link"), ("arcs", "arcs/link")),
+            allow_external=False,
+        )
+        records.verify(self.root)
+        (markers / "link").unlink()
+        (markers / "link").symlink_to(archive / "arc")
+        with self.assertRaisesRegex(ValueError, "changed"):
+            records.verify(self.root)
+
+    async def test_absent_satellite_selector_draws_and_is_bound_as_absent(self):
+        self.source.unlink()
+        session = self.session()
+        self.assertTrue((await session.validate(self.t))[0])
+        self.assertTrue((await session.preview(self.t)).path.is_file())
+        absent = snapshot(self.root, ("satellites/test",))
+        self.source.write_text('25544 "ISS" color=red\n')
+        with self.assertRaisesRegex(ValueError, "changed"):
+            absent.verify(self.root)
+
+    async def test_external_record_link_local_compatibility_and_loop_diagnostic(self):
+        markers = self.root / "markers"
+        markers.mkdir()
+        link = markers / "link"
+        with tempfile.TemporaryDirectory() as external:
+            target = Path(external) / "marker"
+            target.write_text('1 2 ""\n')
+            link.symlink_to(target)
+            draft = DEFAULT_TOML_SOURCE + '\n[layers]\nmarkers=["markers/link"]\n'
+            session = self.session()
+            self.assertTrue((await session.validate(draft))[0])
+            self.assertTrue((await session.preview(draft)).path.is_file())
+            with self.assertRaisesRegex(ValueError, "contained record target"):
+                snapshot(self.root, (), (("markers", "markers/link"),), allow_external=False)
+            link.unlink()
+            link.symlink_to(link)
+            valid, entries = await session.validate(draft)
+            self.assertFalse(valid)
+            self.assertIn("markers/link", str(entries))

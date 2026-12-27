@@ -111,9 +111,10 @@ An older renderer may preview baseline-shaped rows with a legacy validation
 warning, but cannot certify their values. Immutable native-certified scene
 packs can exchange explicitly approved project bytes with a compatible
 renderer. Native schema-2 replay directories and schema-4 fixed desktop
-reviews can bind their exact dependencies. Ordinary timeline export,
-legacy replay bundles, and older desktop receipts remain unavailable for
-satellite selectors.
+reviews can bind their exact dependencies. Ordinary timeline export and
+legacy desktop review remain available with baseline satellite selectors,
+including when the renderer is still 2.2.4. These paths do not certify
+ordinary asset bytes; legacy replay bundles retain their narrower contract.
 
 
 ```sh
@@ -167,14 +168,24 @@ renderer and shows the file, renderer, and fixed UTC time before you confirm.
 **Apply selection** sets the scene for the next desktop start or restart.
 It leaves the running display alone. If the scene file, renderer, or current
 selection changes after review, review again before applying. On a renderer
-advertising `dependencies.native.v1`, the schema-4 receipt also binds the
+advertising `handoff.native_dependencies.v2` and `dependencies.native.v1`,
+the launcher explicitly selects `--toml-handoff-v2`. The schema-4 receipt binds the
 exact native dependency report, including actual selected satellite catalogs,
 nested files, and missing optional inputs. Static reviewed inputs are verified
 before and after each frame; a changed dependency withholds that frame.
+This verifies archived inputs at those boundaries, not a filesystem lease
+against a concurrent edit and restore. Keep reviewed snapshot files unchanged.
 Configured TotalMarker outputs, known live products, and the managed Earth
 map alias are not eligible for this static approval. Archive those inputs at
 new fixed paths or use the ordinary custom live scene, which is not changed
-by this workflow. Older receipt formats still refuse satellite approval.
+by this workflow. A legacy v1 review still permits these ordinary changing
+inputs, with its limited asset-binding notice. A successful v2-capable review
+never silently falls back to v1 when a managed/static input is refused.
+The older `--toml-handoff-v1` command remains compatible with existing
+launchers and produces legacy schema-3 receipts. Those review the exact
+scene, executable and declared kernels, not ordinary map/marker/orbit asset
+bytes; the editor and CLI identify that limitation. Upgrading either component
+alone therefore does not remove existing satellite/live-asset Apply behavior.
 JSON drafts
 and scenes outside the checkout are not eligible for desktop Apply.
 

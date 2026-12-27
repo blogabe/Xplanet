@@ -254,8 +254,7 @@ async def scene_status(report, args):
     from .declarative import read_scene_source
     from .scene_features import (
         advertised_scene_features,
-        satellite_paths,
-        annotation_paths,
+        snapshot_scene,
         required_scene_features,
         require_scene_features,
     )
@@ -263,16 +262,13 @@ async def scene_status(report, args):
         CAPABILITY,
         LEGACY_WARNING,
         SatelliteDiagnosticsRequired,
-        snapshot,
     )
 
     legacy_records = False
     try:
         source_path = Path(args.scene)
         source = read_scene_source(source_path).encode("utf-8")
-        paths = satellite_paths(source, source_path)
-        annotations = annotation_paths(source, source_path)
-        records = snapshot(Path(args.scene_root).resolve(), paths, annotations)
+        records = snapshot_scene(Path(args.scene_root).resolve(), source, source_path)
         required = required_scene_features(source, source_path)
         if required or records.has_rows or records.required_features:
             machine = await probe(report.renderer, machine_only=True)
@@ -300,7 +296,7 @@ async def scene_status(report, args):
     )
     raw, _, truncated = output.excerpt()
     try:
-        if paths or annotations or required:
+        if records.paths or records.annotation_paths or required:
             records.verify(Path(args.scene_root).resolve())
             if source != read_scene_source(source_path).encode("utf-8"):
                 raise ValueError("Scene changed during capability or record validation; retry.")

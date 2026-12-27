@@ -225,7 +225,7 @@ class NativeReplayTests(unittest.TestCase):
         self.output = self.root / "bundle"
         self.make_renderer()
 
-    def make_renderer(self, *, mutate_render=False):
+    def make_renderer(self, *, mutate_render=False, installed=False):
         import json
         from tests.configurator.test_native_dependencies import CAPS
 
@@ -244,8 +244,16 @@ class NativeReplayTests(unittest.TestCase):
             " entries=[]\n"
             " for role,path in [('satellite.selector','archives/orbit.txt'),('satellite.catalog',catalog),('satellite.image','images/sat.png'),('layers.optional_markers','archives/absent.txt')]:\n"
             "  target=root/path; data=target.read_bytes() if target.exists() else None\n"
-            "  entries.append(dict(role=role,scope='project',path=path,sha256=hashlib.sha256(data).hexdigest() if data is not None else None,size=len(data) if data is not None else None))\n"
-            " canonical=json.dumps(entries,ensure_ascii=False,separators=(',',':')).encode()\n"
+            "  entry=dict(role=role,scope='project',path=path)\n"
+            "  if data is not None and target.resolve().relative_to(root).as_posix()!=path: entry['resolved_path']=target.resolve().relative_to(root).as_posix()\n"
+            "  entries.append(dict(entry,sha256=hashlib.sha256(data).hexdigest() if data is not None else None,size=len(data) if data is not None else None))\n"
+            + (
+                " data=(Path(sys.argv[0]).parent/'installed-stars').read_bytes()\n"
+                " entries.append(dict(role='layers.stars',scope='installed',path='stars/BSC',sha256=hashlib.sha256(data).hexdigest(),size=len(data)))\n"
+                if installed
+                else ""
+            )
+            + " canonical=json.dumps(entries,ensure_ascii=False,separators=(',',':')).encode()\n"
             " print(json.dumps(dict(schema_version=1,count=len(entries),total_bytes=sum(r['size'] or 0 for r in entries),sha256=hashlib.sha256(canonical).hexdigest(),entries=entries)))\n"
             " raise SystemExit(0)\n"
             "if args[0]=='--validate': print(json.dumps(dict(schema_version=1,valid=True,diagnostics=[]))); raise SystemExit(0)\n"
@@ -402,6 +410,25 @@ class NativeReplayTests(unittest.TestCase):
         sidecar = self.output / bundle.NATIVE_REPORT
         sidecar.write_bytes(sidecar.read_bytes() + b" ")
         with self.assertRaisesRegex(ValueError, "report SHA-256"):
+            bundle.verify(self.output, renderer=self.renderer)
+
+    def test_native_installed_prerequisite_and_contained_alias(self):
+        (self.root / "installed-stars").write_bytes(b"star data")
+        self.make_renderer(installed=True)
+        logical = self.project / "images/sat.png"
+        target = self.project / "images/saved-sat.png"
+        logical.rename(target)
+        logical.symlink_to(target.name)
+        self.pack()
+        self.assertFalse((self.output / "images/sat.png").is_symlink())
+        self.assertEqual((self.output / "images/sat.png").read_bytes(), target.read_bytes())
+        self.assertFalse((self.output / "images/saved-sat.png").exists())
+        self.assertFalse((self.output / "stars/BSC").exists())
+        self.assertEqual(
+            bundle.verify(self.output, renderer=self.renderer), (self.scene, len(self.assets))
+        )
+        (self.root / "installed-stars").write_bytes(b"changed star bytes")
+        with self.assertRaisesRegex(ValueError, "installed:stars/BSC"):
             bundle.verify(self.output, renderer=self.renderer)
 
 

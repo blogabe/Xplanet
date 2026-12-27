@@ -257,36 +257,37 @@ def check_native_dependency_pack(renderer, scratch, env):
     require(set(p.name for p in replay_frames.iterdir()) == {"frame-00001.png", "frame-00002.png", "index.tsv"}, "certified sequence is incomplete")
     require(rgb_from_png((replay_frames / "frame-00001.png").read_bytes()) == rgb_from_png(original_frame), "certified sequence changed exact first-frame pixels")
     print("PASS: native-certified offline replay exact selected inputs, one frame and checked sequence")
-    # The same archived inputs can be explicitly reviewed for a static
-    # desktop; no desktop service or producer is started by this operation.
-    from unittest.mock import patch
+    if "handoff.native_dependencies.v2" in features:
+        # The same archived inputs can be explicitly reviewed for a static
+        # desktop; no desktop service or producer is started by this operation.
+        from unittest.mock import patch
 
-    sys.path.insert(0, str(ROOT / "scripts"))
-    try:
-        from configurator import toml_handoff
+        sys.path.insert(0, str(ROOT / "scripts"))
+        try:
+            from configurator import toml_handoff
 
-        (project / "config").mkdir()
-        (project / "config/xplanet.toml").write_bytes(source.read_bytes())
-        with patch("configurator.toml_handoff.current_renderer", return_value=renderer):
-            receipt = asyncio.run(toml_handoff.build_review(project, source))
-            value = toml_handoff.read_record(receipt)
-            require(value["schema"] == 4 and value["dependencies"]["count"] >= len(paths), "static review did not bind native dependencies")
-            toml_handoff.switch(project, receipt, "custom")
-            require(toml_handoff.native("verify", project, renderer) == (str(source) + "\n").encode(), "selected static receipt did not verify")
-            former = icon.read_bytes()
-            icon.write_bytes(former + b"changed")
-            try:
-                toml_handoff.native("verify", project, renderer)
-            except ValueError:
-                pass
-            else:
-                raise RuntimeError("stale nested icon was accepted by schema-4 receipt")
-            finally:
-                icon.write_bytes(former)
-            require((project / "config/desktop-v2.scene").read_bytes() == receipt, "stale review changed selected receipt")
-        print("PASS: native schema-4 archived satellite review, selected dependency and nested icon stale refusal")
-    finally:
-        sys.path.pop(0)
+            (project / "config").mkdir()
+            (project / "config/xplanet.toml").write_bytes(source.read_bytes())
+            with patch("configurator.toml_handoff.current_renderer", return_value=renderer):
+                receipt = asyncio.run(toml_handoff.build_review(project, source))
+                value = toml_handoff.read_record(receipt)
+                require(value["schema"] == 4 and value["dependencies"]["count"] >= len(paths), "static review did not bind native dependencies")
+                toml_handoff.switch(project, receipt, "custom")
+                require(toml_handoff.native("verify", project, renderer) == (str(source) + "\n").encode(), "selected static receipt did not verify")
+                former = icon.read_bytes()
+                icon.write_bytes(former + b"changed")
+                try:
+                    toml_handoff.native("verify", project, renderer)
+                except ValueError:
+                    pass
+                else:
+                    raise RuntimeError("stale nested icon was accepted by schema-4 receipt")
+                finally:
+                    icon.write_bytes(former)
+                require((project / "config/desktop-v2.scene").read_bytes() == receipt, "stale review changed selected receipt")
+            print("PASS: native schema-4 archived satellite review, selected dependency and nested icon stale refusal")
+        finally:
+            sys.path.pop(0)
 
     # Keep selector fixed; a newly present TLE shadows the six-digit OMM and
     # must refuse instead of silently publishing a different satellite input.
@@ -323,7 +324,7 @@ def check_advanced_scene_capabilities(renderer, scratch, env, renderer_source=No
     features = set(report.get("scene_features", []))
     if not features:
         return
-    conditional = {"layers.spice_annotations", "camera.observer_naif_id", "camera.aim_naif_id"}
+    conditional = {"layers.spice_annotations", "camera.observer_naif_id", "camera.aim_naif_id", "camera.naif_light_time.v1", "layers.spice_annotations.light_time.v1"}
     require(
         not features.intersection(conditional) or report.get("cspice", {}).get("compiled") is True,
         "conditional SPICE capability without compiled support",
@@ -415,6 +416,34 @@ def check_advanced_scene_capabilities(renderer, scratch, env, renderer_source=No
             appearance,
             {"assets/day.png": png_fixture(), "assets/night.png": png_fixture()},
         )
+    if "system.body_ground_layers.v1" in features:
+        body_layers = (
+            head + 'projection="globe"\nobserver_body="mars"\nnorth="orbit"\nradius_percent=20\n'
+            + tail
+            + '[system.defaults]\nmagnify=18\n[system.bodies.moon]\nmagnify=40\ncolor_rgb=[204,204,153]\n[system.bodies.moon.maps]\nno_default_map=true\n[system.bodies.moon.layers]\nmarkers=["markers/pins.txt"]\narcs=["arcs/pins.txt"]\n'
+        )
+        package("body-ground-layers", body_layers, {"markers/pins.txt": b'1 2 "" color=red symbolsize=5\n', "arcs/pins.txt": b'1 2 3 4 color={0,0,255} thickness=2\n'})
+    if {"camera.observer_norad_id", "camera.norad_catalog"}.issubset(features):
+        omm = (
+            b"OBJECT_NAME,NORAD_CAT_ID,EPOCH,MEAN_MOTION,ECCENTRICITY,INCLINATION,RA_OF_ASC_NODE,"
+            b"ARG_OF_PERICENTER,MEAN_ANOMALY,BSTAR,MEAN_MOTION_DOT,MEAN_MOTION_DDOT\n"
+            b"Synthetic,123456,2004-01-05T12:40:00Z,15.66405366,0.0006431,51.6297,78.4979,"
+            b"344.6528,179.5204,0,0,0\n"
+        )
+        norad_tail=tail.replace("2000-01-01T12:00:00Z", "2004-01-05T12:40:00Z")
+        for light in (False, True) if "camera.norad_light_time.v1" in features else (False,):
+            mode="apparent" if light else "geometric"
+            camera='projection="globe"\nobserver_norad_id=123456\nnorad_catalog="assets/orbit.omm.csv"\n'+f'light_time={str(light).lower()}\n'
+            package("norad-observer-"+mode,head+camera+norad_tail,{"assets/orbit.omm.csv":omm})
+            if "camera.aim_norad_id" in features:
+                camera='projection="globe"\nobserver_body="moon"\naim_norad_id=123456\nnorad_catalog="assets/orbit.omm.csv"\nfield_of_view_deg=1\n'+f'light_time={str(light).lower()}\n'
+                package("norad-aim-"+mode,head+camera+norad_tail,{"assets/orbit.omm.csv":omm})
+    if "records.markers.body_position.light_time.v1" in features:
+        named = head + 'projection="globe"\nobserver_body="moon"\nlight_time=true\n' + tail + 'markers=["markers/named.txt"]\n'
+        package("named-marker-light-time",named,{"markers/named.txt":b'position=Sun {} color=red symbolsize=5\n'})
+    if "system.body_annotation_style.v1" in features:
+        style=head+'projection="rectangular"\n'+tail+'markers=["markers/pins.txt"]\narcs=["arcs/pins.txt"]\n[system.defaults.annotation]\nmarker_color_rgb=[244,66,99]\narc_color_rgb=[55,83,254]\narc_thickness=3\nmin_radius_for_markers_px=0\n'
+        package("body-annotation-style",style,{"markers/pins.txt":b'1 2 "" symbolsize=5\n',"arcs/pins.txt":b'1 2 3 4 spacing=2\n'})
     if "ephemeris.jpl_file" in features:
         # Do not publish, fetch, or synthesize a DE ephemeris for this smoke.
         # An invalid local input must fail explicitly, never use analytic fallback.
@@ -538,6 +567,11 @@ def check_advanced_scene_capabilities(renderer, scratch, env, renderer_source=No
                     "images/dot.png": png_fixture(),
                 },
             )
+        if "layers.spice_annotations.light_time.v1" in features:
+            package("spice-annotation-apparent", head + 'projection="rectangular"\nlight_time=true\n' + tail + 'spice_annotations=["annotations/test.txt"]\n[spice]\nkernels=["target.bsp"]\nbodies=[]\n', {"target.bsp":(fixtures/"spice-annotation-target.bsp").read_bytes(),"annotations/test.txt":b'-32 {} relative_to=399 color=0xff0000 symbolsize=4\n'})
+        if "camera.naif_light_time.v1" in features:
+            for name,camera in (("observer",'projection="rectangular"\nobserver_naif_id=-32\n'),("aim",'projection="globe"\nobserver_body="moon"\naim_naif_id=-32\nfield_of_view_deg=20\n')):
+                package("naif-"+name+"-apparent",head+camera+'light_time=true\n'+tail+'[spice]\nkernels=["reference.bsp", "target.bsp"]\nbodies=[]\n', {"reference.bsp":(fixtures/"spice-annotation-reference.bsp").read_bytes(),"target.bsp":(fixtures/"spice-annotation-target.bsp").read_bytes()})
         for name, camera in (
             ("observer_naif_id", 'projection="rectangular"\nobserver_naif_id=-32\n'),
             ("aim_naif_id", 'observer_body="earth"\naim_naif_id=-32\nfield_of_view_deg=30\n'),

@@ -15,7 +15,7 @@ import uuid
 
 from .handoff import digest, real_path
 from .selection import prepare_state, read_file, UncertainSelection
-from .scene_features import check_local_renderer, refuse_satellite_transport
+from .scene_features import check_local_renderer
 from .native_dependencies import (
     CAPABILITY as NATIVE_DEPENDENCIES,
     Inspector,
@@ -26,6 +26,7 @@ from .resources import verified_identity
 
 SELECTOR = "desktop-v2.scene"
 RECEIPT_LIMIT = 16 * 1024
+HANDOFF_CAPABILITY = "handoff.native_dependencies.v2"
 MODES = ("config/xplanet.toml", "config/launcher.toml")
 HASH = re.compile(r"[0-9a-f]{64}")
 INSPECT_SELECTION = "./scripts/xplanet.sh config --show-toml-selection"
@@ -133,9 +134,27 @@ def selection_id(raw):
     return "custom" if raw is None else digest(raw)
 
 
-def native(operation, root, binary, *args, raw=None):
+def receipt_summary(value):
+    if value["schema"] == 4:
+        return "Native static review: exact dependency bytes are bound and checked."
+    return (
+        "Legacy review: scene, renderer and declared kernels only; other asset bytes are not bound."
+    )
+
+
+def native(operation, root, binary, *args, raw=None, protocol=None):
+    # Old launchers keep v1 review/verify with legacy receipts. New launchers
+    # explicitly negotiate v2 for new static reviews, and route by the exact
+    # receipt schema for verification (never downgrade a stale schema-4 receipt).
+    if protocol is None:
+        receipt = raw
+        if operation == "verify" and receipt is None:
+            receipt, _ = selected(root)
+        protocol = 2 if receipt is not None and read_record(receipt)["schema"] == 4 else 1
+    if protocol not in (1, 2):
+        raise ValueError("Invalid native desktop receipt protocol.")
     completed = subprocess.run(
-        [str(binary), "--toml-handoff-v1", operation, str(root), *args],
+        [str(binary), f"--toml-handoff-v{protocol}", operation, str(root), *args],
         input=raw if raw is not None else b"",
         capture_output=True,
         timeout=30,
@@ -150,8 +169,8 @@ def native(operation, root, binary, *args, raw=None):
 
 
 def verify(root, raw, binary):
-    path = native("verify-review", root, binary, raw=raw)
     value = read_record(raw)
+    path = native("verify-review", root, binary, raw=raw)
     scene = scene_path(root, value["scene"])
     if path != (str(scene) + "\n").encode():
         raise ValueError("Native TOML receipt did not return its reviewed scene.")
@@ -161,47 +180,65 @@ def verify(root, raw, binary):
 def _maybe_static_inspector(binary):
     from .binary_diagnostics import probe
 
-    # Legacy no-satellite reviews keep their existing native contract. A
-    # failed machine probe is not cached or treated as static certification.
+    # Legacy reviews keep the existing native contract, including satellite
+    # scenes and changing assets. A failed probe is a clearly marked legacy
+    # review, never static certification.
     capabilities = asyncio.run(probe(binary, machine_only=True))
-    if capabilities is not None and NATIVE_DEPENDENCIES in capabilities.scene_features:
-        return Inspector(binary)
+    if capabilities is not None and HANDOFF_CAPABILITY in capabilities.scene_features:
+        if NATIVE_DEPENDENCIES not in capabilities.scene_features:
+            raise ValueError(
+                "Renderer advertises native handoff v2 without dependency inventory support."
+            )
+        inspector = Inspector(binary)
+        if HANDOFF_CAPABILITY not in inspector.features:
+            raise ValueError(
+                "Renderer capability changed during native handoff negotiation; retry."
+            )
+        return inspector
     return None
 
 
 def _reject_mutable_dependencies(root, report):
     """Fixed review is exact bytes, never permission to track live producers."""
-    from .replay_bundle import LIVE_PREFIXES
+    from .replay_bundle import is_live_asset
     from totalmarker.config import load_bytes, QUAKE_CLUSTER_MARKER, QUAKE_CLUSTER_IMAGES
     from totalmarker.paths import RootFS, OUTPUT_PREFIXES
     from totalmarker.errors import TotalMarkerError
     from totalmarker.aurora_status import DIR as AURORA_RUNTIME
 
-    paths = []
-    for row in report["entries"]:
-        if "resolved_path" in row:
-            raise ValueError(
-                "A managed map alias cannot be statically reviewed; use a fixed archived input."
-            )
-        if row["scope"] == "project":
-            paths.append(row["path"])
+    paths = {}
     defaults = {
-        *LIVE_PREFIXES,
         "markers/meteor",
         "arcs/meteor",
         QUAKE_CLUSTER_MARKER,
         QUAKE_CLUSTER_IMAGES,
         AURORA_RUNTIME,
     }
-    for path in paths:
+
+    def refusal(path, reason):
+        raise ValueError(
+            f"{reason}: {path}. Archive the input at a new dated path or use the custom live scene."
+        )
+
+    for row in report["entries"]:
+        if row["scope"] != "project":
+            continue
+        logical = row["path"]
+        target = row.get("resolved_path", logical)
+        if logical.casefold() == "images/earth.png" and target != logical:
+            refusal(logical, "A managed map alias cannot be statically reviewed")
+        paths.setdefault(logical, logical)
+        paths.setdefault(target, logical)
+    for path, logical in paths.items():
         folded = path.casefold()
-        if any(
+        if is_live_asset(path) or any(
             folded == prefix.casefold()
             or any(folded.startswith(prefix.casefold() + sep) for sep in ("/", ".", "-", "_"))
             for prefix in defaults
         ):
-            raise ValueError(
-                "A managed producer dependency cannot be statically reviewed; archive the input at a new dated path or use the custom live scene."
+            refusal(
+                logical if logical == path else f"{logical} -> {path}",
+                "A managed producer dependency cannot be statically reviewed",
             )
     # Use the producer's existing output parser, not a second config grammar.
     # Only paths inside its allowed write areas warrant reading its config;
@@ -246,10 +283,12 @@ def _reject_mutable_dependencies(root, report):
         raise ValueError(
             "Cannot establish static review while the local TotalMarker output configuration is unavailable or invalid."
         ) from exc
-    if resolved.intersection(path.casefold() for path in paths):
-        raise ValueError(
-            "A configured TotalMarker output cannot be statically reviewed; archive the input at a new dated path or use the custom live scene."
-        )
+    for path, logical in paths.items():
+        if path.casefold() in resolved:
+            refusal(
+                logical if logical == path else f"{logical} -> {path}",
+                "A configured TotalMarker output cannot be statically reviewed",
+            )
 
 
 def _static_report(inspector, root, scene, source, source_identity, value=None):
@@ -271,19 +310,25 @@ async def build_review(root, scene):
         capability_identity = check_local_renderer(source, scene, binary)
         inspector = _maybe_static_inspector(binary)
         if inspector is None:
-            refuse_satellite_transport(source, scene, "Desktop review")
+            capability_identity = check_local_renderer(source, scene, binary, root=root)
         before = (
             _static_report(inspector, root, scene, source, source_identity)
             if inspector is not None
             else None
         )
-        receipt = native("review", root, binary, scene.relative_to(root).as_posix())
+        receipt = native(
+            "review",
+            root,
+            binary,
+            scene.relative_to(root).as_posix(),
+            protocol=2 if inspector is not None else 1,
+        )
         value, _ = verify(root, receipt, current_renderer(root))
         if value["source"]["sha256"] != digest(source):
             raise ValueError("Scene changed during capability review; review again.")
-        if value["schema"] == 4 and inspector is None:
+        if (value["schema"] == 4) != (inspector is not None):
             raise ValueError(
-                "Could not establish native static dependency capability; retry the selected renderer."
+                "Renderer returned a receipt that does not match the negotiated handoff protocol."
             )
         if (
             inspector is not None
@@ -368,12 +413,16 @@ def _switch(root, raw, expected):
             if value["source"]["sha256"] != digest(source):
                 raise ValueError("Scene changed before selection; review again.")
             if value["schema"] == 4:
-                inspector = Inspector(binary)
+                inspector = _maybe_static_inspector(binary)
+                if inspector is None:
+                    raise ValueError(
+                        "Renderer no longer advertises native handoff v2; retry or review again."
+                    )
                 report = _static_report(
                     inspector, root, reviewed_scene, source, source_identity, value
                 )
             else:
-                refuse_satellite_transport(source, reviewed_scene, "New desktop approval")
+                check_local_renderer(source, reviewed_scene, binary, root=root)
         if raw == before[0]:
             return
         with pending(root / "config", raw or b"") as (fd, name):
@@ -457,6 +506,7 @@ def main():
             print(
                 f"TOML review {selection_id(receipt)}: {scene.relative_to(root)}. Nothing selected."
             )
+            print(receipt_summary(read_record(receipt)))
         elif args.select_toml_handoff or args.use_custom_toml:
             receipt = (
                 read_file(real_path(args.select_toml_handoff.absolute()), RECEIPT_LIMIT)[0]
@@ -465,6 +515,8 @@ def main():
             )
             switch(root, receipt, args.expect_selected)
             print(f"Desktop selection: {selection_id(receipt)}. Running display unchanged.")
+            if receipt is not None:
+                print(receipt_summary(read_record(receipt)))
         elif args.show_toml_selection:
             raw, _ = selected(root)
             print(f"Desktop selection: {selection_id(raw)}")
@@ -472,6 +524,7 @@ def main():
                 try:
                     value, _ = verify(root, raw, current_renderer(root))
                     print(f"Scene: {value['scene']} (review current)")
+                    print(receipt_summary(value))
                 except (OSError, ValueError) as exc:
                     print(f"Review unavailable: {exc}")
                     try:

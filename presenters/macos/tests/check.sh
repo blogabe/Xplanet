@@ -3,6 +3,10 @@
 set -eu
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 case "${1:-}" in ""|/*) renderer=${1:-} ;; *) echo 'Give an absolute renderer path' >&2; exit 2;; esac
+# Production passes the canonical selected executable to the presenter.
+if [ -n "$renderer" ]; then
+    renderer=$(python3 -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).resolve(strict=True))' "$renderer")
+fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/xplanet-macos-check.XXXXXXXX")
 trap 'rm -rf -- "$scratch"' EXIT
 trap 'exit 1' HUP INT TERM
@@ -55,7 +59,7 @@ printf '%s\n' 'PASS: centered frame and logical label scale passed through the h
 # The receipt contract is a single pathname. A replacement while the
 # renderer is working must discard even a well-formed image.
 mkdir -p "$scratch/scene/config"
-printf 'reviewed before launch\n' > "$scratch/scene/config/desktop-v2.scene"
+printf '{"schema":3}\n' > "$scratch/scene/config/desktop-v2.scene"
 printf 'fixture scene\n' > "$scratch/scene/config/reviewed.toml"
 printf 'reviewed asset\n' > "$scratch/scene/images/reviewed-asset"
 cat > "$scratch/review-renderer" <<'SHREVIEW'
@@ -63,8 +67,13 @@ cat > "$scratch/review-renderer" <<'SHREVIEW'
 set -eu
 root=$(CDPATH= cd -- "${0%/*}/scene" && pwd -P)
 case "$1" in
-    --toml-handoff-v1)
-        if [ "${FIXTURE_ASSET_CHANGE:-0}" = 1 ]; then
+    --toml-handoff-v1|--toml-handoff-v2)
+        if [ "$1" = --toml-handoff-v1 ]; then
+            grep -q '"schema":3' "$root/config/desktop-v2.scene" || exit 2
+        else
+            grep -q '"schema":4' "$root/config/desktop-v2.scene" || exit 2
+        fi
+        if [ "$1" = --toml-handoff-v2 ] && [ "${FIXTURE_ASSET_CHANGE:-0}" = 1 ]; then
             [ "$(cat "$root/images/reviewed-asset")" = 'reviewed asset' ] || exit 2
         fi
         printf '%s\n' "$root/config/reviewed.toml"
@@ -90,6 +99,11 @@ if FIXTURE_REVIEW_CHANGE=1 "$helper" --check-frame 64x32 "$scratch/review-render
 fi
 [ ! -s "$scratch/review-out" ]
 grep -q 'reviewed desktop scene changed; review it again and restart' "$scratch/review-err"
+# Legacy frames keep drawing when ordinary assets change; static v2 frames do not.
+FIXTURE_ASSET_CHANGE=1 "$helper" --check-frame 64x32 "$scratch/review-renderer" "$PWD" 1 5 1 -- --scene "$XPLANET_V2_REVIEW_ROOT/config/reviewed.toml" >/dev/null
+printf 'reviewed asset\n' > "$scratch/scene/images/reviewed-asset"
+printf '{"schema":4}\n' > "$scratch/scene/config/desktop-v2.scene"
+"$helper" --check-frame 64x32 "$scratch/review-renderer" "$PWD" 1 5 1 -- --scene "$XPLANET_V2_REVIEW_ROOT/config/reviewed.toml" >/dev/null
 if FIXTURE_ASSET_CHANGE=1 "$helper" --check-frame 64x32 "$scratch/review-renderer" "$PWD" 1 5 1 -- --scene "$XPLANET_V2_REVIEW_ROOT/config/reviewed.toml" > "$scratch/review-out" 2> "$scratch/review-err"; then
     echo 'unexpected success when only a reviewed dependency changed during render' >&2
     exit 1
@@ -138,10 +152,25 @@ width = 160
 height = 80
 """)
 PY
-    if "$renderer" --capabilities | python3 -c 'import json,sys; sys.exit(0 if "dependencies.native.v1" in json.load(sys.stdin).get("scene_features",[]) else 1)'; then
+    root=$(pwd -P)
+    cp fixture.toml config/xplanet.toml
+    "$renderer" --toml-handoff-v1 review "$root" fixture.toml > "$scratch/legacy-receipt"
+    python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))["schema"] in (2,3)' "$scratch/legacy-receipt"
+    cp "$scratch/legacy-receipt" config/desktop-v2.scene
+    set -- --scene "$root/fixture.toml" --project-root "$root"
+    expected=$("$renderer" --frame-pipe 160x80 "$@" | /usr/bin/shasum -a 256 | cut -d ' ' -f 1)
+    legacy_digest=$(XPLANET_V2_REVIEW_ROOT="$root" "$helper" --check-frame 160x80 "$renderer" "$root" 1 30 1 -- "$@")
+    [ "$expected" = "$legacy_digest" ]
+    cp images/fixture-day.png "$scratch/day-original.png"
+    cp images/fixture-night.png images/fixture-day.png
+    XPLANET_V2_REVIEW_ROOT="$root" "$helper" --check-frame 160x80 "$renderer" "$root" 1 30 1 -- "$@" >/dev/null
+    cp "$scratch/day-original.png" images/fixture-day.png
+    rm config/desktop-v2.scene config/xplanet.toml
+    printf '%s\n' 'PASS: actual legacy receipt permits ordinary map changes, no native dependency certification'
+    if "$renderer" --capabilities | python3 -c 'import json,sys; sys.exit(0 if "handoff.native_dependencies.v2" in json.load(sys.stdin).get("scene_features",[]) else 1)'; then
         root=$(pwd -P)
         cp fixture.toml config/xplanet.toml
-        "$renderer" --toml-handoff-v1 review "$root" fixture.toml > "$scratch/native-receipt"
+        "$renderer" --toml-handoff-v2 review "$root" fixture.toml > "$scratch/native-receipt"
         python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))["schema"] == 4' "$scratch/native-receipt"
         cp "$scratch/native-receipt" config/desktop-v2.scene
         set -- --scene "$root/fixture.toml" --project-root "$root"

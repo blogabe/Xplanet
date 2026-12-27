@@ -156,6 +156,7 @@ private struct ReviewedScene: Sendable {
     let scene: String
     let paths: [String]
     let identities: [FileIdentity]
+    let protocolArgument: String
 
     init(root: String, renderer: String, scene: String) throws {
         guard root.hasPrefix("/"), scene.hasPrefix(root + "/"), scene.hasSuffix(".toml") else {
@@ -166,6 +167,24 @@ private struct ReviewedScene: Sendable {
         guard identities.count == paths.count else {
             throw Failure("reviewed desktop scene, selection or renderer is missing")
         }
+        // The schema only selects a native protocol. Its verifier still
+        // owns receipt trust; do not infer a downgrade on verification errors.
+        guard identities[0].size > 0 && identities[0].size <= 16 * 1024 else {
+            throw Failure("invalid reviewed desktop selection receipt length")
+        }
+        let fd = open(paths[0], O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+        guard fd >= 0 else { throw Failure("reviewed desktop selection could not be opened") }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        defer { try? handle.close() }
+        guard let raw = try handle.read(upToCount: 16 * 1024 + 1),
+              raw.count == Int(identities[0].size),
+              FileIdentity.read(paths[0], noFollow: true) == identities[0],
+              let object = try JSONSerialization.jsonObject(with: raw) as? [String: Any],
+              let schema = object["schema"] as? Int,
+              [2, 3, 4].contains(schema) else {
+            throw Failure("invalid reviewed desktop selection receipt")
+        }
+        protocolArgument = schema == 4 ? "--toml-handoff-v2" : "--toml-handoff-v1"
         self.root = root
         self.scene = scene
     }
@@ -247,7 +266,7 @@ struct Configuration: Sendable {
         try reviewed.requireUnchanged()
         let output: Data
         do {
-            output = try rendererOutput(["--toml-handoff-v1", "verify", reviewed.root],
+            output = try rendererOutput([reviewed.protocolArgument, "verify", reviewed.root],
                                         byteLimit: 8192, cancellation: cancellation)
         } catch {
             throw Failure("reviewed desktop selection did not verify; review it again and restart")

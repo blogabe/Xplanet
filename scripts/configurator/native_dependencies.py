@@ -14,10 +14,8 @@ from .scene_features import (
     advertised_scene_features,
     require_scene_features,
     required_scene_features,
-    satellite_paths,
-    annotation_paths,
+    snapshot_scene,
 )
-from .satellite_record_requirements import snapshot
 
 CAPABILITY = "dependencies.native.v1"
 ENTRY_LIMIT = 4096
@@ -69,7 +67,7 @@ def validate_report(report):
         or len(report["entries"]) != report["count"]
     ):
         raise ValueError("Invalid native dependency report schema/count/size.")
-    normalized, seen, by_file, total = [], set(), {}, 0
+    normalized, seen, by_file, by_target, total = [], set(), {}, {}, 0
     for row in report["entries"]:
         if (
             not isinstance(row, dict)
@@ -90,15 +88,16 @@ def validate_report(report):
         seen.add(key)
         alias = "resolved_path" in row
         if alias and (
-            key != ("maps.day", "project", "images/earth.png")
+            row["scope"] != "project"
             or not _path(row["resolved_path"])
             or row["resolved_path"] == row["path"]
         ):
             raise ValueError("Invalid native dependency alias.")
         digest, size = row["sha256"], row["size"]
         if digest is None and size is None:
-            if alias:
-                raise ValueError("An absent native dependency cannot resolve an alias.")
+            # A contained linked parent can resolve to a not-yet-present
+            # optional leaf; both alias target and absence are still bound.
+            pass
         elif (
             not isinstance(digest, str)
             or not HASH.fullmatch(digest)
@@ -112,6 +111,9 @@ def validate_report(report):
         stamp = (digest, size, row.get("resolved_path"))
         if by_file.setdefault(file_key, stamp) != stamp:
             raise ValueError("Conflicting native dependency file stamps.")
+        target_key = (row["scope"], row.get("resolved_path", row["path"]))
+        if by_target.setdefault(target_key, (digest, size)) != (digest, size):
+            raise ValueError("Conflicting native dependency target stamps.")
         # serde serializes this struct in exactly this order, dropping
         # resolved_path when absent. JSON object order in stored packs differs.
         canonical = {"role": key[0], "scope": key[1], "path": key[2]}
@@ -215,7 +217,7 @@ class Inspector:
         if before != source or (expected_identity is not None and stamp != expected_identity):
             raise ValueError("Authored source changed before native dependency inspection.")
         require_scene_features(required_scene_features(source, scene), self.features)
-        records = snapshot(root, satellite_paths(source, scene), annotation_paths(source, scene))
+        records = snapshot_scene(root, source, scene, allow_external=False)
         records.require(self.features)
         self.verify_binary()
         report = parse_report(asyncio.run(self._invoke(scene, root, "--scene-dependencies-v1")))
@@ -234,7 +236,7 @@ class Inspector:
         if before != source:
             raise ValueError("Staged source changed before native validation.")
         require_scene_features(required_scene_features(source, scene), self.features)
-        records = snapshot(root, satellite_paths(source, scene), annotation_paths(source, scene))
+        records = snapshot_scene(root, source, scene, allow_external=False)
         records.require(self.features)
         self.verify_binary()
         raw = asyncio.run(self._invoke(scene, root, "--validate"))

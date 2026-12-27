@@ -140,7 +140,9 @@ for a new launchd process.
 
 When running a reviewed Configurator scene, the presenter revalidates
 the native selection before and after drawing, including the exact dependency
-inventory in native schema-4 static receipts. If the selected document,
+inventory in native schema-4 static receipts (`--toml-handoff-v2`). Legacy
+schema-2/3 receipts route to `--toml-handoff-v1`; ordinary map, marker and
+catalog bytes are not bound by that legacy protocol. If the selected document,
 receipt, renderer, or a bound dependency changes, it withholds the new frame and keeps
 the last good one. Review the scene again and restart to apply it; this
 does not stop ordinary live data updates in a custom scene.

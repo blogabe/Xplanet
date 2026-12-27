@@ -25,6 +25,9 @@ from .scene_pack import (
     _pathsafe,
     _path_consistency,
     _native_asset_limits,
+    _native_source_paths,
+    _portable_native_report,
+    _native_inventory_difference,
     _publish,
 )
 from .exchange import encode
@@ -93,13 +96,19 @@ def _relative(value):
     return value
 
 
+def is_live_asset(path):
+    """Shared lexical policy for known live producers and runtime roots."""
+    lower = path.casefold()
+    return lower.split("/")[0] in {"logs", "live", "runtime", "cache"} or any(
+        lower == base or any(lower.startswith(base + separator) for separator in "/.-_")
+        for base in LIVE_PREFIXES
+    )
+
+
 def _asset(value, *, native=False):
     path = _relative(value)
     lower = path.casefold()
-    if any(
-        lower == base or any(lower.startswith(base + separator) for separator in "/.-_")
-        for base in LIVE_PREFIXES
-    ) or lower.split("/")[0] in {"logs", "live", "runtime", "cache"}:
+    if is_live_asset(path):
         raise ValueError(f"Archive the live or runtime asset under a new, dated path: {path}.")
     suffix = Path(path).suffix.lower()
     if (
@@ -320,14 +329,21 @@ def _native_policy(report):
     # Even absent optional paths may be mutable producer paths. Do not bind
     # or copy them into an offline snapshot under those names.
     for row in report["entries"]:
-        _asset(row["path"], native=True)
+        if row["scope"] == "project":
+            _asset(row["path"], native=True)
+            # Source links are checked by the common static producer policy
+            # before copying; portable stored reports contain no aliases.
     return paths, stamps
 
 
 def _match_entries(report, entries, scene):
     paths, stamps = _native_policy(report)
     if set(paths) != set(entries) - {scene}:
-        raise ValueError("Replay must bind exactly the native present project dependencies.")
+        missing, extra = set(paths) - set(entries), set(entries) - set(paths) - {scene}
+        raise ValueError(
+            "Replay must bind exactly the native present project dependencies: "
+            f"missing={sorted(missing)}, extra={sorted(extra)}."
+        )
     if any((entries[key].size, entries[key].digest) != stamp for key, stamp in stamps.items()):
         raise ValueError("Replay asset size or SHA-256 disagrees with native dependencies.")
 
@@ -342,6 +358,8 @@ def _verify(root):
         if entry.digest != report_sha:
             raise ValueError("Native replay dependency report SHA-256 does not match.")
         report = parse_report(report_raw)
+        if report != _portable_native_report(report):
+            raise ValueError("Portable native dependencies must not contain source aliases.")
         _match_entries(report, entries, scene)
     for path, entry in entries.items():
         limit = DOCUMENT_LIMIT if path == scene else ASSET_LIMIT
@@ -358,7 +376,11 @@ def _verify(root):
 def _match_inventory(inspector, root, scene, source, expected, *, expected_identity=None):
     actual = inspector.inventory(root / scene, root, source, expected_identity=expected_identity)
     if actual != expected:
-        raise ValueError("Native replay dependency inventory changed or does not match the bundle.")
+        raise ValueError(
+            "Native replay dependency inventory changed or does not match the bundle: "
+            + _native_inventory_difference(expected, actual)
+            + "."
+        )
 
 
 def _certify(inspector, root, scene, source, report):
@@ -410,12 +432,18 @@ def pack(project, scene, assets, destination, *, renderer=None):
             report = inspector.inventory(
                 project / scene, project, scene_raw, expected_identity=source_identity
             )
+            from .toml_handoff import _reject_mutable_dependencies
+
+            _reject_mutable_dependencies(project, report)
             paths, stamps = _native_policy(report)
+            source_paths = _native_source_paths(report)
             if set(assets) != set(paths):
                 raise ValueError(
-                    "Declare exactly every native present input with --asset (no omissions or extras)."
+                    "Declare exactly every native present input with --asset: "
+                    f"missing={sorted(set(paths) - set(assets))}, extra={sorted(set(assets) - set(paths))}."
                 )
-            report_raw = encode(report)
+            portable = _portable_native_report(report)
+            report_raw = encode(portable)
             if len(report_raw) > DOCUMENT_LIMIT:
                 raise ValueError("Native replay dependency report exceeds its manifest byte limit.")
         stage = ".xplanet-replay-" + secrets.token_hex(12)
@@ -432,10 +460,11 @@ def pack(project, scene, assets, destination, *, renderer=None):
                     if inspector is not None
                     else min(ASSET_LIMIT, remaining)
                 )
-                entry, _ = _write(stage_fd, asset, lambda out: _read(source, asset, limit, out))
+                selected = source_paths[asset] if inspector is not None else asset
+                entry, _ = _write(stage_fd, asset, lambda out: _read(source, selected, limit, out))
                 if inspector is not None and (entry.size, entry.digest) != stamps[asset]:
                     raise ValueError(f"Native dependency changed before copy: {asset}.")
-                entries.append(entry)
+                entries.append(Entry(asset, entry.size, entry.digest))
                 remaining -= entry.size
             if inspector is None:
                 _write(stage_fd, MANIFEST, lambda out: out.write(_manifest(scene, entries)))
@@ -456,7 +485,7 @@ def pack(project, scene, assets, destination, *, renderer=None):
                 )
                 expected = _verify(stage_fd)
                 staged = target.parent / stage
-                _certify(inspector, staged, scene, scene_raw, report)
+                _certify(inspector, staged, scene, scene_raw, portable)
                 if _verify(stage_fd) != expected:
                     raise ValueError("Staged replay changed during native verification.")
                 _match_inventory(

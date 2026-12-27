@@ -44,6 +44,29 @@ CASES = (
     ),
     ("camera.observer_naif_id", None, {"camera": {"observer_naif_id": None}}),
     ("camera.aim_naif_id", None, {"camera": {"aim_naif_id": None}}),
+    (
+        "system.body_annotation_style.v1",
+        "[system.bodies.moon.annotation]\nmarker_font_size=16\n",
+        {"system": {"bodies": {"moon": {"annotation": {}}}}},
+    ),
+    (
+        "system.body_annotation_style.v1",
+        "[system.defaults.annotation]\nmarker_font_size=16\n",
+        {"system": {"defaults": {"annotation": {}}}},
+    ),
+    ("camera.observer_norad_id", None, {"camera": {"observer_norad_id": None}}),
+    ("camera.aim_norad_id", None, {"camera": {"aim_norad_id": None}}),
+    ("camera.norad_catalog", None, {"camera": {"norad_catalog": None}}),
+    (
+        "system.body_ground_layers.v1",
+        "[system.bodies.moon.layers]\nmarkers=[]\n",
+        {"system": {"bodies": {"moon": {"layers": {}}}}},
+    ),
+    (
+        "system.body_ground_layers.v1",
+        "[system.defaults.layers]\narcs=[]\n",
+        {"system": {"defaults": {"layers": {}}}},
+    ),
 )
 
 
@@ -67,6 +90,50 @@ class RequirementsTests(unittest.TestCase):
         self.assertEqual(
             required_scene_features(b'{"camera":{"observer_body":"earth"}}', "scene.json"), ()
         )
+
+    def test_norad_light_time_requires_combination_only(self):
+        for field in ("observer_norad_id", "aim_norad_id"):
+            camera = {field: 123456, "norad_catalog": "orbit.omm.csv"}
+            for light_time in (None, False, True, 1, "true"):
+                with self.subTest(field=field, light_time=light_time):
+                    result = set(
+                        required_scene_features(
+                            json.dumps({"camera": {**camera, "light_time": light_time}}).encode(),
+                            "scene.json",
+                        )
+                    )
+                    expected = {"camera." + field, "camera.norad_catalog"}
+                    if light_time is True:
+                        expected.add("camera.norad_light_time.v1")
+                    self.assertEqual(result, expected)
+        self.assertEqual(
+            required_scene_features(b'{"camera":{"light_time":true}}', "scene.json"), ()
+        )
+
+    def test_naif_and_annotation_light_time_require_real_combination(self):
+        for field in ("observer_naif_id", "aim_naif_id"):
+            for light_time in (None, False, True, 1, "true"):
+                document = {"camera": {field: -32, "light_time": light_time}}
+                expected = {"camera." + field}
+                if light_time is True:
+                    expected.add("camera.naif_light_time.v1")
+                self.assertEqual(
+                    set(required_scene_features(json.dumps(document).encode(), "scene.json")),
+                    expected,
+                )
+        for selected in ([], ["annotations/test"], "invalid", None):
+            for light_time in (False, True):
+                document = {
+                    "camera": {"light_time": light_time},
+                    "layers": {"spice_annotations": selected},
+                }
+                expected = {"layers.spice_annotations"}
+                if light_time and isinstance(selected, list) and selected:
+                    expected.add("layers.spice_annotations.light_time.v1")
+                self.assertEqual(
+                    set(required_scene_features(json.dumps(document).encode(), "scene.json")),
+                    expected,
+                )
 
     def test_rayleigh_nested_fields_require_both_feature_ids(self):
         for path in ("system.defaults.lighting.rayleigh", "system.bodies.moon.lighting.rayleigh"):

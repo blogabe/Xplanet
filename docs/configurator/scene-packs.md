@@ -169,15 +169,19 @@ Every present project dependency must have an exact separate redistribution
 approval. The renderer selects the actual TLE or OMM companion, as well
 as referenced marker/satellite images and fonts. Do not list an unused
 catalog as an extra asset. Missing optional native dependencies are
-recorded as absences rather than invented copies. Installed dependencies,
-linked managed-map aliases, unknown asset roles, nonportable paths, and
-any unapproved bytes are refused. The existing limit of 10 assets, 20 MiB
-per archive, and 32 KiB manifest remains in force; a larger scene cannot
-be represented by these packs. No installed share or linked source
-is copied implicitly.
+recorded as absences rather than invented copies. Installed dependencies
+such as the stock catalog, fonts, palette, and body images are recorded by
+role, relative name, size, and hash, not copied. The receiving installation
+must resolve the same prerequisites; mismatches name the changed dependency.
+Ordinary project-internal links are copied as regular files at their logical
+paths, after checking the resolved bytes and exact source inventory. The
+archive contains no symbolic links. Managed live aliases, escapes, unknown
+roles, nonportable logical paths, and unapproved bytes are refused. Native
+packs allow up to 128 project assets and a 256 KiB manifest; the 20 MiB
+archive budget is unchanged. Legacy packs retain 10 assets and 32 KiB.
 
-The launcher reads no-follow regular source files and copies only approved
-bytes. It verifies the native report's count, sizes, and canonical digest,
+The launcher reads no-follow regular resolved source files and copies only
+approved bytes. It verifies the native report's count, sizes, and canonical digest,
 checks the source and selected executable, then re-resolves the exact
 staged scene using the same native inspector. Native validation warnings
 are displayed locally without embedding private diagnostic text in the
@@ -187,10 +191,12 @@ or altered manifest cannot authorize missing inputs or switch the selected
 orbital catalog. Nothing is activated, transferred to another system, or
 installed by these local operations.
 
-Legacy schema-1 offline replay bundles, ordinary timeline sequence exports,
-and older desktop receipt formats involving satellite selectors remain
-refused. Native schema-4 desktop reviews apply only to exact static
-snapshot inputs, not managed mutable producer assets.
+Legacy schema-1 offline replay bundles are not native-certified for satellite
+selectors. Ordinary timeline export and legacy desktop Apply preserve their
+published behavior without claiming native file certification. Native
+schema-4 desktop reviews use a separately negotiated v2 handoff protocol
+and apply only to exact static snapshot inputs, not managed mutable producer
+assets. Archive those inputs under dated paths instead, or use a custom live scene.
 
 Native dependency certification does not imply support for every record grammar.
 Satellite v2 aliases, brace titles, or reordered titles/settings require
@@ -199,16 +205,27 @@ require `records.arcs.v2`. Marker radius and language fields or interleaved
 marker title/options and coordinates require `records.markers.v2`. `lang`
 remains explicitly not applied. Named-body `position` requires
 `records.markers.body_position.v1`; native validation checks body, coordinate,
-and light-time constraints.
+and light-time constraints. A named body marker with `camera.light_time = true`
+requires the additional `records.markers.body_position.light_time.v1` ID.
+NORAD cameras require the explicit camera IDs and, for apparent geometry,
+`camera.norad_light_time.v1`. Native packs bind selected `camera.norad_catalog`
+files (contained `.tle` or `.omm.csv`, at most 16 MiB) and explicit scoped
+body ground marker/arc files with their native nested dependencies under the
+same existing approval, count, and size limits. No camera-specific catalog
+is inferred from marker selectors. Explicit body annotation fonts under
+`system.defaults.annotation.marker_font` and per-body equivalents bind
+exact project font bytes, under existing font size/type and asset-count
+limits. Apparent NAIF cameras and nonempty SPICE annotation lists with
+light time require their separate native IDs and actual compiled CSPICE.
 A diagnostic-only renderer is refused before
 certification, import, or preview; native validation remains authoritative.
 
 Native dependency packs may bind exact project body-map inputs and explicit
 SPICE annotation record/kernel/icon/font inputs if the selected renderer
 advertises the authored feature (and compiled CSPICE when required). The
-existing limits, project-only policy, native report checks and explicit asset
-approvals still apply; large DE files or SPK collections, installed assets,
-and unsupported roles are refused. No independent annotation parser or
+existing byte bounds, native report checks and explicit project asset
+approvals still apply; large DE files or SPK collections and unsupported
+roles are refused. Installed prerequisites are verified, not copied. No independent annotation parser or
 implicit download is used.
 
 Active `system.body_rayleigh.v1` recipes are local-only: native certification
