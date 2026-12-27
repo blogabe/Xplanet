@@ -545,6 +545,7 @@ def _native_asset_limits(report):
     paths, stamps = {}, {}
     image_roles = {
         "maps.day",
+        "maps.implicit_day",
         "maps.night",
         "maps.cloud",
         "maps.bump",
@@ -552,14 +553,22 @@ def _native_asset_limits(report):
         "output.background_image",
         "marker.image",
         "satellite.image",
+        "spice_annotation.image",
     }
-    font_roles = {"label.font", "marker.font", "satellite.font", "system.default_font"}
+    font_roles = {
+        "label.font",
+        "marker.font",
+        "satellite.font",
+        "system.default_font",
+        "spice_annotation.font",
+    }
     record_roles = {
         "layers.markers",
         "layers.optional_markers",
         "layers.arcs",
         "layers.sky_arcs",
         "satellite.selector",
+        "layers.spice_annotations",
     }
     for row in report["entries"]:
         role, relative = row["role"], row["path"]

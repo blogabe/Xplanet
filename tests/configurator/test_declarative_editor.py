@@ -25,7 +25,9 @@ from configurator.declarative import (
 PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNwaPj/HwAFggK/465+UQAAAABJRU5ErkJggg=="
 
 
-def fake_renderer(parent, *, expected_source=None, scene_features=None, first_probe_failure=None):
+def fake_renderer(
+    parent, *, expected_source=None, scene_features=None, first_probe_failure=None, cspice=False
+):
     report = {
         "schema_version": 1,
         "version": "2.2.4",
@@ -33,7 +35,7 @@ def fake_renderer(parent, *, expected_source=None, scene_features=None, first_pr
         "codecs": ["PNG"],
         "tle_catalog_ids": ["Alpha-5"],
         "freetype": False,
-        "cspice": {"compiled": False, "version": None},
+        "cspice": {"compiled": cspice, "version": "CSPICE_N0067" if cspice else None},
         "frame_pipe": 1,
         "authored_frame_worker": 1,
         "display_label_scale": 1,

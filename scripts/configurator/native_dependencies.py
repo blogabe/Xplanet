@@ -13,6 +13,7 @@ from .resources import BoundedLog, binary_signature, verified_identity, renderer
 from .scene_features import (
     advertised_scene_features,
     require_scene_features,
+    required_scene_features,
     satellite_paths,
     annotation_paths,
 )
@@ -213,6 +214,7 @@ class Inspector:
         before, stamp = read_file(scene, SOURCE_LIMIT)
         if before != source or (expected_identity is not None and stamp != expected_identity):
             raise ValueError("Authored source changed before native dependency inspection.")
+        require_scene_features(required_scene_features(source, scene), self.features)
         records = snapshot(root, satellite_paths(source, scene), annotation_paths(source, scene))
         records.require(self.features)
         self.verify_binary()
@@ -231,6 +233,7 @@ class Inspector:
         before, stamp = read_file(scene, SOURCE_LIMIT)
         if before != source:
             raise ValueError("Staged source changed before native validation.")
+        require_scene_features(required_scene_features(source, scene), self.features)
         records = snapshot(root, satellite_paths(source, scene), annotation_paths(source, scene))
         records.require(self.features)
         self.verify_binary()

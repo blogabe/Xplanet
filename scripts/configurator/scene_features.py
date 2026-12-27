@@ -19,8 +19,27 @@ from .satellite_record_requirements import (
 # Stable wire capability IDs. A wildcard walks one table key for per-body
 # feature declarations; no values are validated or inferred here.
 FEATURE_PATHS = ("maps.quality", "maps.bounds_deg", "maps.bounds_fallback_rgb", "maps.cloud_ssec")
+# Renderer-native feature IDs independent of version or other features.
+# Presence, including explicit false/empty/invalid values, is a request;
+# only the selected native parser validates the values.
+AUTHORED_FEATURE_PATHS = {
+    "ephemeris.jpl_file": ("ephemeris.jpl_file",),
+    "system.body_appearance.v1": (
+        "system.bodies.*.maps",
+        "system.bodies.*.lighting",
+        "system.defaults.maps",
+        "system.defaults.lighting",
+    ),
+    "layers.spice_annotations": ("layers.spice_annotations",),
+    "camera.observer_naif_id": ("camera.observer_naif_id",),
+    "camera.aim_naif_id": ("camera.aim_naif_id",),
+}
+CONDITIONAL_SPICE_FEATURES = frozenset(
+    ("layers.spice_annotations", "camera.observer_naif_id", "camera.aim_naif_id")
+)
 KNOWN_SCENE_FEATURES = (
     *FEATURE_PATHS,
+    *AUTHORED_FEATURE_PATHS,
     CAPABILITY,
     SATELLITES_V2,
     ARCS_V2,
@@ -52,7 +71,14 @@ def scene_document(source, path):
 def required_scene_features(source, path):
     """Report feature keys present, leaving invalid syntax to native validation."""
     document = scene_document(source, path)
-    return tuple(path for path in FEATURE_PATHS if _contains(document, path.split(".")))
+    return (
+        *(path for path in FEATURE_PATHS if _contains(document, path.split("."))),
+        *(
+            feature
+            for feature, paths in AUTHORED_FEATURE_PATHS.items()
+            if any(_contains(document, path.split(".")) for path in paths)
+        ),
+    )
 
 
 def satellite_paths(source, path):

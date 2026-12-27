@@ -252,7 +252,13 @@ async def scene_status(report, args):
     # Native record diagnostics are authoritative. For older renderers the
     # same bounded lexical preflight applies to read-only desktop diagnostics.
     from .declarative import read_scene_source
-    from .scene_features import advertised_scene_features, satellite_paths, annotation_paths
+    from .scene_features import (
+        advertised_scene_features,
+        satellite_paths,
+        annotation_paths,
+        required_scene_features,
+        require_scene_features,
+    )
     from .satellite_record_requirements import (
         CAPABILITY,
         LEGACY_WARNING,
@@ -267,11 +273,18 @@ async def scene_status(report, args):
         paths = satellite_paths(source, source_path)
         annotations = annotation_paths(source, source_path)
         records = snapshot(Path(args.scene_root).resolve(), paths, annotations)
-        if records.has_rows or records.required_features:
+        required = required_scene_features(source, source_path)
+        if required or records.has_rows or records.required_features:
             machine = await probe(report.renderer, machine_only=True)
             features = advertised_scene_features(
-                machine, (*records.required_features, *((CAPABILITY,) if records.has_rows else ()))
+                machine,
+                (
+                    *required,
+                    *records.required_features,
+                    *((CAPABILITY,) if records.has_rows else ()),
+                ),
             )
+            require_scene_features(required, features)
             records.require(features)
             legacy_records = records.has_rows and CAPABILITY not in features
             if legacy_records and records.issues:
@@ -287,10 +300,10 @@ async def scene_status(report, args):
     )
     raw, _, truncated = output.excerpt()
     try:
-        if paths or annotations:
+        if paths or annotations or required:
             records.verify(Path(args.scene_root).resolve())
             if source != read_scene_source(source_path).encode("utf-8"):
-                raise ValueError("Scene changed during satellite validation; retry.")
+                raise ValueError("Scene changed during capability or record validation; retry.")
     except (OSError, ValueError) as error:
         return False, "input issue: " + safe(str(error))
     try:

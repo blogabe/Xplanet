@@ -7,7 +7,7 @@ from pathlib import Path
 import hashlib, json, os, re, stat, sys
 from .model import Issue, ROOT
 from .resource_diagnostics import describe as describe_resources
-from .scene_features import KNOWN_SCENE_FEATURES
+from .scene_features import KNOWN_SCENE_FEATURES, CONDITIONAL_SPICE_FEATURES
 
 LOG_LIMIT = 32768
 
@@ -219,7 +219,9 @@ def capabilities_v1(raw):
 
 def scene_feature_ids(report):
     """Recognize known IDs independently in a bounded machine report."""
-    values = report.get("scene_features", []) if report else []
+    values = report.get("scene_features", []) if isinstance(report, dict) else []
+    spice = report.get("cspice") if isinstance(report, dict) else None
+    compiled_spice = isinstance(spice, dict) and spice.get("compiled") is True
     if not isinstance(values, list):
         return ()
     # Scan the entire bounded (32 KiB) machine document, not a prefix of
@@ -227,7 +229,11 @@ def scene_feature_ids(report):
     # Only IDs with stable meanings known to this launcher are retained.
     return tuple(
         dict.fromkeys(
-            value for value in values if type(value) is str and value in KNOWN_SCENE_FEATURES
+            value
+            for value in values
+            if type(value) is str
+            and value in KNOWN_SCENE_FEATURES
+            and (value not in CONDITIONAL_SPICE_FEATURES or compiled_spice)
         )
     )
 

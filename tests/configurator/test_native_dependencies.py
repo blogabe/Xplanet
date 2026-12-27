@@ -359,6 +359,44 @@ class NativePackTests(unittest.TestCase):
                 mode(self.archive, destination, renderer=self.renderer)
             self.assertFalse(destination.exists())
 
+    def test_native_inspector_requires_explicit_advanced_ids_before_dependency_command(self):
+        baseline = self.source.read_text()
+        for feature, extra in (
+            ("ephemeris.jpl_file", '[ephemeris]\njpl_file="ephemeris/de405.405"\n'),
+            ("system.body_appearance.v1", "[system.bodies.moon.maps]\nno_default_map=true\n"),
+            ("layers.spice_annotations", None),
+        ):
+            if extra is None:
+                self.source.write_text(
+                    baseline.replace("[layers]", "[layers]\nspice_annotations=[]")
+                )
+            else:
+                self.source.write_text(baseline + "\n" + extra)
+            self._renderer(mutation="scene.write_bytes(scene.read_bytes()+b'\\n')")
+            original = self.source.read_bytes()
+            with self.assertRaisesRegex(ValueError, feature):
+                self._export()
+            self.assertEqual(self.source.read_bytes(), original)
+            self.assertFalse(self.archive.exists())
+
+    def test_advanced_native_role_whitelist_uses_actual_bound_references(self):
+        entries = [
+            row("maps.implicit_day", "earth.jpg", b"map"),
+            row("layers.spice_annotations", "annotations/voyager.txt", b"record"),
+            row("spice_annotation.image", "images/craft.png", b"image"),
+            row("spice_annotation.font", "fonts/text.ttf", b"font"),
+            row("spice.kernels", "kernels/test.bsp", b"synthetic"),
+        ]
+        allowed, _ = scene_pack._native_asset_limits(report(entries))
+        self.assertEqual(set(allowed), {r["path"] for r in entries})
+        for role, path in (
+            ("spice_annotation.image", "images/executable.sh"),
+            ("spice_annotation.font", "fonts/a.bin"),
+            ("layers.spice_annotations", "annotations/a.py"),
+        ):
+            with self.assertRaises(ValueError):
+                scene_pack._native_asset_limits(report([row(role, path, b"bytes")]))
+
     def test_exact_approval_missing_extra_and_asset_replacement(self):
         for change in ("missing", "extra", "replace"):
             approvals = dict(self.approvals)

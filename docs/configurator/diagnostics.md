@@ -95,6 +95,23 @@ cached. Valid reports are cached in an editor session against the checked
 executable's path, identity, and SHA-256, not its version. The native
 renderer remains responsible for validating setting values and rendering.
 
+
+### Additional authored settings
+
+The selected renderer must advertise the exact requested feature, including
+an explicit empty or false value. JPL ephemeris uses `ephemeris.jpl_file`;
+body-scoped maps and lighting use `system.body_appearance.v1` whenever the
+scene names `[system.defaults.maps]`, `[system.defaults.lighting]`, or maps /
+lighting under an individual body. Existing body name/color/magnification
+settings alone do not request the new feature. `layers.spice_annotations`,
+`camera.observer_naif_id`, and `camera.aim_naif_id` are separate, conditional
+SPICE IDs, and a valid machine report must also identify a CSPICE-compiled
+renderer. JPL does not require CSPICE. No settings are inferred from a version
+banner. Native validation still owns all value, coordinate, body/host, path,
+coverage, and combined-scene restrictions. The launcher checks the same IDs
+before local validation/preview, sequence export, desktop diagnostics, and
+native dependency-certified pack staging.
+
 ### Satellite selector records
 
 The stable ID `records.satellites.diagnostics.v1` advertises located native

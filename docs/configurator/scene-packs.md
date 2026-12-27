@@ -201,3 +201,11 @@ remains explicitly not applied. Named-body `position` requires
 and light-time constraints.
 A diagnostic-only renderer is refused before
 certification, import, or preview; native validation remains authoritative.
+
+Native dependency packs may bind exact project body-map inputs and explicit
+SPICE annotation record/kernel/icon/font inputs if the selected renderer
+advertises the authored feature (and compiled CSPICE when required). The
+existing limits, project-only policy, native report checks and explicit asset
+approvals still apply; large DE files or SPK collections, installed assets,
+and unsupported roles are refused. No independent annotation parser or
+implicit download is used.

@@ -81,4 +81,4 @@ jobs:
           rustup toolchain install 1.100.1 --profile minimal
           cargo +1.100.1 build --locked --release --features toml-runtime --manifest-path renderer/Cargo.toml
           python -B launcher/tests/v2_cross_repo_smoke.py \
-            --renderer "$PWD/renderer/target/release/xplanet" --require-toml-runtime --require-replay
+            --renderer "$PWD/renderer/target/release/xplanet" --renderer-source "$PWD/renderer" --require-toml-runtime --require-replay
