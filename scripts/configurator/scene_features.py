@@ -14,6 +14,7 @@ from .satellite_record_requirements import (
     MARKER_BODY_LIGHT_TIME_EXTENDED,
     MARKER_COMPANION_POSITION,
     MARKER_COMPANION_LIGHT_TIME,
+    MARKER_COMPANION_TRACK_LIGHT_TIME,
     RecordInputError,
     snapshot,
     paths_from_document,
@@ -118,6 +119,7 @@ KNOWN_SCENE_FEATURES = (
     MARKER_BODY_LIGHT_TIME_EXTENDED,
     MARKER_COMPANION_POSITION,
     MARKER_COMPANION_LIGHT_TIME,
+    MARKER_COMPANION_TRACK_LIGHT_TIME,
     "camera.norad_light_time.v1",
     "camera.naif_light_time.v1",
     "camera.numeric_mixed.v1",
@@ -166,6 +168,7 @@ def _extended_named_light_time(document):
             "aim_naif_id",
             "aim_norad_id",
             "observer_opposite_body",
+            "observer_orbital_plane",
             "observer_track",
         )
     ) or (
@@ -237,7 +240,10 @@ def satellite_paths(source, path):
 
 
 def annotation_paths(source, path):
-    document = scene_document(source, path)
+    return _annotation_paths(scene_document(source, path))
+
+
+def _annotation_paths(document):
     records = [*arc_paths_from_document(document), *marker_paths_from_document(document)]
     system = document.get("system") if isinstance(document, dict) else None
     if isinstance(system, dict):
@@ -286,14 +292,19 @@ def _companion_named_paths(document):
 
 
 def snapshot_scene(root, source, path, *, allow_external=True):
+    document = scene_document(source, path)
+    light_time = _light_time(document)
     return snapshot(
         root,
-        satellite_paths(source, path),
-        annotation_paths(source, path),
-        _light_time(scene_document(source, path)),
+        scene_satellite_paths(document),
+        _annotation_paths(document),
+        light_time,
         allow_external=allow_external,
-        named_light_time_extended=_extended_named_light_time(scene_document(source, path)),
-        companion_named_paths=_companion_named_paths(scene_document(source, path)),
+        named_light_time_extended=_extended_named_light_time(document),
+        companion_named_paths=_companion_named_paths(document),
+        companion_track_light_time=(
+            light_time and _contains(document, ["camera", "observer_track"])
+        ),
     )
 
 

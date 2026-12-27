@@ -194,6 +194,7 @@ def pair(root, launcher, renderer, *, new_launcher, new_renderer, env):
             (root / "fonts/FreeMonoBold.ttf").write_bytes(p2_status_font(renderer, env))
         for capability, projection, setting in (
             ("camera.observer_opposite_body", "rectangular", 'observer_opposite_body="sun"'),
+            ("camera.observer_orbital_plane", "globe", 'observer_orbital_plane="above"'),
             ("camera.projection_latitude_deg", "gnomonic", "projection_latitude_deg=25"),
             ("camera.center_px", "globe", "center_px=[40,30]"),
             ("layers.arc_spacing_deg", None, "arc_spacing_deg=2"),

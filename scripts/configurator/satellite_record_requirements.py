@@ -19,6 +19,7 @@ MARKER_BODY_LIGHT_TIME = "records.markers.body_position.light_time.v1"
 MARKER_BODY_LIGHT_TIME_EXTENDED = "records.markers.body_position.light_time_extended.v1"
 MARKER_COMPANION_POSITION = "records.markers.companion_body_position.v1"
 MARKER_COMPANION_LIGHT_TIME = "records.markers.companion_body_position.light_time.v1"
+MARKER_COMPANION_TRACK_LIGHT_TIME = "records.markers.companion_body_position.track_light_time.v1"
 # Renderer 4eaaf65 adds named position; no body-name or geometry validation here.
 # Exact new lexical forms from renderer 893292c, src/overlay/{satellites,arcs}.rs.
 # Neither this registry nor the scan interprets field values.
@@ -321,6 +322,7 @@ class RecordSnapshot:
     allow_external: bool = True
     named_light_time_extended: bool = False
     companion_named_paths: tuple = ()
+    companion_track_light_time: bool = False
 
     @property
     def required_features(self):
@@ -341,6 +343,7 @@ class RecordSnapshot:
                 allow_external=self.allow_external,
                 named_light_time_extended=self.named_light_time_extended,
                 companion_named_paths=self.companion_named_paths,
+                companion_track_light_time=self.companion_track_light_time,
             )
         except (OSError, ValueError) as error:
             raise ValueError(
@@ -430,6 +433,7 @@ def snapshot(
     allow_external=True,
     named_light_time_extended=False,
     companion_named_paths=(),
+    companion_track_light_time=False,
 ):
     if not paths and not annotation_paths:
         return RecordSnapshot(
@@ -441,6 +445,7 @@ def snapshot(
             allow_external=allow_external,
             named_light_time_extended=named_light_time_extended,
             companion_named_paths=companion_named_paths,
+            companion_track_light_time=companion_track_light_time,
         )
     from .scene_pack import _directory
 
@@ -534,6 +539,13 @@ def snapshot(
                     named_light_time and field == "markers" and path in companion_named_paths,
                     "companion named marker body position with camera.light_time=true",
                 ),
+                (
+                    MARKER_COMPANION_TRACK_LIGHT_TIME,
+                    companion_track_light_time
+                    and field == "markers"
+                    and path in companion_named_paths,
+                    "companion named marker body position with retarded observer track",
+                ),
             ):
                 if enabled and required not in existing:
                     for capability, label, relative, line, _ in new:
@@ -551,6 +563,7 @@ def snapshot(
         allow_external,
         named_light_time_extended,
         companion_named_paths,
+        companion_track_light_time,
     )
 
 

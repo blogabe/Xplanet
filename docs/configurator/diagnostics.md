@@ -207,7 +207,7 @@ annotation list with light time additionally requires
 `layers.spice_annotations.light_time.v1`. An empty list does not request
 the latter capability; unsupported projection combinations are native errors.
 Named retarded target markers with explicit numeric observer/aim, opposite
-observer, observer track, or projections beyond globe, rectangular, Lambert
+observer, orbital-plane observer, observer track, or projections beyond globe, rectangular, Lambert
 and orthographic need `records.markers.body_position.light_time_extended.v1`
 in addition to the base named-marker/light-time IDs. The renderer refuses
 along-path aim or stepped map times where unqualified. Companion named
@@ -216,7 +216,10 @@ independent `records.markers.companion_body_position.v1` ID; original
 target-only scoped lists do not require it. Ordinary fixed/named globe
 companion light time has the separate
 `records.markers.companion_body_position.light_time.v1` ID. Native
-validation refuses unqualified compound companion camera modes.
+validation refuses unqualified compound companion camera modes. The separate
+`records.markers.companion_body_position.track_light_time.v1` ID covers
+qualified ordinary named-body interpolated/latest track observations; stepped
+map epochs and indirect or numeric retarded companion modes remain refused.
 Older binaries are refused with file and
 line. The renderer owns the actual warnings, errors, and values. No field value, orbit geometry,
 or satellite propagation is interpreted in the launcher.

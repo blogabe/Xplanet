@@ -15,6 +15,7 @@ from configurator.satellite_record_requirements import (
     MARKER_BODY_LIGHT_TIME_EXTENDED,
     MARKER_COMPANION_POSITION,
     MARKER_COMPANION_LIGHT_TIME,
+    MARKER_COMPANION_TRACK_LIGHT_TIME,
     _marker_scan,
     _satellite_scan,
     _arc_scan,
@@ -55,6 +56,20 @@ class LexicalTests(unittest.TestCase):
                         extra.add(MARKER_COMPANION_LIGHT_TIME)
                     self.assertEqual(set(records.required_features), expected | extra)
                     records.verify(root)
+            raw = b'[target]\nbody="earth"\n[camera]\nobserver_track="origin/track.txt"\nlight_time=true\n[system.bodies.moon.layers]\nmarkers=["markers/named.txt"]\n'
+            records = snapshot_scene(root, raw, root / "scene.toml")
+            self.assertEqual(
+                set(records.required_features),
+                {
+                    MARKER_BODY_POSITION,
+                    MARKER_BODY_LIGHT_TIME,
+                    MARKER_BODY_LIGHT_TIME_EXTENDED,
+                    MARKER_COMPANION_POSITION,
+                    MARKER_COMPANION_LIGHT_TIME,
+                    MARKER_COMPANION_TRACK_LIGHT_TIME,
+                },
+            )
+            records.verify(root)
             # A global sky marker has no body host, so leave a named value
             # to native validation, without demanding ground-marker IDs.
             raw = b'[camera]\nlight_time=true\n[layers]\nsky_markers=["markers/named.txt"]\n'
@@ -85,6 +100,10 @@ class LexicalTests(unittest.TestCase):
                 ),
                 (
                     'observer_opposite_body="sun"\nlight_time=true',
+                    {MARKER_BODY_LIGHT_TIME, MARKER_BODY_LIGHT_TIME_EXTENDED},
+                ),
+                (
+                    'observer_orbital_plane="above"\nprojection="orthographic"\nlight_time=true',
                     {MARKER_BODY_LIGHT_TIME, MARKER_BODY_LIGHT_TIME_EXTENDED},
                 ),
                 (

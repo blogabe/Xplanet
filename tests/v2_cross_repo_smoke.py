@@ -441,9 +441,10 @@ def check_advanced_scene_capabilities(renderer, scratch, env, renderer_source=No
             package(name, head + camera + tail, {})
     if "camera.observer_orbital_plane" in features:
         for side in ("above", "below"):
-            package("orbital-plane-" + side,
-                    head + f'projection="globe"\nobserver_orbital_plane="{side}"\n' + tail,
-                    {})
+            for projection in ("globe", "orthographic"):
+                package("orbital-plane-" + side + "-" + projection,
+                        head + f'projection="{projection}"\nobserver_orbital_plane="{side}"\n' + tail,
+                        {})
     if "camera.path_relative_to" in features:
         package("path-north",
                 head + 'projection="globe"\nobserver_body="moon"\nnorth="path"\npath_relative_to="earth"\n' + tail,
@@ -585,6 +586,11 @@ def check_advanced_scene_capabilities(renderer, scratch, env, renderer_source=No
                  + tail + 'markers=["markers/named.txt"]\n')
         package("named-marker-extended-light-time", named,
                 {"markers/named.txt": b"position=Sun {} color=red symbolsize=5\n"})
+        if "camera.observer_orbital_plane" in features:
+            orbital_named = (head + 'projection="orthographic"\nobserver_orbital_plane="above"\nlight_time=true\n'
+                             + tail + 'markers=["markers/named.txt"]\n')
+            package("orbital-named-marker-light-time", orbital_named,
+                    {"markers/named.txt": b"position=Sun {} color=red symbolsize=5\n"})
     if "records.markers.companion_body_position.v1" in features:
         for light in (False, True) if "records.markers.companion_body_position.light_time.v1" in features else (False,):
             named = (head + 'projection="globe"\nobserver_body="neptune"\nnorth="orbit"\nradius_percent=20\n'
@@ -595,6 +601,20 @@ def check_advanced_scene_capabilities(renderer, scratch, env, renderer_source=No
                      + '[system.bodies.moon.layers]\nmarkers=["markers/named.txt"]\n')
             package("companion-named-marker-" + ("apparent" if light else "geometric"), named,
                     {"markers/named.txt": b"position=Sun {} color=red symbolsize=5\n"})
+    if "records.markers.companion_body_position.track_light_time.v1" in features:
+        track = b"20040105.110000 2 13 25\n20040105.140000 3 -20 80\n"
+        for mode in ("interpolated", "latest"):
+            named = (head.replace('body="earth"', 'body="moon"')
+                     + 'projection="globe"\nobserver_body="mars"\nnorth="orbit"\nradius_percent=20\n'
+                     + f'observer_track="origin/track.txt"\nobserver_track_mode="{mode}"\nlight_time=true\n'
+                     + tail.replace("2000-01-01T12:00:00Z", "2004-01-05T12:40:00Z")
+                     + '[system.defaults]\nmagnify=18\n'
+                     + '[system.bodies.earth]\ncolor_rgb=[51,85,119]\n'
+                     + '[system.bodies.earth.maps]\nno_default_map=true\n'
+                     + '[system.bodies.earth.layers]\nmarkers=["markers/named.txt"]\n')
+            package("companion-named-marker-track-" + mode, named,
+                    {"markers/named.txt": b"position=Sun {} color=red symbolsize=5\n",
+                     "origin/track.txt": track})
     if "system.body_annotation_style.v1" in features:
         style=head+'projection="rectangular"\n'+tail+'markers=["markers/pins.txt"]\narcs=["arcs/pins.txt"]\n[system.defaults.annotation]\nmarker_color_rgb=[244,66,99]\narc_color_rgb=[55,83,254]\narc_thickness=3\nmin_radius_for_markers_px=0\n'
         package("body-annotation-style",style,{"markers/pins.txt":b'1 2 "" symbolsize=5\n',"arcs/pins.txt":b'1 2 3 4 spacing=2\n'})
