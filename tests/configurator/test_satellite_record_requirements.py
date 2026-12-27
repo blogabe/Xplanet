@@ -12,17 +12,148 @@ from configurator.satellite_record_requirements import (
     MARKERS_V2,
     MARKER_BODY_POSITION,
     MARKER_BODY_LIGHT_TIME,
+    MARKER_BODY_LIGHT_TIME_EXTENDED,
+    MARKER_COMPANION_POSITION,
+    MARKER_COMPANION_LIGHT_TIME,
+    MARKER_COMPANION_TRACK_LIGHT_TIME,
     _marker_scan,
     _satellite_scan,
     _arc_scan,
     LEGACY_WARNING,
     lexical_requirements,
     snapshot,
+    scene_satellite_paths,
+    marker_paths_from_document,
+    refuse_unbound_records,
 )
 from tests.configurator.test_declarative_editor import fake_renderer
 
 
 class LexicalTests(unittest.TestCase):
+    def test_companion_named_records_preserve_existing_target_only_support(self):
+        from configurator.scene_features import snapshot_scene
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "markers").mkdir()
+            (root / "markers/named.txt").write_text("position=Sun {} color=red\n")
+            for table, expected in (
+                ("layers", {MARKER_BODY_POSITION}),
+                ("system.bodies.earth.layers", {MARKER_BODY_POSITION}),
+                ("system.bodies.EARTH.layers", {MARKER_BODY_POSITION}),
+                ("system.bodies.moon.layers", {MARKER_BODY_POSITION, MARKER_COMPANION_POSITION}),
+                ("system.defaults.layers", {MARKER_BODY_POSITION, MARKER_COMPANION_POSITION}),
+            ):
+                for light in (False, True):
+                    raw = (
+                        '[target]\nbody="earth"\n[camera]\nlight_time='
+                        + str(light).lower()
+                        + f'\n[{table}]\nmarkers=["markers/named.txt"]\n'
+                    ).encode()
+                    records = snapshot_scene(root, raw, root / "scene.toml")
+                    extra = {MARKER_BODY_LIGHT_TIME} if light else set()
+                    if light and MARKER_COMPANION_POSITION in expected:
+                        extra.add(MARKER_COMPANION_LIGHT_TIME)
+                    self.assertEqual(set(records.required_features), expected | extra)
+                    records.verify(root)
+            raw = b'[target]\nbody="earth"\n[camera]\nobserver_track="origin/track.txt"\nlight_time=true\n[system.bodies.moon.layers]\nmarkers=["markers/named.txt"]\n'
+            records = snapshot_scene(root, raw, root / "scene.toml")
+            self.assertEqual(
+                set(records.required_features),
+                {
+                    MARKER_BODY_POSITION,
+                    MARKER_BODY_LIGHT_TIME,
+                    MARKER_BODY_LIGHT_TIME_EXTENDED,
+                    MARKER_COMPANION_POSITION,
+                    MARKER_COMPANION_LIGHT_TIME,
+                    MARKER_COMPANION_TRACK_LIGHT_TIME,
+                },
+            )
+            records.verify(root)
+            # A global sky marker has no body host, so leave a named value
+            # to native validation, without demanding ground-marker IDs.
+            raw = b'[camera]\nlight_time=true\n[layers]\nsky_markers=["markers/named.txt"]\n'
+            records = snapshot_scene(root, raw, root / "scene.toml")
+            self.assertNotIn(MARKER_BODY_POSITION, records.required_features)
+            self.assertNotIn(MARKER_BODY_LIGHT_TIME, records.required_features)
+
+    def test_extended_named_light_time_requires_record_and_camera_together(self):
+        from configurator.scene_features import snapshot_scene
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "markers").mkdir()
+            (root / "markers/named.txt").write_text("position=Sun {} color=red\n")
+            for camera, extra in (
+                ('projection="rectangular"\nlight_time=true', {MARKER_BODY_LIGHT_TIME}),
+                (
+                    'projection="globe"\nobserver_body="moon"\nlight_time=true',
+                    {MARKER_BODY_LIGHT_TIME},
+                ),
+                (
+                    'projection="gnomonic"\nlight_time=true',
+                    {MARKER_BODY_LIGHT_TIME, MARKER_BODY_LIGHT_TIME_EXTENDED},
+                ),
+                (
+                    "observer_norad_id=25544\nlight_time=true",
+                    {MARKER_BODY_LIGHT_TIME, MARKER_BODY_LIGHT_TIME_EXTENDED},
+                ),
+                (
+                    'observer_opposite_body="sun"\nlight_time=true',
+                    {MARKER_BODY_LIGHT_TIME, MARKER_BODY_LIGHT_TIME_EXTENDED},
+                ),
+                (
+                    'observer_orbital_plane="above"\nprojection="orthographic"\nlight_time=true',
+                    {MARKER_BODY_LIGHT_TIME, MARKER_BODY_LIGHT_TIME_EXTENDED},
+                ),
+                (
+                    'observer_track="origin/track.txt"\nlight_time=true',
+                    {MARKER_BODY_LIGHT_TIME, MARKER_BODY_LIGHT_TIME_EXTENDED},
+                ),
+                ('projection="gnomonic"\nlight_time=false', set()),
+            ):
+                with self.subTest(camera=camera):
+                    raw = (
+                        "[camera]\n" + camera + '\n[layers]\nmarkers=["markers/named.txt"]\n'
+                    ).encode()
+                    records = snapshot_scene(root, raw, root / "scene.toml")
+                    self.assertEqual(set(records.required_features), {MARKER_BODY_POSITION} | extra)
+                    records.verify(root)
+            (root / "markers/named.txt").write_text("15 20 {} color=red\n")
+            raw = b'[camera]\nprojection="gnomonic"\nlight_time=true\n[layers]\nmarkers=["markers/named.txt"]\n'
+            self.assertEqual(snapshot_scene(root, raw, root / "scene.toml").required_features, ())
+
+    def test_scoped_satellites_and_sky_marker_records_are_bound(self):
+        document = {
+            "layers": {"satellites": ["satellites/primary"], "sky_markers": ["markers/sky"]},
+            "system": {
+                "defaults": {"layers": {"satellites": ["satellites/default"]}},
+                "bodies": {
+                    "earth": {"layers": {"satellites": ["satellites/default", "satellites/earth"]}}
+                },
+            },
+        }
+        paths = scene_satellite_paths(document)
+        self.assertEqual(paths, ("satellites/primary", "satellites/default", "satellites/earth"))
+        annotations = marker_paths_from_document(document)
+        self.assertEqual(annotations, (("sky_markers", "markers/sky"),))
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "satellites").mkdir()
+            (root / "markers").mkdir()
+            for path in paths:
+                (root / path).write_bytes(b"25544 circle=0\n")
+                (root / f"{path}.tle").write_bytes(b"test catalog")
+            (root / "markers/sky").write_bytes(b"15 -20 radius=1\n")
+            records = snapshot(root, paths, annotations)
+            self.assertEqual(set(records.required_features), {SATELLITES_V2, MARKERS_V2})
+            records.verify(root)
+            (root / "satellites/earth.omm.csv").write_bytes(b"new catalog")
+            with self.assertRaisesRegex(ValueError, "changed"):
+                records.verify(root)
+        with self.assertRaisesRegex(ValueError, "cannot yet bind"):
+            refuse_unbound_records(document, "Legacy transport")
+
     def test_baseline_and_quote_brace_comment_boundaries(self):
         raw = b'# comment circle=0\n25544 "circle=0 # text" color="yellow" trail={orbit,-30,30,5} altcirc=5 # bogus=1\n'
         self.assertEqual(lexical_requirements(raw, "satellites/test"), (True, ()))
@@ -305,7 +436,12 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         marker = self.root / "markers/test"
         marker.parent.mkdir()
         marker.write_text("position=Sun {}\n")
-        for scoped in ("[layers]", "[system.bodies.moon.layers]", "[system.defaults.layers]"):
+        for scoped in (
+            "[layers]",
+            "[system.bodies.earth.layers]",
+            "[system.bodies.moon.layers]",
+            "[system.defaults.layers]",
+        ):
             draft = (
                 DEFAULT_TOML_SOURCE.replace("[camera]", "[camera]\nlight_time=true")
                 + f'\n{scoped}\nmarkers=["markers/test"]\n'
@@ -329,9 +465,21 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
                     step=60,
                 )
             self.assertFalse((self.root / "frames").exists())
-            self.assertTrue(
-                (await session.validate(draft.replace("light_time=true", "light_time=false")))[0]
-            )
+            companion = scoped in ("[system.bodies.moon.layers]", "[system.defaults.layers]")
+            geometric = draft.replace("light_time=true", "light_time=false")
+            valid, diagnostics = await session.validate(geometric)
+            self.assertEqual(valid, not companion)
+            if companion:
+                self.assertIn(MARKER_COMPANION_POSITION, diagnostics[0]["message"])
+                # New companion geometry is independently negotiated; the
+                # extended light-time capability is separate again.
+                features.append(MARKER_COMPANION_POSITION)
+                session = self.session(features=features + [MARKER_BODY_LIGHT_TIME])
+                self.assertTrue((await session.validate(geometric))[0])
+                valid, diagnostics = await session.validate(draft)
+                self.assertFalse(valid)
+                self.assertIn(MARKER_COMPANION_LIGHT_TIME, diagnostics[0]["message"])
+                features.append(MARKER_COMPANION_LIGHT_TIME)
             session = self.session(features=features + [MARKER_BODY_LIGHT_TIME])
             self.assertTrue((await session.validate(draft))[0])
             self.assertTrue((await session.preview(draft)).path.is_file())

@@ -16,6 +16,10 @@ ARCS_V2 = "records.arcs.v2"
 MARKERS_V2 = "records.markers.v2"
 MARKER_BODY_POSITION = "records.markers.body_position.v1"
 MARKER_BODY_LIGHT_TIME = "records.markers.body_position.light_time.v1"
+MARKER_BODY_LIGHT_TIME_EXTENDED = "records.markers.body_position.light_time_extended.v1"
+MARKER_COMPANION_POSITION = "records.markers.companion_body_position.v1"
+MARKER_COMPANION_LIGHT_TIME = "records.markers.companion_body_position.light_time.v1"
+MARKER_COMPANION_TRACK_LIGHT_TIME = "records.markers.companion_body_position.track_light_time.v1"
 # Renderer 4eaaf65 adds named position; no body-name or geometry validation here.
 # Exact new lexical forms from renderer 893292c, src/overlay/{satellites,arcs}.rs.
 # Neither this registry nor the scan interprets field values.
@@ -72,7 +76,9 @@ def paths_from_document(document, field="satellites"):
     # The native explicit satellite and sky-arc arrays are bounded at 16.
     # Ground records have no such per-list bound in 2.2.4; enforce only a
     # large aggregate safety cap across all lists and companion files.
-    limit = MAX_SELECTORS if field in ("satellites", "sky_arcs") else MAX_RECORD_FILES
+    limit = (
+        MAX_SELECTORS if field in ("satellites", "sky_arcs", "sky_markers") else MAX_RECORD_FILES
+    )
     if len(paths) > limit:
         raise RecordInputError(f"layers.{field} preflight supports at most {limit} explicit files.")
     for path in paths:
@@ -82,6 +88,29 @@ def paths_from_document(document, field="satellites"):
         ):
             raise RecordInputError(f"layers.{field} must use portable project-relative paths.")
     return tuple(dict.fromkeys(paths))
+
+
+def scene_satellite_paths(document):
+    """Bound each explicit selector list, then deduplicate across body scopes.
+
+    Do not implement the renderer's inheritance or body/target semantics in
+    the launcher; preflight every explicitly referenced selector conservatively.
+    Native validation decides which scope is valid, selected or overridden.
+    """
+    paths = list(paths_from_document(document))
+    system = document.get("system") if isinstance(document, dict) else None
+    if isinstance(system, dict):
+        bodies = system.get("bodies")
+        scopes = [system.get("defaults"), *(bodies.values() if isinstance(bodies, dict) else ())]
+        for scope in scopes:
+            if isinstance(scope, dict):
+                paths.extend(paths_from_document(scope))
+    result = tuple(dict.fromkeys(paths))
+    if len(result) > MAX_RECORD_FILES // 3:
+        raise RecordInputError(
+            "Authored satellite records exceed the bounded preflight file limit."
+        )
+    return result
 
 
 def _tokens(line):
@@ -250,7 +279,7 @@ def _marker_scan(raw, relative, field):
             for token in tokens
         )
         has_coordinate_token = any("=" not in token and not is_title(token) for token in tokens)
-        if named:
+        if named and field != "sky_markers":
             flag(MARKER_BODY_POSITION, line, "named marker body position")
         coords = 0
         for token in tokens:
@@ -276,7 +305,7 @@ def _marker_scan(raw, relative, field):
 def marker_paths_from_document(document):
     return tuple(
         (field, path)
-        for field in ("markers", "optional_markers")
+        for field in ("markers", "optional_markers", "sky_markers")
         for path in paths_from_document(document, field)
     )
 
@@ -291,6 +320,9 @@ class RecordSnapshot:
     v2_issues: tuple = ()
     named_light_time: bool = False
     allow_external: bool = True
+    named_light_time_extended: bool = False
+    companion_named_paths: tuple = ()
+    companion_track_light_time: bool = False
 
     @property
     def required_features(self):
@@ -309,6 +341,9 @@ class RecordSnapshot:
                 self.annotation_paths,
                 self.named_light_time,
                 allow_external=self.allow_external,
+                named_light_time_extended=self.named_light_time_extended,
+                companion_named_paths=self.companion_named_paths,
+                companion_track_light_time=self.companion_track_light_time,
             )
         except (OSError, ValueError) as error:
             raise ValueError(
@@ -389,10 +424,28 @@ def _file(root, root_fd, relative, limit, *, optional=False, allow_external=True
         ) from error
 
 
-def snapshot(root, paths, annotation_paths=(), named_light_time=False, *, allow_external=True):
+def snapshot(
+    root,
+    paths,
+    annotation_paths=(),
+    named_light_time=False,
+    *,
+    allow_external=True,
+    named_light_time_extended=False,
+    companion_named_paths=(),
+    companion_track_light_time=False,
+):
     if not paths and not annotation_paths:
         return RecordSnapshot(
-            (), (), False, (), named_light_time=named_light_time, allow_external=allow_external
+            (),
+            (),
+            False,
+            (),
+            named_light_time=named_light_time,
+            allow_external=allow_external,
+            named_light_time_extended=named_light_time_extended,
+            companion_named_paths=companion_named_paths,
+            companion_track_light_time=companion_track_light_time,
         )
     from .scene_pack import _directory
 
@@ -458,26 +511,47 @@ def snapshot(root, paths, annotation_paths=(), named_light_time=False, *, allow_
             remaining -= len(raw)
             new = (
                 _marker_scan(raw, path, field)
-                if field in ("markers", "optional_markers")
+                if field in ("markers", "optional_markers", "sky_markers")
                 else _arc_scan(raw, path, field)
             )
             # Bound diagnostics per feature, never let one feature or one
             # prolific file suppress a different requested capability.
             existing = {item[0] for item in v2}
             v2.extend(item for item in new if item[0] not in existing)
-            if named_light_time and MARKER_BODY_LIGHT_TIME not in existing:
-                for capability, label, relative, line, _ in new:
-                    if capability == MARKER_BODY_POSITION:
-                        v2.append(
-                            (
-                                MARKER_BODY_LIGHT_TIME,
-                                label,
-                                relative,
-                                line,
-                                "named marker body position with camera.light_time=true",
-                            )
-                        )
-                        break
+            for required, enabled, detail in (
+                (
+                    MARKER_BODY_LIGHT_TIME,
+                    named_light_time,
+                    "named marker body position with camera.light_time=true",
+                ),
+                (
+                    MARKER_BODY_LIGHT_TIME_EXTENDED,
+                    named_light_time_extended,
+                    "named marker body position with extended light-time camera",
+                ),
+                (
+                    MARKER_COMPANION_POSITION,
+                    field == "markers" and path in companion_named_paths,
+                    "named marker body position in a companion or inherited marker list",
+                ),
+                (
+                    MARKER_COMPANION_LIGHT_TIME,
+                    named_light_time and field == "markers" and path in companion_named_paths,
+                    "companion named marker body position with camera.light_time=true",
+                ),
+                (
+                    MARKER_COMPANION_TRACK_LIGHT_TIME,
+                    companion_track_light_time
+                    and field == "markers"
+                    and path in companion_named_paths,
+                    "companion named marker body position with retarded observer track",
+                ),
+            ):
+                if enabled and required not in existing:
+                    for capability, label, relative, line, _ in new:
+                        if capability == MARKER_BODY_POSITION:
+                            v2.append((required, label, relative, line, detail))
+                            break
     return RecordSnapshot(
         paths,
         tuple(files),
@@ -487,11 +561,14 @@ def snapshot(root, paths, annotation_paths=(), named_light_time=False, *, allow_
         tuple(v2),
         named_light_time,
         allow_external,
+        named_light_time_extended,
+        companion_named_paths,
+        companion_track_light_time,
     )
 
 
 def refuse_unbound_records(document, transport):
-    if paths := paths_from_document(document):
+    if paths := scene_satellite_paths(document):
         raise ValueError(
             f"{transport} cannot yet bind satellite selector and companion bytes: "
             + ", ".join(paths)

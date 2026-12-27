@@ -571,6 +571,7 @@ def _native_asset_limits(
         "layers.optional_markers",
         "layers.arcs",
         "layers.sky_arcs",
+        "layers.sky_markers",
         "satellite.selector",
         "layers.spice_annotations",
     }

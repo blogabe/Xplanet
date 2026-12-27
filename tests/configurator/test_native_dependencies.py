@@ -476,6 +476,7 @@ class NativePackTests(unittest.TestCase):
             row("camera.norad_catalog", "orbits/iss.omm.csv", b"bytes"),
             row("system.moon.layers.markers", "markers/moon", b"bytes"),
             row("system.earth.layers.arcs", "arcs/earth.txt", b"bytes"),
+            row("layers.sky_markers", "markers/sky.txt", b"bytes"),
         ]
         allowed, _ = scene_pack._native_asset_limits(report(entries))
         self.assertEqual(set(allowed), {entry["path"] for entry in entries})

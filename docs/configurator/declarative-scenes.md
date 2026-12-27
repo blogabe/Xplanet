@@ -75,6 +75,13 @@ Existing scenes without the field do not require this capability. Native validat
 owns the settings' value and rendering semantics. Camera & time preserves
 the setting.
 
+More authored camera placement, track sampling, appearance/status, and
+inherited body-grid controls are also independently negotiated, never inferred
+from the version number. In particular, status label options require compiled
+FreeType. Existing scenes do not require new IDs; see [additional camera,
+appearance, and layer controls](diagnostics.md#additional-camera-appearance-and-layer-controls).
+A renderer and launcher can still be upgraded separately.
+
 A compatible newer renderer also accepts these optional primary-map controls
 under `[maps]`:
 

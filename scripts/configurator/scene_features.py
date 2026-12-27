@@ -11,9 +11,14 @@ from .satellite_record_requirements import (
     MARKERS_V2,
     MARKER_BODY_POSITION,
     MARKER_BODY_LIGHT_TIME,
+    MARKER_BODY_LIGHT_TIME_EXTENDED,
+    MARKER_COMPANION_POSITION,
+    MARKER_COMPANION_LIGHT_TIME,
+    MARKER_COMPANION_TRACK_LIGHT_TIME,
     RecordInputError,
     snapshot,
     paths_from_document,
+    scene_satellite_paths,
     arc_paths_from_document,
     marker_paths_from_document,
     refuse_unbound_records,
@@ -26,6 +31,44 @@ FEATURE_PATHS = ("maps.quality", "maps.bounds_deg", "maps.bounds_fallback_rgb", 
 # Presence, including explicit false/empty/invalid values, is a request;
 # only the selected native parser validates the values.
 AUTHORED_FEATURE_PATHS = {
+    # Renderer-facing parity controls. Explicit presence requests the
+    # capability even if the value is false, zero or syntactically invalid.
+    **{
+        path: (path,)
+        for path in (
+            "camera.observer_opposite_body",
+            "camera.observer_orbital_plane",
+            "camera.projection_latitude_deg",
+            "camera.center_px",
+            "camera.path_relative_to",
+            "camera.path_relative_naif_id",
+            "camera.path_relative_norad_id",
+            "camera.aim_along_path",
+            "camera.separation_body",
+            "camera.separation_deg",
+            "camera.observer_track_mode",
+            "camera.observer_track_clamp",
+            "layers.sun_glare_ratio",
+            "camera.grs_longitude_deg",
+            "layers.star_base_magnitude",
+            "layers.star_log_step",
+            "label.title",
+            "label.body",
+            "label.altitude",
+            "label.utc",
+            "layers.sky_markers",
+            "layers.arc_spacing_deg",
+            "layers.arc_thickness",
+        )
+    },
+    "system.body_grid.v1": (
+        "system.defaults.layers.grid",
+        "system.bodies.*.layers.grid",
+    ),
+    "system.body_satellites.v1": (
+        "system.defaults.layers.satellites",
+        "system.bodies.*.layers.satellites",
+    ),
     "ephemeris.jpl_file": ("ephemeris.jpl_file",),
     "system.body_appearance.v1": (
         "system.bodies.*.maps",
@@ -56,8 +99,13 @@ CONDITIONAL_SPICE_FEATURES = frozenset(
         "camera.observer_naif_id",
         "camera.aim_naif_id",
         "camera.naif_light_time.v1",
+        "camera.numeric_mixed.v1",
+        "camera.path_relative_naif_id",
         "layers.spice_annotations.light_time.v1",
     )
+)
+CONDITIONAL_FREETYPE_FEATURES = frozenset(
+    ("label.title", "label.body", "label.altitude", "label.utc")
 )
 KNOWN_SCENE_FEATURES = (
     *FEATURE_PATHS,
@@ -68,8 +116,15 @@ KNOWN_SCENE_FEATURES = (
     MARKERS_V2,
     MARKER_BODY_POSITION,
     MARKER_BODY_LIGHT_TIME,
+    MARKER_BODY_LIGHT_TIME_EXTENDED,
+    MARKER_COMPANION_POSITION,
+    MARKER_COMPANION_LIGHT_TIME,
+    MARKER_COMPANION_TRACK_LIGHT_TIME,
     "camera.norad_light_time.v1",
     "camera.naif_light_time.v1",
+    "camera.numeric_mixed.v1",
+    "camera.numeric_projection.v1",
+    "camera.numeric_path.v1",
     "layers.spice_annotations.light_time.v1",
     "dependencies.native.v1",
     "handoff.native_dependencies.v2",
@@ -100,6 +155,28 @@ def _light_time(document):
     return isinstance(camera, dict) and camera.get("light_time") is True
 
 
+def _extended_named_light_time(document):
+    if not _light_time(document):
+        return False
+    camera = document["camera"]
+    projection = camera.get("projection", "globe")
+    return any(
+        key in camera
+        for key in (
+            "observer_naif_id",
+            "observer_norad_id",
+            "aim_naif_id",
+            "aim_norad_id",
+            "observer_opposite_body",
+            "observer_orbital_plane",
+            "observer_track",
+        )
+    ) or (
+        isinstance(projection, str)
+        and projection not in ("globe", "rectangular", "lambert", "orthographic")
+    )
+
+
 def required_scene_features(source, path):
     """Report feature keys present, leaving invalid syntax to native validation."""
     document = scene_document(source, path)
@@ -109,6 +186,34 @@ def required_scene_features(source, path):
     naif_light_time = _light_time(document) and any(
         _contains(document, ["camera", key]) for key in ("observer_naif_id", "aim_naif_id")
     )
+    # The existing ID keys do not, on their own, prove support for mixed
+    # ephemerides or expanded observer projections. Detect these specific
+    # syntactic combinations; the renderer still owns geometry validity.
+    camera = document.get("camera") if isinstance(document, dict) else None
+    numeric_mixed = False
+    numeric_projection = False
+    numeric_path = False
+    if isinstance(camera, dict):
+        numeric_mixed = ("observer_naif_id" in camera and "aim_norad_id" in camera) or (
+            "observer_norad_id" in camera and "aim_naif_id" in camera
+        )
+        numeric_path = (
+            camera.get("north") == "path" or camera.get("aim_along_path") is True
+        ) and any(
+            key in camera
+            for key in (
+                "observer_naif_id",
+                "observer_norad_id",
+                "path_relative_naif_id",
+                "path_relative_norad_id",
+            )
+        )
+        direct = not any(key in camera for key in ("aim_naif_id", "aim_norad_id"))
+        projection = camera.get("projection", "globe")
+        if direct and isinstance(projection, str):
+            numeric_projection = ("observer_norad_id" in camera and projection != "globe") or (
+                "observer_naif_id" in camera and projection not in ("globe", "rectangular")
+            )
     layers = document.get("layers") if isinstance(document, dict) else None
     annotations = layers.get("spice_annotations") if isinstance(layers, dict) else None
     annotation_light_time = (
@@ -123,16 +228,22 @@ def required_scene_features(source, path):
         ),
         *(("camera.norad_light_time.v1",) if norad_light_time else ()),
         *(("camera.naif_light_time.v1",) if naif_light_time else ()),
+        *(("camera.numeric_mixed.v1",) if numeric_mixed else ()),
+        *(("camera.numeric_projection.v1",) if numeric_projection else ()),
+        *(("camera.numeric_path.v1",) if numeric_path else ()),
         *(("layers.spice_annotations.light_time.v1",) if annotation_light_time else ()),
     )
 
 
 def satellite_paths(source, path):
-    return paths_from_document(scene_document(source, path))
+    return scene_satellite_paths(scene_document(source, path))
 
 
 def annotation_paths(source, path):
-    document = scene_document(source, path)
+    return _annotation_paths(scene_document(source, path))
+
+
+def _annotation_paths(document):
     records = [*arc_paths_from_document(document), *marker_paths_from_document(document)]
     system = document.get("system") if isinstance(document, dict) else None
     if isinstance(system, dict):
@@ -153,13 +264,47 @@ def annotation_paths(source, path):
     return records
 
 
+def _companion_named_paths(document):
+    """Distinguish a target-scoped existing named marker from companion use.
+
+    Inherited lists reach companions. Preserve the existing deduplicated
+    record inventory; only tag paths for the additional lexical capability.
+    Malformed body/target values remain the native validator's concern.
+    """
+    if not isinstance(document, dict):
+        return ()
+    camera = document.get("camera")
+    target = document.get("target")
+    body = target.get("body") if isinstance(target, dict) else None
+    if body is None and isinstance(camera, dict):
+        body = camera.get("body")
+    target_name = body.lower() if isinstance(body, str) else "earth"
+    system = document.get("system")
+    if not isinstance(system, dict):
+        return ()
+    result = list(paths_from_document(system.get("defaults"), "markers"))
+    bodies = system.get("bodies")
+    if isinstance(bodies, dict):
+        for name, scope in bodies.items():
+            if name.lower() != target_name:
+                result.extend(paths_from_document(scope, "markers"))
+    return tuple(dict.fromkeys(result))
+
+
 def snapshot_scene(root, source, path, *, allow_external=True):
+    document = scene_document(source, path)
+    light_time = _light_time(document)
     return snapshot(
         root,
-        satellite_paths(source, path),
-        annotation_paths(source, path),
-        _light_time(scene_document(source, path)),
+        scene_satellite_paths(document),
+        _annotation_paths(document),
+        light_time,
         allow_external=allow_external,
+        named_light_time_extended=_extended_named_light_time(document),
+        companion_named_paths=_companion_named_paths(document),
+        companion_track_light_time=(
+            light_time and _contains(document, ["camera", "observer_track"])
+        ),
     )
 
 

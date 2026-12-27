@@ -305,6 +305,25 @@ def check_native_dependency_pack(renderer, scratch, env):
 
 
 
+def p2_status_font(renderer, env):
+    """Use only the original checksum-pinned stock font for native label smoke."""
+    # The smoke renderer itself receives a deliberately minimal environment;
+    # fixture discovery is a host test concern and must not undo that isolation.
+    fixture_env = {**os.environ, **env}
+    font_paths = [
+        Path(fixture_env["XP_REFERENCE_FONT"]) if fixture_env.get("XP_REFERENCE_FONT") else None,
+        Path(fixture_env["RUNNER_TEMP"]) / "stock/fonts/FreeMonoBold.ttf" if fixture_env.get("RUNNER_TEMP") else None,
+        renderer.parent.parent / "share/xplanet/fonts/FreeMonoBold.ttf",
+    ]
+    font = next((p for p in font_paths if p is not None and p.is_file()), None)
+    require(font is not None, "native status-label gate needs the pinned stock FreeMono Bold fixture")
+    font_data = font.read_bytes()
+    require(hashlib.sha256(font_data).hexdigest() ==
+            "16e5f1b5f769bb438800e293ed303e16bde830a0ee760a547206e999420704af",
+            "status-label fixture font differs from pinned stock")
+    return font_data
+
+
 def check_advanced_scene_capabilities(renderer, scratch, env, renderer_source=None):
     """Independent native candidate lanes; no downloaded ephemerides or live assets."""
     probed = subprocess.run(
@@ -329,6 +348,9 @@ def check_advanced_scene_capabilities(renderer, scratch, env, renderer_source=No
         not features.intersection(conditional) or report.get("cspice", {}).get("compiled") is True,
         "conditional SPICE capability without compiled support",
     )
+    label_features = {"label.title", "label.body", "label.altitude", "label.utc"}
+    require(not features.intersection(label_features) or report.get("freetype") is True,
+            "conditional status-label capability without compiled FreeType")
     head = 'schema_version=1\n[target]\nbody="earth"\n[camera]\n'
     tail = (
         '[clock]\nutc="2000-01-01T12:00:00Z"\nseed=1\n[maps]\nsolid_rgb=[80,100,130]\n[output]\n'
@@ -351,10 +373,13 @@ def check_advanced_scene_capabilities(renderer, scratch, env, renderer_source=No
                     path: {
                         "redistribution_confirmed": True,
                         "sha256": hashlib.sha256(data).hexdigest(),
-                        "source": "Synthetic local test asset"
-                        if not path.endswith(".bsp")
-                        else "Renderer tracked synthetic test fixture",
-                        "license": "CC0-1.0" if not path.endswith(".bsp") else "GPL-2.0-or-later",
+                        "source": ("Pinned Xplanet stock FreeMono Bold (historical font notice)"
+                                   if path.endswith(".ttf") else
+                                   "Renderer tracked synthetic test fixture" if path.endswith(".bsp")
+                                   else "Synthetic local test asset"),
+                        "license": ("GNU GPL (historical version unspecified)"
+                                    if path.endswith(".ttf") else
+                                    "GPL-2.0-or-later" if path.endswith(".bsp") else "CC0-1.0"),
                     }
                     for path, data in files.items()
                 }
@@ -404,6 +429,85 @@ def check_advanced_scene_capabilities(renderer, scratch, env, renderer_source=No
         )
         print(f"PASS: native-certified advanced {name} pack, exact source/assets and pixels")
 
+    for feature, name, camera in (
+        ("camera.observer_opposite_body", "opposite-observer",
+         'projection="rectangular"\nobserver_opposite_body="sun"\n'),
+        ("camera.projection_latitude_deg", "projection-latitude",
+         'projection="gnomonic"\nlatitude_deg=13\nlongitude_deg=25\nprojection_latitude_deg=25\n'),
+        ("camera.center_px", "projection-center",
+         'projection="globe"\nlatitude_deg=13\nlongitude_deg=25\ncenter_px=[40,30]\n'),
+    ):
+        if feature in features:
+            package(name, head + camera + tail, {})
+    if "camera.observer_orbital_plane" in features:
+        for side in ("above", "below"):
+            for projection in ("globe", "orthographic"):
+                package("orbital-plane-" + side + "-" + projection,
+                        head + f'projection="{projection}"\nobserver_orbital_plane="{side}"\n' + tail,
+                        {})
+    if "camera.path_relative_to" in features:
+        package("path-north",
+                head + 'projection="globe"\nobserver_body="moon"\nnorth="path"\npath_relative_to="earth"\n' + tail,
+                {})
+    if {"camera.path_relative_to", "camera.aim_along_path"}.issubset(features):
+        package("path-aim",
+                head + 'projection="globe"\nobserver_body="moon"\npath_relative_to="earth"\naim_along_path=true\nfield_of_view_deg=150\n' + tail,
+                {})
+    if {"camera.separation_body", "camera.separation_deg"}.issubset(features):
+        package("angular-separation",
+                head + 'projection="globe"\nlatitude_deg=13\nlongitude_deg=25\nrange_body_radii=1000\nnorth="separation"\nseparation_body="sun"\nseparation_deg=30\n' + tail,
+                {})
+    if {"camera.observer_track_mode", "camera.observer_track_clamp"}.issubset(features):
+        track = b"20000101 2 13 25\n20000101.060000 3 -20 80\n20000101.120000 4 25 110\n"
+        for mode in ("interpolated", "step", "latest"):
+            camera = ('projection="globe"\nobserver_body="earth"\nobserver_track="origin/track.txt"\n'
+                      + f'observer_track_mode="{mode}"\n'
+                      + ("" if mode == "latest" else "observer_track_clamp=true\n"))
+            package("track-" + mode, head + camera + tail, {"origin/track.txt": track})
+    if {"system.body_grid.v1", "system.body_ground_layers.v1"}.issubset(features):
+        grid = (head + 'projection="globe"\nobserver_body="neptune"\nnorth="orbit"\nradius_percent=20\n'
+                + tail
+                + '[system.defaults]\nmagnify=18\n[system.defaults.layers.grid]\nenabled=true\nmajor=6\nminor=2\ncolor=[244,66,99]\n'
+                + '[system.bodies.moon]\nmagnify=24\ncolor_rgb=[204,204,153]\n'
+                + '[system.bodies.moon.maps]\nno_default_map=true\n'
+                + '[system.bodies.moon.layers.grid]\nmajor=9\n')
+        package("body-grid", grid, {})
+    if {"layers.arc_spacing_deg", "layers.arc_thickness"}.issubset(features):
+        arcs = (
+            head + 'projection="globe"\nlatitude_deg=13\nlongitude_deg=25\n'
+            + tail
+            + 'arc_spacing_deg=2\narc_thickness=3\narcs=["arcs/ground.txt"]\nsky_arcs=["arcs/sky.txt"]\n'
+        )
+        package(
+            "global-arc-style", arcs,
+            {"arcs/ground.txt": b"1 2 3 4 color=0xff0000\n",
+             "arcs/sky.txt": b"10 2 20 3 color=0x44ccff\n"},
+        )
+    if "layers.sun_glare_ratio" in features:
+        package("sun-glare", head.replace('body="earth"', 'body="sun"')
+                + 'projection="globe"\nradius_percent=8\n' + tail + 'sun_glare_ratio=2\n', {})
+    if "camera.grs_longitude_deg" in features:
+        package("jupiter-grs", head.replace('body="earth"', 'body="jupiter"')
+                + 'projection="globe"\nlatitude_deg=13\nlongitude_deg=25\ngrs_longitude_deg=90\n'
+                + tail.replace("solid_rgb=[80,100,130]", 'day="images/day.png"'),
+                {"images/day.png": png_fixture()})
+    if {"layers.star_base_magnitude", "layers.star_log_step"}.issubset(features):
+        catalogue = "".join(
+            f"{dec} {ra} {1 + ra % 8}\n"
+            for dec in range(-75, 76, 15) for ra in range(24)
+        ).encode("ascii")
+        package("star-exposure", head + 'projection="globe"\nfield_of_view_deg=80\n' + tail
+                + 'stars="stars/test.txt"\nstar_base_magnitude=4\nstar_log_step=0.2\n',
+                {"stars/test.txt": catalogue})
+    if label_features.issubset(features):
+        # The shipping CI has already fetched and checksum-verified the stock
+        # fixture. Local native runs may supply the same exact historical font.
+        # Nothing is downloaded or embedded in this repository.
+        font_data = p2_status_font(renderer, env)
+        package("status-label", head + 'projection="globe"\nobserver_body="moon"\n' + tail
+                + '[label]\nfont="fonts/FreeMonoBold.ttf"\noffset="+5+5"\ncolor_rgb=[255,0,0]\n'
+                + 'title="Observer"\nbody="moon"\naltitude=true\nutc=true\n',
+                {"fonts/FreeMonoBold.ttf": font_data})
     if "system.body_appearance.v1" in features:
         appearance = (
             head
@@ -423,6 +527,31 @@ def check_advanced_scene_capabilities(renderer, scratch, env, renderer_source=No
             + '[system.defaults]\nmagnify=18\n[system.bodies.moon]\nmagnify=40\ncolor_rgb=[204,204,153]\n[system.bodies.moon.maps]\nno_default_map=true\n[system.bodies.moon.layers]\nmarkers=["markers/pins.txt"]\narcs=["arcs/pins.txt"]\n'
         )
         package("body-ground-layers", body_layers, {"markers/pins.txt": b'1 2 "" color=red symbolsize=5\n', "arcs/pins.txt": b'1 2 3 4 color={0,0,255} thickness=2\n'})
+    if "layers.sky_markers" in features:
+        package("sky-markers",
+                head + 'projection="globe"\nlatitude_deg=13\nlongitude_deg=25\n' + tail
+                + 'sky_markers=["markers/sky.txt","markers/pixel.txt"]\n',
+                {"markers/sky.txt": b"10 2 image=dot.png\n",
+                 "markers/pixel.txt": b"30 40 image=dot.png position=absolute\n",
+                 "images/dot.png": png_fixture()})
+    if {"system.body_satellites.v1", "system.body_ground_layers.v1"}.issubset(features):
+        orbit = (
+            b"OBJECT_NAME,NORAD_CAT_ID,EPOCH,MEAN_MOTION,ECCENTRICITY,INCLINATION,RA_OF_ASC_NODE,"
+            b"ARG_OF_PERICENTER,MEAN_ANOMALY,BSTAR,MEAN_MOTION_DOT,MEAN_MOTION_DDOT\n"
+            b"Synthetic,25544,2000-01-01T12:00:00Z,15.66405366,0.0006431,51.6297,78.4979,"
+            b"344.6528,119.5204,0,0,0\n"
+        )
+        records = {"satellites/iss": b'25544 "" image=dot.png color=0xff0000\n',
+                   "satellites/iss.omm.csv": orbit, "images/dot.png": png_fixture()}
+        package("body-satellite-inherited",
+                head + 'projection="rectangular"\n' + tail
+                + '[system.defaults.layers]\nsatellites=["satellites/iss"]\n', records)
+        package("body-satellite-companion",
+                head.replace('body="earth"', 'body="moon"')
+                + 'projection="globe"\nobserver_body="mars"\nradius_percent=20\n' + tail
+                + '[system.bodies.earth]\nmagnify=18\n'
+                + '[system.bodies.earth.maps]\nno_default_map=true\n'
+                + '[system.bodies.earth.layers]\nsatellites=["satellites/iss"]\n', records)
     if {"camera.observer_norad_id", "camera.norad_catalog"}.issubset(features):
         omm = (
             b"OBJECT_NAME,NORAD_CAT_ID,EPOCH,MEAN_MOTION,ECCENTRICITY,INCLINATION,RA_OF_ASC_NODE,"
@@ -431,6 +560,17 @@ def check_advanced_scene_capabilities(renderer, scratch, env, renderer_source=No
             b"344.6528,179.5204,0,0,0\n"
         )
         norad_tail=tail.replace("2000-01-01T12:00:00Z", "2004-01-05T12:40:00Z")
+        if {"camera.path_relative_norad_id", "camera.numeric_path.v1"}.issubset(features):
+            camera = ('projection="globe"\nobserver_body="moon"\n'
+                      'north="path"\npath_relative_norad_id=123456\n'
+                      'norad_catalog="assets/orbit.omm.csv"\nlight_time=true\n')
+            package("norad-path-reference", head + camera + norad_tail,
+                    {"assets/orbit.omm.csv": omm})
+        if "camera.numeric_projection.v1" in features:
+            camera = ('projection="orthographic"\nobserver_norad_id=123456\n'
+                      'norad_catalog="assets/orbit.omm.csv"\n')
+            package("norad-observer-orthographic", head + camera + norad_tail,
+                    {"assets/orbit.omm.csv": omm})
         for light in (False, True) if "camera.norad_light_time.v1" in features else (False,):
             mode="apparent" if light else "geometric"
             camera='projection="globe"\nobserver_norad_id=123456\nnorad_catalog="assets/orbit.omm.csv"\n'+f'light_time={str(light).lower()}\n'
@@ -441,6 +581,40 @@ def check_advanced_scene_capabilities(renderer, scratch, env, renderer_source=No
     if "records.markers.body_position.light_time.v1" in features:
         named = head + 'projection="globe"\nobserver_body="moon"\nlight_time=true\n' + tail + 'markers=["markers/named.txt"]\n'
         package("named-marker-light-time",named,{"markers/named.txt":b'position=Sun {} color=red symbolsize=5\n'})
+    if "records.markers.body_position.light_time_extended.v1" in features:
+        named = (head + 'projection="gnomonic"\nlatitude_deg=13\nlongitude_deg=25\nlight_time=true\n'
+                 + tail + 'markers=["markers/named.txt"]\n')
+        package("named-marker-extended-light-time", named,
+                {"markers/named.txt": b"position=Sun {} color=red symbolsize=5\n"})
+        if "camera.observer_orbital_plane" in features:
+            orbital_named = (head + 'projection="orthographic"\nobserver_orbital_plane="above"\nlight_time=true\n'
+                             + tail + 'markers=["markers/named.txt"]\n')
+            package("orbital-named-marker-light-time", orbital_named,
+                    {"markers/named.txt": b"position=Sun {} color=red symbolsize=5\n"})
+    if "records.markers.companion_body_position.v1" in features:
+        for light in (False, True) if "records.markers.companion_body_position.light_time.v1" in features else (False,):
+            named = (head + 'projection="globe"\nobserver_body="neptune"\nnorth="orbit"\nradius_percent=20\n'
+                     + f'light_time={str(light).lower()}\n' + tail
+                     + '[system.defaults]\nmagnify=18\n'
+                     + '[system.bodies.moon]\nmagnify=24\ncolor_rgb=[204,204,153]\n'
+                     + '[system.bodies.moon.maps]\nno_default_map=true\n'
+                     + '[system.bodies.moon.layers]\nmarkers=["markers/named.txt"]\n')
+            package("companion-named-marker-" + ("apparent" if light else "geometric"), named,
+                    {"markers/named.txt": b"position=Sun {} color=red symbolsize=5\n"})
+    if "records.markers.companion_body_position.track_light_time.v1" in features:
+        track = b"20040105.110000 2 13 25\n20040105.140000 3 -20 80\n"
+        for mode in ("interpolated", "latest"):
+            named = (head.replace('body="earth"', 'body="moon"')
+                     + 'projection="globe"\nobserver_body="mars"\nnorth="orbit"\nradius_percent=20\n'
+                     + f'observer_track="origin/track.txt"\nobserver_track_mode="{mode}"\nlight_time=true\n'
+                     + tail.replace("2000-01-01T12:00:00Z", "2004-01-05T12:40:00Z")
+                     + '[system.defaults]\nmagnify=18\n'
+                     + '[system.bodies.earth]\ncolor_rgb=[51,85,119]\n'
+                     + '[system.bodies.earth.maps]\nno_default_map=true\n'
+                     + '[system.bodies.earth.layers]\nmarkers=["markers/named.txt"]\n')
+            package("companion-named-marker-track-" + mode, named,
+                    {"markers/named.txt": b"position=Sun {} color=red symbolsize=5\n",
+                     "origin/track.txt": track})
     if "system.body_annotation_style.v1" in features:
         style=head+'projection="rectangular"\n'+tail+'markers=["markers/pins.txt"]\narcs=["arcs/pins.txt"]\n[system.defaults.annotation]\nmarker_color_rgb=[244,66,99]\narc_color_rgb=[55,83,254]\narc_thickness=3\nmin_radius_for_markers_px=0\n'
         package("body-annotation-style",style,{"markers/pins.txt":b'1 2 "" symbolsize=5\n',"arcs/pins.txt":b'1 2 3 4 spacing=2\n'})
@@ -554,6 +728,51 @@ def check_advanced_scene_capabilities(renderer, scratch, env, renderer_source=No
         )
     if features.intersection(conditional) and renderer_source is not None:
         fixtures = renderer_source / "tests/fixtures"
+        if "camera.numeric_projection.v1" in features and "camera.observer_naif_id" in features:
+            package("naif-observer-orthographic", head + 'projection="orthographic"\nobserver_naif_id=-32\n'
+                    + tail + '[spice]\nkernels=["reference.bsp","target.bsp"]\nbodies=[]\n',
+                    {"reference.bsp": (fixtures / "spice-annotation-reference.bsp").read_bytes(),
+                     "target.bsp": (fixtures / "spice-annotation-target.bsp").read_bytes()})
+        if {"camera.numeric_path.v1", "camera.path_relative_naif_id",
+            "camera.path_relative_norad_id"}.issubset(features):
+            orbit = (
+                b"OBJECT_NAME,NORAD_CAT_ID,EPOCH,MEAN_MOTION,ECCENTRICITY,INCLINATION,RA_OF_ASC_NODE,"
+                b"ARG_OF_PERICENTER,MEAN_ANOMALY,BSTAR,MEAN_MOTION_DOT,MEAN_MOTION_DDOT\n"
+                b"Synthetic,25544,2000-01-01T12:00:00Z,15.66405366,0.0006431,51.6297,78.4979,"
+                b"344.6528,119.5204,0,0,0\n"
+            )
+            inputs = {"reference.bsp": (fixtures / "spice-annotation-reference.bsp").read_bytes(),
+                      "target.bsp": (fixtures / "spice-annotation-target.bsp").read_bytes(),
+                      "orbits/iss.omm.csv": orbit}
+            for direction, camera in (
+                ("naif-norad", 'observer_naif_id=-32\npath_relative_norad_id=25544\n'),
+                ("norad-naif", 'observer_norad_id=25544\npath_relative_naif_id=-32\n'),
+            ):
+                package("mixed-path-" + direction,
+                        head + 'projection="globe"\nnorad_catalog="orbits/iss.omm.csv"\n'
+                        + camera + 'north="path"\nlight_time=true\n' + tail
+                        + '[spice]\nkernels=["reference.bsp","target.bsp"]\nbodies=[]\n',
+                        inputs)
+        if "camera.numeric_mixed.v1" in features:
+            orbit = (
+                b"OBJECT_NAME,NORAD_CAT_ID,EPOCH,MEAN_MOTION,ECCENTRICITY,INCLINATION,RA_OF_ASC_NODE,"
+                b"ARG_OF_PERICENTER,MEAN_ANOMALY,BSTAR,MEAN_MOTION_DOT,MEAN_MOTION_DDOT\n"
+                b"Synthetic,25544,2000-01-01T12:00:00Z,15.66405366,0.0006431,51.6297,78.4979,"
+                b"344.6528,119.5204,0,0,0\n"
+            )
+            inputs = {"reference.bsp": (fixtures / "spice-annotation-reference.bsp").read_bytes(),
+                      "target.bsp": (fixtures / "spice-annotation-target.bsp").read_bytes(),
+                      "orbits/iss.omm.csv": orbit}
+            for direction, camera in (
+                ("naif-norad", 'observer_naif_id=-32\naim_norad_id=25544\nfield_of_view_deg=30\n'),
+                ("norad-naif", 'observer_norad_id=25544\naim_naif_id=-32\nfield_of_view_deg=90\n'),
+            ):
+                for light in (False, True):
+                    package("mixed-" + direction + ("-apparent" if light else "-geometric"),
+                            head + 'projection="globe"\nnorad_catalog="orbits/iss.omm.csv"\n'
+                            + camera + f'light_time={str(light).lower()}\n' + tail
+                            + '[spice]\nkernels=["reference.bsp","target.bsp"]\nbodies=[]\n',
+                            inputs)
         if "layers.spice_annotations" in features:
             package(
                 "spice-annotation",
