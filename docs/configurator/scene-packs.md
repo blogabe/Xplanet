@@ -187,9 +187,10 @@ or altered manifest cannot authorize missing inputs or switch the selected
 orbital catalog. Nothing is activated, transferred to another system, or
 installed by these local operations.
 
-Offline replay bundles, timeline sequence exports, and new reviewed
-desktop approvals involving satellite selectors remain refused pending
-their separate native dependency and managed-producer contracts.
+Legacy schema-1 offline replay bundles, ordinary timeline sequence exports,
+and older desktop receipt formats involving satellite selectors remain
+refused. Native schema-4 desktop reviews apply only to exact static
+snapshot inputs, not managed mutable producer assets.
 
 Native dependency certification does not imply support for every record grammar.
 Satellite v2 aliases, brace titles, or reordered titles/settings require
@@ -214,3 +215,7 @@ Active `system.body_rayleigh.v1` recipes are local-only: native certification
 resolves at least 273 mandatory tables and the recipe, beyond both existing
 scene-pack and replay asset-count bounds. Explicit disabled Rayleigh fields
 still require an actual supporting renderer, but do not copy inactive tables.
+
+The separately bounded [native replay directory](replay-bundles.md#native-dependency-certified-replay-schema-2)
+can verify and render static snapshots, including some larger native ephemeris
+assets, without raising the scene-pack limits.

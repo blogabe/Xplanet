@@ -240,6 +240,54 @@ def check_native_dependency_pack(renderer, scratch, env):
     run([*command, "--preview-pack", archive, "--renderer", renderer, "--destination", preview], project, env)
     expected = run([renderer, "--scene", source, "--project-root", project, "--output", "-"], project, env)
     require(rgb_from_png(preview.read_bytes()) == rgb_from_png(expected), "native pack changed rendered pixels")
+    # Native-certified offline replay uses the same exact asset set but
+    # retains an ordinary directory and rechecks every individual frame.
+    replay = [sys.executable, "-B", "-m", "configurator.replay_bundle"]
+    replay_root = scratch / "native-replay"
+    choices = [item for path in paths for item in ("--asset", path.relative_to(project).as_posix())]
+    run([*replay, "pack", "--root", project, "--scene", source.name, *choices, "--output", replay_root, "--renderer", renderer], project, env)
+    run([*replay, "verify", replay_root, "--renderer", renderer], project, env)
+    replay_frame = scratch / "certified-replay.png"
+    replay_start = "2004-01-05T12:40:00Z"
+    run([*replay, "render", replay_root, "--renderer", renderer, "--output", replay_frame, "--start", replay_start, "--frame", replay_start], project, env)
+    original_frame = run([renderer, "--scene", source, "--project-root", project, "--replay-frame", replay_start, replay_start, "--output", "-"], project, env)
+    require(rgb_from_png(replay_frame.read_bytes()) == rgb_from_png(original_frame), "certified replay changed exact frame pixels")
+    replay_frames = scratch / "certified-sequence"
+    run([*replay, "render-sequence", replay_root, "--renderer", renderer, "--output", replay_frames, "--start", replay_start, "--end", "2004-01-05T12:41:00Z", "--step", "60"], project, env)
+    require(set(p.name for p in replay_frames.iterdir()) == {"frame-00001.png", "frame-00002.png", "index.tsv"}, "certified sequence is incomplete")
+    require(rgb_from_png((replay_frames / "frame-00001.png").read_bytes()) == rgb_from_png(original_frame), "certified sequence changed exact first-frame pixels")
+    print("PASS: native-certified offline replay exact selected inputs, one frame and checked sequence")
+    # The same archived inputs can be explicitly reviewed for a static
+    # desktop; no desktop service or producer is started by this operation.
+    from unittest.mock import patch
+
+    sys.path.insert(0, str(ROOT / "scripts"))
+    try:
+        from configurator import toml_handoff
+
+        (project / "config").mkdir()
+        (project / "config/xplanet.toml").write_bytes(source.read_bytes())
+        with patch("configurator.toml_handoff.current_renderer", return_value=renderer):
+            receipt = asyncio.run(toml_handoff.build_review(project, source))
+            value = toml_handoff.read_record(receipt)
+            require(value["schema"] == 4 and value["dependencies"]["count"] >= len(paths), "static review did not bind native dependencies")
+            toml_handoff.switch(project, receipt, "custom")
+            require(toml_handoff.native("verify", project, renderer) == (str(source) + "\n").encode(), "selected static receipt did not verify")
+            former = icon.read_bytes()
+            icon.write_bytes(former + b"changed")
+            try:
+                toml_handoff.native("verify", project, renderer)
+            except ValueError:
+                pass
+            else:
+                raise RuntimeError("stale nested icon was accepted by schema-4 receipt")
+            finally:
+                icon.write_bytes(former)
+            require((project / "config/desktop-v2.scene").read_bytes() == receipt, "stale review changed selected receipt")
+        print("PASS: native schema-4 archived satellite review, selected dependency and nested icon stale refusal")
+    finally:
+        sys.path.pop(0)
+
     # Keep selector fixed; a newly present TLE shadows the six-digit OMM and
     # must refuse instead of silently publishing a different satellite input.
     (project / "satellites/test.tle").write_text(

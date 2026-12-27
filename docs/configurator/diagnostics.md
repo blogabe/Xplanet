@@ -161,11 +161,16 @@ marker files and unpublished ground records are stamped as absent and
 native diagnostics remain authoritative. This is a local race check, not a persistent
 receipt or an immutable asset snapshot.
 
-New desktop reviews/approvals, timeline sequence exports, old scene pack
-formats, and offline replay bundles refuse scenes referencing satellite
+Legacy desktop receipts, ordinary timeline sequence exports, old scene pack
+formats, and legacy schema-1 offline replay bundles refuse scenes referencing satellite
 selectors until their transport can bind the exact bytes and nested
-assets across publication and use. The opt-in native-certified scene pack
+assets across publication and use. Native schema-4 fixed desktop receipts
+bind all dependencies and verify before and after render; managed mutable
+producer paths cannot be reviewed as static inputs. The opt-in native-certified scene pack
 versions use the separate `dependencies.native.v1` operation to exchange
 immutable project bytes with explicit approvals, not a mutable live approval.
+The separate schema 2 [native replay commands](replay-bundles.md#native-dependency-certified-replay-schema-2)
+certify and render immutable dependency snapshots. They do not change the ordinary
+Configurator sequence exporter or the static desktop approval contract.
 See [native dependency-certified packs](scene-packs.md#native-dependency-certified-immutable-packs). Existing live launcher behavior
 and the native renderer's current settings remain unchanged.

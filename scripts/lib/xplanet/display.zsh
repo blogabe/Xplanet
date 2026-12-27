@@ -169,6 +169,12 @@ v2_render_preview() (
         at="$2"
     fi
     v2_desktop_command "$at"
+    local reviewed_digest="" selector="$project_root/config/desktop-v2.scene"
+    if [[ -n "${V2_REVIEW_ROOT:-}" ]]; then
+        reviewed_digest=$(shasum -a 256 < "$selector") || fail "could not identify the reviewed selection"
+        v2_verified_selection && [[ "$REPLY" == "$V2_SCENE" && "$(shasum -a 256 < "$selector")" == "$reviewed_digest" ]] ||
+            fail "reviewed scene changed before rendering; no preview was published"
+    fi
     local report
     if report=$(LC_ALL=C "$XPLANET_BIN" -version 2>/dev/null); then
         v2_check_accent_renderer_version "$report" "${XPLANET_BIN:A}"
@@ -186,6 +192,10 @@ v2_render_preview() (
     TMPDIR="$directory/tmp" XDG_CACHE_HOME="$directory/cache" \
         "$XPLANET_BIN" --frame-pipe scene "${desktop_args[@]}" > "$temporary" || return $?
     [[ -s "$temporary" ]] || fail "renderer returned an empty frame"
+    if [[ -n "$reviewed_digest" ]]; then
+        v2_verified_selection && [[ "$REPLY" == "$V2_SCENE" && "$(shasum -a 256 < "$selector")" == "$reviewed_digest" ]] ||
+            fail "reviewed scene or dependencies changed during rendering; no preview was published"
+    fi
     prepare_preview_output "$filename"
     /bin/mv -f -- "$temporary" "$output" || fail "could not publish the new preview"
 )

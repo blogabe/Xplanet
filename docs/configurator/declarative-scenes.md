@@ -110,8 +110,10 @@ For explicit `layers.satellites` inputs, see
 An older renderer may preview baseline-shaped rows with a legacy validation
 warning, but cannot certify their values. Immutable native-certified scene
 packs can exchange explicitly approved project bytes with a compatible
-renderer; timeline, replay bundles, and new reviewed desktop approvals
-remain unavailable until those transports bind their dependencies.
+renderer. Native schema-2 replay directories and schema-4 fixed desktop
+reviews can bind their exact dependencies. Ordinary timeline export,
+legacy replay bundles, and older desktop receipts remain unavailable for
+satellite selectors.
 
 
 ```sh
@@ -164,7 +166,16 @@ renderer and shows the file, renderer, and fixed UTC time before you confirm.
 
 **Apply selection** sets the scene for the next desktop start or restart.
 It leaves the running display alone. If the scene file, renderer, or current
-selection changes after review, review again before applying. JSON drafts
+selection changes after review, review again before applying. On a renderer
+advertising `dependencies.native.v1`, the schema-4 receipt also binds the
+exact native dependency report, including actual selected satellite catalogs,
+nested files, and missing optional inputs. Static reviewed inputs are verified
+before and after each frame; a changed dependency withholds that frame.
+Configured TotalMarker outputs, known live products, and the managed Earth
+map alias are not eligible for this static approval. Archive those inputs at
+new fixed paths or use the ordinary custom live scene, which is not changed
+by this workflow. Older receipt formats still refuse satellite approval.
+JSON drafts
 and scenes outside the checkout are not eligible for desktop Apply.
 
 If the selected receipt is stale, the desktop still refuses to start
@@ -200,3 +211,6 @@ To share a standalone scene and its explicitly approved assets, use
 their resources, use the [scene registry](scene-registry.md).
 
 For an external author’s candidate, use [Review a proposed scene locally](scene-proposal-review.md).
+
+For a static snapshot with complete native dependencies, use the separate
+[native replay directory commands](replay-bundles.md#native-dependency-certified-replay-schema-2).

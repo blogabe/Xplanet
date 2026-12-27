@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import json
 import os
@@ -15,6 +16,12 @@ import uuid
 from .handoff import digest, real_path
 from .selection import prepare_state, read_file, UncertainSelection
 from .scene_features import check_local_renderer, refuse_satellite_transport
+from .native_dependencies import (
+    CAPABILITY as NATIVE_DEPENDENCIES,
+    Inspector,
+    ENTRY_LIMIT,
+    TOTAL_LIMIT,
+)
 from .resources import verified_identity
 
 SELECTOR = "desktop-v2.scene"
@@ -82,12 +89,27 @@ def read_record(raw):
         if (
             not isinstance(value, dict)
             or type(value.get("schema")) is not int
-            or value["schema"] not in (2, 3)
+            or value["schema"] not in (2, 3, 4)
             or not isinstance(value["scene"], str)
             or not isinstance(value["renderer"], str)
             or not HASH.fullmatch(value["source"]["sha256"])
         ):
             raise ValueError
+        if value["schema"] == 4:
+            stamp = value.get("dependencies")
+            if (
+                not isinstance(stamp, dict)
+                or set(stamp) != {"schema_version", "count", "total_bytes", "sha256"}
+                or type(stamp["schema_version"]) is not int
+                or stamp["schema_version"] != 1
+                or type(stamp["count"]) is not int
+                or not 0 <= stamp["count"] <= ENTRY_LIMIT
+                or type(stamp["total_bytes"]) is not int
+                or not 0 <= stamp["total_bytes"] <= TOTAL_LIMIT
+                or not isinstance(stamp["sha256"], str)
+                or not HASH.fullmatch(stamp["sha256"])
+            ):
+                raise ValueError
     except (ValueError, TypeError, KeyError, RecursionError) as exc:
         raise ValueError(
             "Invalid TOML handoff receipt; review and explicitly Apply again."
@@ -136,16 +158,138 @@ def verify(root, raw, binary):
     return value, scene
 
 
+def _maybe_static_inspector(binary):
+    from .binary_diagnostics import probe
+
+    # Legacy no-satellite reviews keep their existing native contract. A
+    # failed machine probe is not cached or treated as static certification.
+    capabilities = asyncio.run(probe(binary, machine_only=True))
+    if capabilities is not None and NATIVE_DEPENDENCIES in capabilities.scene_features:
+        return Inspector(binary)
+    return None
+
+
+def _reject_mutable_dependencies(root, report):
+    """Fixed review is exact bytes, never permission to track live producers."""
+    from .replay_bundle import LIVE_PREFIXES
+    from totalmarker.config import load_bytes, QUAKE_CLUSTER_MARKER, QUAKE_CLUSTER_IMAGES
+    from totalmarker.paths import RootFS, OUTPUT_PREFIXES
+    from totalmarker.errors import TotalMarkerError
+    from totalmarker.aurora_status import DIR as AURORA_RUNTIME
+
+    paths = []
+    for row in report["entries"]:
+        if "resolved_path" in row:
+            raise ValueError(
+                "A managed map alias cannot be statically reviewed; use a fixed archived input."
+            )
+        if row["scope"] == "project":
+            paths.append(row["path"])
+    defaults = {
+        *LIVE_PREFIXES,
+        "markers/meteor",
+        "arcs/meteor",
+        QUAKE_CLUSTER_MARKER,
+        QUAKE_CLUSTER_IMAGES,
+        AURORA_RUNTIME,
+    }
+    for path in paths:
+        folded = path.casefold()
+        if any(
+            folded == prefix.casefold()
+            or any(folded.startswith(prefix.casefold() + sep) for sep in ("/", ".", "-", "_"))
+            for prefix in defaults
+        ):
+            raise ValueError(
+                "A managed producer dependency cannot be statically reviewed; archive the input at a new dated path or use the custom live scene."
+            )
+    # Use the producer's existing output parser, not a second config grammar.
+    # Only paths inside its allowed write areas warrant reading its config;
+    # unrelated ephemerides/fonts must not be blocked by unused producer state.
+    if not any(
+        tuple(part.casefold() for part in Path(path).parts)[: len(prefix)] == prefix
+        for path in paths
+        for prefix in OUTPUT_PREFIXES
+    ):
+        return
+    config = root / "config/totalmarker.toml"
+    if not os.path.lexists(config):
+        return
+    try:
+        fs = RootFS(root)
+        raw, _ = read_file(config, 1024 * 1024)
+        settings = load_bytes(fs, raw, "config/totalmarker.toml")
+        outputs = (
+            settings.image,
+            settings.labels,
+            settings.compact_labels,
+            settings.quake.marker,
+            settings.storm.marker,
+            settings.storm.arc,
+            settings.volcano.marker,
+            settings.norad.satellite,
+            settings.norad.satellite + ".tle",
+            settings.norad.satellite + ".omm.csv",
+            settings.eclipse.marker,
+            settings.eclipse.arc,
+            settings.santa.marker,
+            settings.meteor.marker,
+            settings.meteor.arc,
+        )
+        resolved = set()
+        for path in outputs:
+            if path:
+                logical = Path(path) if Path(path).is_absolute() else root / path
+                resolved.add(logical.relative_to(root).as_posix().casefold())
+                resolved.add(fs.resolve(path, write=True).relative_to(root).as_posix().casefold())
+    except (OSError, ValueError, TotalMarkerError) as exc:
+        raise ValueError(
+            "Cannot establish static review while the local TotalMarker output configuration is unavailable or invalid."
+        ) from exc
+    if resolved.intersection(path.casefold() for path in paths):
+        raise ValueError(
+            "A configured TotalMarker output cannot be statically reviewed; archive the input at a new dated path or use the custom live scene."
+        )
+
+
+def _static_report(inspector, root, scene, source, source_identity, value=None):
+    report = inspector.inventory(scene, root, source, expected_identity=source_identity)
+    _reject_mutable_dependencies(root, report)
+    if value is not None:
+        stamp = {key: report[key] for key in ("schema_version", "count", "total_bytes", "sha256")}
+        if value["schema"] != 4 or value["dependencies"] != stamp:
+            raise ValueError(
+                "Native receipt does not bind the exact current dependency inventory; review again."
+            )
+    return report
+
+
 async def build_review(root, scene):
     def review():
         binary = current_renderer(root)
-        source, _ = read_file(scene, 1024 * 1024)
-        refuse_satellite_transport(source, scene, "Desktop review")
+        source, source_identity = read_file(scene, 1024 * 1024)
         capability_identity = check_local_renderer(source, scene, binary)
+        inspector = _maybe_static_inspector(binary)
+        if inspector is None:
+            refuse_satellite_transport(source, scene, "Desktop review")
+        before = (
+            _static_report(inspector, root, scene, source, source_identity)
+            if inspector is not None
+            else None
+        )
         receipt = native("review", root, binary, scene.relative_to(root).as_posix())
         value, _ = verify(root, receipt, current_renderer(root))
         if value["source"]["sha256"] != digest(source):
             raise ValueError("Scene changed during capability review; review again.")
+        if value["schema"] == 4 and inspector is None:
+            raise ValueError(
+                "Could not establish native static dependency capability; retry the selected renderer."
+            )
+        if (
+            inspector is not None
+            and _static_report(inspector, root, scene, source, source_identity, value) != before
+        ):
+            raise ValueError("Native dependencies changed during review; review again.")
         if capability_identity is not None:
             verified_identity(binary, *capability_identity)
         return receipt
@@ -187,6 +331,18 @@ def export(destination, raw):
 
 
 def switch(root, raw, expected):
+    # The confirmation callback is synchronous: publication must resolve before
+    # the editor can accept another operation. The native inspector has its
+    # own bounded async subprocess loop; do not nest it in Textual's loop.
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return _switch(root, raw, expected)
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        return executor.submit(_switch, root, raw, expected).result()
+
+
+def _switch(root, raw, expected):
     prepare_state(root)
     lock = root / ".state/xplanet/toml-selection.lock.d"
     try:
@@ -203,13 +359,21 @@ def switch(root, raw, expected):
         before = selected(root)
         if selection_id(before[0]) != expected:
             raise ValueError("Selection differs from --expect-selected; inspect and review again.")
+        inspector = report = None
         if raw is not None:
             require_mode(root)
-            value, reviewed_scene = verify(root, raw, current_renderer(root))
-            source, _ = read_file(reviewed_scene, 1024 * 1024)
+            binary = current_renderer(root)
+            value, reviewed_scene = verify(root, raw, binary)
+            source, source_identity = read_file(reviewed_scene, 1024 * 1024)
             if value["source"]["sha256"] != digest(source):
                 raise ValueError("Scene changed before selection; review again.")
-            refuse_satellite_transport(source, reviewed_scene, "New desktop approval")
+            if value["schema"] == 4:
+                inspector = Inspector(binary)
+                report = _static_report(
+                    inspector, root, reviewed_scene, source, source_identity, value
+                )
+            else:
+                refuse_satellite_transport(source, reviewed_scene, "New desktop approval")
         if raw == before[0]:
             return
         with pending(root / "config", raw or b"") as (fd, name):
@@ -217,6 +381,16 @@ def switch(root, raw, expected):
                 os.fstat(fd), (root / "config").lstat()
             ):
                 raise ValueError("Selection or config directory changed before publication.")
+            if inspector is not None:
+                current = current_renderer(root)
+                if current != inspector.binary:
+                    raise ValueError("Selected renderer changed before static receipt publication.")
+                verify(root, raw, current)
+                if (
+                    _static_report(inspector, root, reviewed_scene, source, source_identity, value)
+                    != report
+                ):
+                    raise ValueError("Native dependencies changed before selection publication.")
             publication_started = True
             if raw is None:
                 os.unlink(SELECTOR, dir_fd=fd)
@@ -229,6 +403,19 @@ def switch(root, raw, expected):
                 os.fstat(fd), (root / "config").lstat()
             ):
                 raise ValueError("Selection or config directory changed after publication.")
+            if inspector is not None:
+                current = current_renderer(root)
+                if (
+                    current != inspector.binary
+                    or native("verify", root, current) != (str(reviewed_scene) + "\n").encode()
+                ):
+                    raise ValueError("Published static native selection did not verify.")
+                if (
+                    _static_report(inspector, root, reviewed_scene, source, source_identity, value)
+                    != report
+                    or selected(root)[0] != raw
+                ):
+                    raise ValueError("Published static receipt or dependencies changed.")
     except BaseException as exc:
         if publication_started:
             raise UncertainSelection(
