@@ -393,6 +393,88 @@ def check_advanced_scene_capabilities(renderer, scratch, env, renderer_source=No
         print(
             "PASS: native JPL invalid local file refusal (genuine DE fixtures qualified separately)"
         )
+    if "system.body_rayleigh.v1" in features and renderer_source is not None:
+        import importlib.util
+
+        reference = renderer_source / "reference"
+        sys.path.insert(0, str(reference))
+        try:
+            spec = importlib.util.spec_from_file_location(
+                "xplanet_rayleigh_fixture", reference / "check-runtime-rayleigh.py"
+            )
+            fixture = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(fixture)
+            project = scratch / "advanced-rayleigh"
+            project.mkdir()
+            fixture.fixture(project)
+        finally:
+            sys.path.pop(0)
+        source = project / "scene.toml"
+        control = head + 'projection="globe"\nlatitude_deg=13\nlongitude_deg=25\n' + tail
+        source.write_text(control, encoding="utf-8")
+        args = [renderer, "--scene", source, "--project-root", project, "--output", "-"]
+        baseline = rgb_from_png(run(args, project, env))
+        atmosphere = '[lighting.rayleigh]\nrecipe="scattering/earth.recipe"\nscale=1.2\nlimb_scale=1.5\nemission_weight=0.3\n'
+        source.write_text(control + atmosphere, encoding="utf-8")
+        active = rgb_from_png(run(args, project, env))
+        require(active != baseline, "Rayleigh active fixture did not change pixels")
+        receipt = json.loads(
+            run(
+                [renderer, "--scene-dependencies-v1", "--scene", source, "--project-root", project],
+                project,
+                env,
+            )
+        )
+        count = sum(
+            row["sha256"] is not None and row["role"].startswith("rayleigh.")
+            for row in receipt["entries"]
+        )
+        require(count >= 274, "active Rayleigh dependencies incomplete")
+        archive = scratch / "rayleigh-excess.zip"
+        denied = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                "-m",
+                "configurator.scene_pack",
+                "--export",
+                str(source),
+                "--renderer",
+                str(renderer),
+                "--destination",
+                str(archive),
+            ],
+            cwd=project,
+            env=env,
+            capture_output=True,
+            timeout=60,
+            check=False,
+        )
+        require(
+            denied.returncode != 0
+            and b"Rayleigh" in denied.stderr
+            and b"local-only" in denied.stderr
+            and not archive.exists(),
+            "active Rayleigh escaped portable asset bound",
+        )
+        source.write_text(control + atmosphere.replace("scale=1.2", "scale=0"), encoding="utf-8")
+        require(
+            rgb_from_png(run(args, project, env)) == baseline, "disabled Rayleigh changed pixels"
+        )
+        receipt = json.loads(
+            run(
+                [renderer, "--scene-dependencies-v1", "--scene", source, "--project-root", project],
+                project,
+                env,
+            )
+        )
+        require(
+            not any(row["role"].startswith("rayleigh.") for row in receipt["entries"]),
+            "inactive Rayleigh copied table dependencies",
+        )
+        print(
+            "PASS: native active Rayleigh/disabled controls, mandatory table count, portable refusal"
+        )
     if features.intersection(conditional) and renderer_source is not None:
         fixtures = renderer_source / "tests/fixtures"
         if "layers.spice_annotations" in features:

@@ -36,6 +36,7 @@ CASES = (
         "[system.defaults.lighting]\ntwilight_deg=1\n",
         {"system": {"defaults": {"lighting": {}}}},
     ),
+    ("system.body_rayleigh.v1", "[lighting.rayleigh]\nscale=0\n", {"lighting": {"rayleigh": {}}}),
     (
         "layers.spice_annotations",
         "[layers]\nspice_annotations=[]\n",
@@ -66,6 +67,13 @@ class RequirementsTests(unittest.TestCase):
         self.assertEqual(
             required_scene_features(b'{"camera":{"observer_body":"earth"}}', "scene.json"), ()
         )
+
+    def test_rayleigh_nested_fields_require_both_feature_ids(self):
+        for path in ("system.defaults.lighting.rayleigh", "system.bodies.moon.lighting.rayleigh"):
+            self.assertEqual(
+                set(required_scene_features(f"[{path}]\nscale=0\n".encode(), "scene.toml")),
+                {"system.body_appearance.v1", "system.body_rayleigh.v1"},
+            )
 
     def test_spice_ids_require_actual_compiled_cspice_machine_fact(self):
         features = ["ephemeris.jpl_file", "system.body_appearance.v1", *CONDITIONAL_SPICE_FEATURES]

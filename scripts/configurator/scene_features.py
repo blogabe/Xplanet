@@ -30,6 +30,11 @@ AUTHORED_FEATURE_PATHS = {
         "system.defaults.maps",
         "system.defaults.lighting",
     ),
+    "system.body_rayleigh.v1": (
+        "lighting.rayleigh",
+        "system.defaults.lighting.rayleigh",
+        "system.bodies.*.lighting.rayleigh",
+    ),
     "layers.spice_annotations": ("layers.spice_annotations",),
     "camera.observer_naif_id": ("camera.observer_naif_id",),
     "camera.aim_naif_id": ("camera.aim_naif_id",),

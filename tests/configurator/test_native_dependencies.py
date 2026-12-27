@@ -397,6 +397,12 @@ class NativePackTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 scene_pack._native_asset_limits(report([row(role, path, b"bytes")]))
 
+    def test_active_rayleigh_tables_are_local_only_at_existing_pack_limits(self):
+        with self.assertRaisesRegex(ValueError, "Rayleigh.*local-only"):
+            scene_pack._native_asset_limits(
+                report([row("rayleigh.recipe", "scattering/recipe", b"recipe")])
+            )
+
     def test_exact_approval_missing_extra_and_asset_replacement(self):
         for change in ("missing", "extra", "replace"):
             approvals = dict(self.approvals)

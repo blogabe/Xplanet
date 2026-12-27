@@ -209,3 +209,8 @@ existing limits, project-only policy, native report checks and explicit asset
 approvals still apply; large DE files or SPK collections, installed assets,
 and unsupported roles are refused. No independent annotation parser or
 implicit download is used.
+
+Active `system.body_rayleigh.v1` recipes are local-only: native certification
+resolves at least 273 mandatory tables and the recipe, beyond both existing
+scene-pack and replay asset-count bounds. Explicit disabled Rayleigh fields
+still require an actual supporting renderer, but do not copy inactive tables.

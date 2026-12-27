@@ -600,6 +600,12 @@ def _native_asset_limits(report):
             allowed = suffix == ".tle" or relative.lower().endswith(".omm.csv")
         elif role == "spice.kernels":
             allowed = suffix == ".bsp"
+        elif role in {"rayleigh.recipe", "rayleigh.table"}:
+            # Native active Rayleigh has ≥273 mandatory tables plus its recipe.
+            # Neither 10-asset scene packs nor 64-asset replay directories fit.
+            raise ValueError(
+                "Rayleigh recipe and table sets are local-only: their mandatory dependency count exceeds portable pack and replay limits."
+            )
         else:
             raise ValueError(f"Unsupported native pack dependency role: {role}.")
         if not allowed:

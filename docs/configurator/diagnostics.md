@@ -103,7 +103,12 @@ an explicit empty or false value. JPL ephemeris uses `ephemeris.jpl_file`;
 body-scoped maps and lighting use `system.body_appearance.v1` whenever the
 scene names `[system.defaults.maps]`, `[system.defaults.lighting]`, or maps /
 lighting under an individual body. Existing body name/color/magnification
-settings alone do not request the new feature. `layers.spice_annotations`,
+settings alone do not request the new feature. Top-level, inherited, or
+individual-body Rayleigh lighting uses the independent `system.body_rayleigh.v1`
+ID, including an explicit disabled scale. A nested Rayleigh field also
+requires the body appearance capability. Native local validation/rendering
+can use active recipes; their at least 274 present dependencies exceed
+portable pack and replay asset-count limits. `layers.spice_annotations`,
 `camera.observer_naif_id`, and `camera.aim_naif_id` are separate, conditional
 SPICE IDs, and a valid machine report must also identify a CSPICE-compiled
 renderer. JPL does not require CSPICE. No settings are inferred from a version
