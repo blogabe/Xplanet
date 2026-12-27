@@ -15,7 +15,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-from v2_cross_repo_smoke import HEIGHT, WIDTH, png_fixture, require, rgb_from_png
+from v2_cross_repo_smoke import HEIGHT, WIDTH, png_fixture, require, rgb_from_png, p2_status_font
 
 
 HERE = Path(__file__).resolve().parents[1]
@@ -182,6 +182,63 @@ def pair(root, launcher, renderer, *, new_launcher, new_renderer, env):
                 b"maps.quality" in result.stderr, "unsupported feature was not explicitly named"
             )
             require(not receipt.exists(), "unsupported new feature received a review")
+        # These are actual review/select/render entry points, not stub binaries.
+        # A previously merged renderer can advertise v2 receipts without any
+        # of these later P2 controls, so gate each ID independently.
+        advertised = json.loads(command([renderer, "--capabilities"], root, env).stdout)
+        features = set(advertised.get("scene_features", []))
+        label_ids = {"label.title", "label.body", "label.altitude", "label.utc"}
+        if features.intersection(label_ids):
+            require(advertised.get("freetype") is True, "status-label capability without FreeType")
+            (root / "fonts").mkdir(exist_ok=True)
+            (root / "fonts/FreeMonoBold.ttf").write_bytes(p2_status_font(renderer, env))
+        for capability, projection, setting in (
+            ("camera.observer_opposite_body", "rectangular", 'observer_opposite_body="sun"'),
+            ("camera.projection_latitude_deg", "gnomonic", "projection_latitude_deg=25"),
+            ("camera.center_px", "globe", "center_px=[40,30]"),
+            ("layers.arc_spacing_deg", None, "arc_spacing_deg=2"),
+            ("layers.arc_thickness", None, "arc_thickness=3"),
+            ("camera.grs_longitude_deg", "globe", "grs_longitude_deg=90"),
+            ("layers.sun_glare_ratio", None, "sun_glare_ratio=2"),
+            ("layers.star_base_magnitude", None, "star_base_magnitude=4"),
+            ("layers.star_log_step", None, "star_log_step=0.2"),
+            ("label.title", None, 'title="Observer"'),
+            ("label.body", None, 'body="moon"'),
+            ("label.altitude", None, "altitude=true"),
+            ("label.utc", None, "utc=true"),
+        ):
+            token = capability.rsplit(".", 1)[-1]
+            path = root / "config" / f"p2-{token}.toml"
+            source = (
+                BASE.replace('projection = "rectangular"', f'projection = "{projection}"\n{setting}')
+                if projection is not None
+                else BASE.replace("[output]", f"[layers]\n{setting}\n[output]")
+            )
+            if capability in label_ids:
+                source = BASE + '[label]\nfont="fonts/FreeMonoBold.ttf"\noffset="+5+5"\ncolor_rgb=[255,0,0]\n' + setting + "\n"
+            path.write_text(source, encoding="utf-8")
+            p2_receipt = root / f"p2-{token}.json"
+            supported = capability in features
+            result = command(
+                [*launched, "config", "--review-toml-handoff", path, "--receipt", p2_receipt],
+                root, env, ok=supported,
+            )
+            if not supported:
+                require(capability.encode() in result.stderr, f"missing refusal: {capability}")
+                require(not p2_receipt.exists(), "unsupported P2 setting received a review")
+                continue
+            require(json.loads(p2_receipt.read_bytes())["schema"] == 4, "P2 review not certified")
+            command(
+                [*launched, "config", "--select-toml-handoff", p2_receipt, "--expect-selected", "custom"],
+                root, env,
+            )
+            command([*launched, "render"], root, env)
+            direct = command(
+                [renderer, "--scene", path, "--project-root", root, "--output", "-"], root, env,
+            )
+            require(rgb_from_png(png.read_bytes()) == rgb_from_png(direct.stdout), "P2 Apply differs")
+            selected = hashlib.sha256(p2_receipt.read_bytes()).hexdigest()
+            command([*launched, "config", "--use-custom-toml", "--expect-selected", selected], root, env)
     print(
         f"PASS: launcher={'new' if new_launcher else '2.2.4-era'}, renderer={'new' if new_renderer else '2.2.4'}; schema {protocol}; real review/select/render and mutation policy",
         flush=True,

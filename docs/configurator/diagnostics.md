@@ -117,7 +117,58 @@ coverage, and combined-scene restrictions. The launcher checks the same IDs
 before local validation/preview, sequence export, desktop diagnostics, and
 native dependency-certified pack staging.
 
+### Additional camera, appearance, and layer controls
+
+Explicit authored camera keys `observer_opposite_body`, `observer_orbital_plane`,
+`projection_latitude_deg`,
+`center_px`, `path_relative_to`, `aim_along_path`, `separation_body`,
+`separation_deg`, `observer_track_mode`, `observer_track_clamp`, and
+`grs_longitude_deg` require their matching `camera.*` IDs. The renderer
+validates each projection, observer, track format, boundary, and option
+combination. Existing track files keep their normal native dependency rules.
+
+The selected renderer likewise advertises `layers.arc_spacing_deg`,
+`layers.arc_thickness`, `layers.sun_glare_ratio`,
+`layers.star_base_magnitude`, and `layers.star_log_step` independently.
+`system.body_grid.v1` governs grids under `system.defaults.layers` and
+`system.bodies.<body>.layers`; existing top-level grid syntax is unchanged.
+Status settings `label.title`, `label.body`, `label.altitude`, and
+`label.utc` additionally require the renderer's machine report to declare
+actual compiled FreeType support. Native validation and rendering own the
+font, text, and field semantics. A successful native review/preview is
+stronger evidence than an asset path being readable.
+
+Mixed numeric observer/aim providers require `camera.numeric_mixed.v1` and
+compiled CSPICE, in addition to the relevant provider-specific IDs. A direct
+NORAD observer using a non-globe projection (or a direct NAIF observer using
+a projection other than globe/rectangular) requires
+`camera.numeric_projection.v1`. Existing direct camera combinations and
+omitted new fields require no new capability. Numeric path observers or
+typed NAIF/NORAD path references use `camera.numeric_path.v1` for an
+active path-north or along-path aim; explicit `camera.path_relative_naif_id`
+and `camera.path_relative_norad_id` have their own IDs. NAIF requires a
+CSPICE build; the native renderer checks the corresponding kernel/catalog.
+These are presence and combination checks only, not a second geometry parser.
+
 ### Satellite selector records
+
+Global `layers.sky_markers` is separate from ground markers, requires its
+own feature ID, and adds up to 16 selector files to the bounded record
+preflight. It uses declination/right ascension or pixel positions; named
+directions require a ground host, so the native renderer rejects named-body
+sky rows rather than demanding a ground capability. Native v2 packs bind
+the sky selector and its referenced row assets.
+
+Scoped satellite selectors under `system.defaults.layers.satellites` or
+`system.bodies.earth.layers.satellites` require `system.body_satellites.v1`
+in addition to the body-layer capability. The original renders satellites
+only on physical Earth (including as a companion in a globe scene).
+Each explicitly referenced selector and adjacent catalog is included in
+the bounded preflight, regardless of which body is the target; native
+validation owns inheritance, host restrictions, and flat-scene visibility.
+Legacy transports refuse these native selector bytes when they cannot bind
+them; native v2 receipt and pack use the same verified selector/catalog
+roles as the prior explicit top-level satellite feature.
 
 The stable ID `records.satellites.diagnostics.v1` advertises located native
 satellite-row diagnostics, **not** support for every legacy setting. The
@@ -155,6 +206,17 @@ requires `camera.naif_light_time.v1`, and a nonempty explicit SPICE
 annotation list with light time additionally requires
 `layers.spice_annotations.light_time.v1`. An empty list does not request
 the latter capability; unsupported projection combinations are native errors.
+Named retarded target markers with explicit numeric observer/aim, opposite
+observer, observer track, or projections beyond globe, rectangular, Lambert
+and orthographic need `records.markers.body_position.light_time_extended.v1`
+in addition to the base named-marker/light-time IDs. The renderer refuses
+along-path aim or stepped map times where unqualified. Companion named
+markers in inherited or explicit non-target body lists require their
+independent `records.markers.companion_body_position.v1` ID; original
+target-only scoped lists do not require it. Ordinary fixed/named globe
+companion light time has the separate
+`records.markers.companion_body_position.light_time.v1` ID. Native
+validation refuses unqualified compound companion camera modes.
 Older binaries are refused with file and
 line. The renderer owns the actual warnings, errors, and values. No field value, orbit geometry,
 or satellite propagation is interpreted in the launcher.

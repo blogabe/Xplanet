@@ -26,7 +26,13 @@ PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNwaPj/HwAFggK/4
 
 
 def fake_renderer(
-    parent, *, expected_source=None, scene_features=None, first_probe_failure=None, cspice=False
+    parent,
+    *,
+    expected_source=None,
+    scene_features=None,
+    first_probe_failure=None,
+    cspice=False,
+    freetype=False,
 ):
     report = {
         "schema_version": 1,
@@ -34,7 +40,7 @@ def fake_renderer(
         "profile": "toml-runtime",
         "codecs": ["PNG"],
         "tle_catalog_ids": ["Alpha-5"],
-        "freetype": False,
+        "freetype": freetype,
         "cspice": {"compiled": cspice, "version": "CSPICE_N0067" if cspice else None},
         "frame_pipe": 1,
         "authored_frame_worker": 1,

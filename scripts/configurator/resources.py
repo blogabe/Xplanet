@@ -7,7 +7,11 @@ from pathlib import Path
 import hashlib, json, os, re, stat, sys
 from .model import Issue, ROOT
 from .resource_diagnostics import describe as describe_resources
-from .scene_features import KNOWN_SCENE_FEATURES, CONDITIONAL_SPICE_FEATURES
+from .scene_features import (
+    KNOWN_SCENE_FEATURES,
+    CONDITIONAL_SPICE_FEATURES,
+    CONDITIONAL_FREETYPE_FEATURES,
+)
 
 LOG_LIMIT = 32768
 
@@ -222,6 +226,7 @@ def scene_feature_ids(report):
     values = report.get("scene_features", []) if isinstance(report, dict) else []
     spice = report.get("cspice") if isinstance(report, dict) else None
     compiled_spice = isinstance(spice, dict) and spice.get("compiled") is True
+    compiled_freetype = isinstance(report, dict) and report.get("freetype") is True
     if not isinstance(values, list):
         return ()
     # Scan the entire bounded (32 KiB) machine document, not a prefix of
@@ -234,6 +239,7 @@ def scene_feature_ids(report):
             if type(value) is str
             and value in KNOWN_SCENE_FEATURES
             and (value not in CONDITIONAL_SPICE_FEATURES or compiled_spice)
+            and (value not in CONDITIONAL_FREETYPE_FEATURES or compiled_freetype)
         )
     )
 
