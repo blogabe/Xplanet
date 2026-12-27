@@ -111,7 +111,11 @@ the four endpoint coordinates. Marker and optional marker records use
 `records.markers.v2` for `radius`, `min_radius`, `max_radius`,
 `min_radius_for_markers`, `lang`, and title/options before the two
 coordinates. `lang` is recognized with a located not-applied warning,
-not language rendering. Named-body `position` is still unsupported.
+not language rendering. `position=Sun` (a full catalogue body name)
+requires the independent `records.markers.body_position.v1` capability;
+marker v2 grammar alone does not provide named positions. Native validation
+checks coordinate and host compatibility and refuses unsupported names or
+light-time mode.
 Older binaries are refused with file and
 line. The renderer owns the actual warnings, errors, and values. No field value, orbit geometry,
 or satellite propagation is interpreted in the launcher.

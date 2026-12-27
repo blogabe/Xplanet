@@ -307,6 +307,58 @@ class NativePackTests(unittest.TestCase):
                 mode(self.archive, dest, renderer=self.renderer)
             self.assertFalse(dest.exists())
 
+    def test_native_named_body_pack_requires_its_own_capability(self):
+        from configurator.satellite_record_requirements import (
+            CAPABILITY,
+            SATELLITES_V2,
+            ARCS_V2,
+            MARKERS_V2,
+            MARKER_BODY_POSITION,
+        )
+
+        path = self.project / "markers/test"
+        path.parent.mkdir()
+        path.write_bytes(b"position=Sun {}\n")
+        self.source.write_text(
+            self.source.read_text().replace("[layers]", '[layers]\nmarkers=["markers/test"]')
+        )
+        self.approvals["markers/test"] = dict(
+            self.approvals["satellites/iss"], sha256=digest(path.read_bytes())
+        )
+        self.provenance.write_bytes(encode(self.approvals))
+        earlier = {
+            **CAPS,
+            "scene_features": [
+                *CAPS["scene_features"],
+                CAPABILITY,
+                SATELLITES_V2,
+                ARCS_V2,
+                MARKERS_V2,
+            ],
+        }
+        extra = [("layers.markers", "markers/test")]
+        self._renderer(capabilities=earlier, extra_entries=extra)
+        with self.assertRaisesRegex(ValueError, MARKER_BODY_POSITION):
+            self._export()
+        self.assertFalse(self.archive.exists())
+        self._renderer(
+            capabilities={
+                **earlier,
+                "scene_features": [*earlier["scene_features"], MARKER_BODY_POSITION],
+            },
+            extra_entries=extra,
+        )
+        self._export()
+        self._renderer(capabilities=earlier, extra_entries=extra)
+        for mode, name in (
+            (scene_pack.import_pack, "old-body"),
+            (scene_pack.preview_pack, "old-body.png"),
+        ):
+            destination = self.root / name
+            with self.assertRaisesRegex(ValueError, MARKER_BODY_POSITION):
+                mode(self.archive, destination, renderer=self.renderer)
+            self.assertFalse(destination.exists())
+
     def test_exact_approval_missing_extra_and_asset_replacement(self):
         for change in ("missing", "extra", "replace"):
             approvals = dict(self.approvals)

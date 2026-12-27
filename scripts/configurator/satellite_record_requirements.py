@@ -14,6 +14,8 @@ CAPABILITY = "records.satellites.diagnostics.v1"
 SATELLITES_V2 = "records.satellites.v2"
 ARCS_V2 = "records.arcs.v2"
 MARKERS_V2 = "records.markers.v2"
+MARKER_BODY_POSITION = "records.markers.body_position.v1"
+# Renderer 4eaaf65 adds named position; no body-name or geometry validation here.
 # Exact new lexical forms from renderer 893292c, src/overlay/{satellites,arcs}.rs.
 # Neither this registry nor the scan interprets field values.
 SATELLITE_V2_KEYS = frozenset(("circle", "arc_thickness"))
@@ -211,7 +213,18 @@ def arc_paths_from_document(document):
 
 
 def _marker_scan(raw, relative, field):
-    issues = []
+    by_feature = {}
+
+    def flag(capability, line, message):
+        issues = by_feature.setdefault(capability, [])
+        if len(issues) < MAX_DIAGNOSTICS:
+            issues.append((capability, f"layers.{field}", relative, line, message))
+
+    def is_title(token):
+        return (token.startswith('"') and token.endswith('"')) or (
+            token.startswith("{") and token.endswith("}")
+        )
+
     for line, payload in enumerate(io.BytesIO(raw), 1):
         if len(payload.removesuffix(b"\n")) > LINE_BYTES:
             continue  # Native authored validator rejects malformed rows.
@@ -221,26 +234,37 @@ def _marker_scan(raw, relative, field):
             continue
         if not tokens:
             continue
+        # A non-pixel/absolute position is a named-body request, not evidence
+        # that its value is a supported catalogue body. No coordinate pair is
+        # required for a different body; that semantic decision is native.
+        named = any(
+            token.startswith("position=")
+            and not is_title(token)
+            and token.split("=", 1)[1] not in ("pixel", "absolute")
+            for token in tokens
+        )
+        has_coordinate_token = any("=" not in token and not is_title(token) for token in tokens)
+        if named:
+            flag(MARKER_BODY_POSITION, line, "named marker body position")
         coords = 0
         for token in tokens:
-            title = (token.startswith('"') and token.endswith('"')) or (
-                token.startswith("{") and token.endswith("}")
-            )
+            title = is_title(token)
+            interleaved = coords < 2 and (not named or has_coordinate_token)
             if title:
-                message = "title before two marker coordinates" if coords < 2 else None
+                message = "title before two marker coordinates" if interleaved else None
             elif "=" in token:
                 key = token.split("=", 1)[0]
                 message = (
                     f"new marker key {key!r}"
                     if key in MARKER_V2_KEYS
-                    else ("option before two marker coordinates" if coords < 2 else None)
+                    else ("option before two marker coordinates" if interleaved else None)
                 )
             else:
                 coords += 1
                 message = None
-            if message and len(issues) < MAX_DIAGNOSTICS:
-                issues.append((MARKERS_V2, f"layers.{field}", relative, line, message))
-    return tuple(issues)
+            if message:
+                flag(MARKERS_V2, line, message)
+    return tuple(item for issues in by_feature.values() for item in issues)
 
 
 def marker_paths_from_document(document):
@@ -354,8 +378,10 @@ def snapshot(root, paths, annotation_paths=()):
                 if field in ("markers", "optional_markers")
                 else _arc_scan(raw, path, field)
             )
-            if new and not any(item[0] == new[0][0] for item in v2):
-                v2.extend(new)
+            # Bound diagnostics per feature, never let one feature or one
+            # prolific file suppress a different requested capability.
+            existing = {item[0] for item in v2}
+            v2.extend(item for item in new if item[0] not in existing)
     return RecordSnapshot(paths, tuple(files), has_rows, tuple(issues), annotation_paths, tuple(v2))
 
 

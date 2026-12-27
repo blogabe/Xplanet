@@ -10,6 +10,7 @@ from configurator.satellite_record_requirements import (
     SATELLITES_V2,
     ARCS_V2,
     MARKERS_V2,
+    MARKER_BODY_POSITION,
     _marker_scan,
     _satellite_scan,
     _arc_scan,
@@ -99,9 +100,34 @@ class LexicalTests(unittest.TestCase):
                     b'1 2 {radius=1 # lang=fr} color="red" # max_radius=5', "marker", field
                 )
             )
+            self.assertEqual(
+                _marker_scan(b'1 2 "" position=mars', "marker", field)[0][0], MARKER_BODY_POSITION
+            )
+
+    def test_named_position_has_independent_capability_and_unhidden_late_request(self):
+        for field in ("markers", "optional_markers"):
+            self.assertFalse(_marker_scan(b'1 2 "" position=pixel # position=Sun', "marker", field))
             self.assertFalse(
-                _marker_scan(b'1 2 "" position=mars', "marker", field)
-            )  # native rejects named-body position
+                _marker_scan(b"1 2 {position=Sun # note} position=absolute", "marker", field)
+            )
+            for row in (
+                b"position=Sun {}",
+                b"{} position=mars",
+                b"position=random",
+                b"1 2 position=Earth",
+            ):
+                self.assertIn(
+                    MARKER_BODY_POSITION, {r[0] for r in _marker_scan(row, "marker", field)}
+                )
+            self.assertEqual(
+                {
+                    r[0]
+                    for r in _marker_scan(
+                        b"1 2 radius=1\n" * 20 + b"position=Sun {}", "marker", field
+                    )
+                },
+                {MARKERS_V2, MARKER_BODY_POSITION},
+            )
 
 
 class SessionTests(unittest.IsolatedAsyncioTestCase):
@@ -246,6 +272,33 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
                 marker.unlink()
                 if field == "optional_markers":
                     self.assertTrue((await s.validate(draft))[0])
+
+    async def test_named_body_gate_is_separate_from_marker_v2(self):
+        marker = self.root / "markers/test"
+        marker.parent.mkdir()
+        marker.write_bytes(b"position=Sun {}\n")
+        draft = DEFAULT_TOML_SOURCE + '\n[layers]\nmarkers=["markers/test"]\n'
+        preceding = [CAPABILITY, SATELLITES_V2, ARCS_V2, MARKERS_V2]
+        for features in (preceding, preceding + [MARKER_BODY_POSITION]):
+            session = self.session(features=features)
+            valid, entries = await session.validate(draft)
+            if MARKER_BODY_POSITION in features:
+                self.assertTrue(valid)
+                self.assertTrue((await session.preview(draft)).path.is_file())
+            else:
+                self.assertFalse(valid)
+                self.assertIn(MARKER_BODY_POSITION, entries[0]["message"])
+                with self.assertRaisesRegex(ValueError, MARKER_BODY_POSITION):
+                    await session.preview(draft)
+                with self.assertRaisesRegex(ValueError, MARKER_BODY_POSITION):
+                    await session.export_sequence(
+                        draft,
+                        self.root / "frames",
+                        start="2026-12-05T00:00:00Z",
+                        end="2026-12-05T00:01:00Z",
+                        step=60,
+                    )
+                self.assertFalse((self.root / "frames").exists())
 
     async def test_integrated_map_requirements_are_separate_from_record_diagnostics(self):
         from configurator.scene_features import (

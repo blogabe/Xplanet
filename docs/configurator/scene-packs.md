@@ -196,6 +196,8 @@ Satellite v2 aliases, brace titles, or reordered titles/settings require
 `records.satellites.v2`; ground/sky arc alias and interleaved coordinates/settings
 require `records.arcs.v2`. Marker radius and language fields or interleaved
 marker title/options and coordinates require `records.markers.v2`. `lang`
-remains explicitly not applied, and named-body `position` remains unsupported.
+remains explicitly not applied. Named-body `position` requires
+`records.markers.body_position.v1`; native validation checks body, coordinate,
+and light-time constraints.
 A diagnostic-only renderer is refused before
 certification, import, or preview; native validation remains authoritative.

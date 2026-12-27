@@ -9,6 +9,7 @@ from .satellite_record_requirements import (
     SATELLITES_V2,
     ARCS_V2,
     MARKERS_V2,
+    MARKER_BODY_POSITION,
     paths_from_document,
     arc_paths_from_document,
     marker_paths_from_document,
@@ -24,6 +25,7 @@ KNOWN_SCENE_FEATURES = (
     SATELLITES_V2,
     ARCS_V2,
     MARKERS_V2,
+    MARKER_BODY_POSITION,
     "dependencies.native.v1",
 )
 

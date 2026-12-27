@@ -182,6 +182,7 @@ def check_native_dependency_pack(renderer, scratch, env):
     features = capabilities.get("scene_features", [])
     v2 = {"records.satellites.v2", "records.arcs.v2"}.issubset(features)
     marker_v2 = "records.markers.v2" in features
+    named_marker = "records.markers.body_position.v1" in features
     selector.write_text(
         '{} image=sat.png circle=5 arc_thickness=2 123456 trail={ground,-5,10,2}\n'
         if v2 else '123456 "" image=sat.png trail={ground,-5,10,2}\n', encoding="utf-8",
@@ -193,7 +194,7 @@ def check_native_dependency_pack(renderer, scratch, env):
     if marker_v2:
         (project / "markers").mkdir()
         marker = project / "markers/test"
-        marker.write_text("{} 1 radius=1 2 min_radius_for_markers=0 max_radius=100 lang=fr\n", encoding="utf-8")
+        marker.write_text("{} 1 radius=1 2 min_radius_for_markers=0 max_radius=100 lang=fr\n" + ("position=Sun {} color=red\n" if named_marker else ""), encoding="utf-8")
     catalog = project / "satellites/test.omm.csv"
     catalog.write_text(
         "OBJECT_NAME,NORAD_CAT_ID,EPOCH,MEAN_MOTION,ECCENTRICITY,INCLINATION,RA_OF_ASC_NODE,"
@@ -251,7 +252,7 @@ def check_native_dependency_pack(renderer, scratch, env):
         cwd=project, env=env, capture_output=True, timeout=60, check=False,
     )
     require(result.returncode != 0 and not refused.exists(), "shadowed native companion did not refuse")
-    print("PASS: native-certified six-digit OMM/icon pack, exact scene/pixels, TLE-shadow refusal" + ("; satellite and arc v2 grammar" if v2 else "") + ("; marker v2 grammar" if marker_v2 else ""))
+    print("PASS: native-certified six-digit OMM/icon pack, exact scene/pixels, TLE-shadow refusal" + ("; satellite and arc v2 grammar" if v2 else "") + ("; marker v2 grammar" if marker_v2 else "") + ("; named-body marker" if named_marker else ""))
 
 
 def check(launcher, renderer, zsh, reference=None, require_toml_runtime=False, require_replay=False):
