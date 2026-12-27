@@ -7,6 +7,10 @@ import unittest
 from configurator.declarative import DEFAULT_TOML_SOURCE, DEFAULT_SOURCE, SceneSession
 from configurator.satellite_record_requirements import (
     CAPABILITY,
+    SATELLITES_V2,
+    ARCS_V2,
+    _satellite_scan,
+    _arc_scan,
     LEGACY_WARNING,
     lexical_requirements,
     snapshot,
@@ -40,6 +44,37 @@ class LexicalTests(unittest.TestCase):
                 self.assertTrue(has_rows)
                 self.assertEqual(issues[0][:2], ("satellites/test", 2))
                 self.assertIn(text, " ".join(message for _, _, message in issues))
+
+    def test_v2_triggers_not_confused_with_values_and_late_diagnostics(self):
+        rows = (
+            b'"" 25544',
+            b"{name # comment} 25544",
+            b"color=red 25544",
+            b"25544 circle=0",
+            b"25544 arc_thickness=2",
+        )
+        for row in rows:
+            with self.subTest(row=row):
+                _, _, issues = _satellite_scan(b"# comment\n" + row, "sat")
+                self.assertEqual(issues[0][:4], (SATELLITES_V2, "layers.satellites", "sat", 2))
+        self.assertFalse(
+            _satellite_scan(
+                b'25544 "circle=0 # text" trail={orbit,-30,30,5} altcirc=5 altcirc=7 # arc_thickness=2\n',
+                "sat",
+            )[2]
+        )
+        self.assertTrue(
+            _satellite_scan(b"25544 unknown=1\n" * 8193 + b"25544 circle=0\n", "sat")[2]
+        )
+        self.assertFalse(
+            _arc_scan(b'1 2 3 4 color="x#arc_thickness=1" # arc_thickness=2', "arc", "arcs")
+        )
+        for field in ("arcs", "sky_arcs"):
+            for row in (b"1 2 3 4 arc_thickness=1", b"1 color=red 2 3 4", b"radius=1 1 2 3 4"):
+                self.assertEqual(
+                    _arc_scan(b"# header\n" + row, "arc", field)[0][:4],
+                    (ARCS_V2, "layers." + field, "arc", 2),
+                )
 
 
 class SessionTests(unittest.IsolatedAsyncioTestCase):
@@ -92,11 +127,62 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_new_diagnostics_renderer_remains_authority(self):
         s = self.session(features=[CAPABILITY])
-        self.source.write_bytes(b"25544 circle=0\n")
+        self.source.write_bytes(b"25544 unknown=0\n")
         # The stub accepts this source. Real candidate validation warns, not
         # rejected by lexical preflight, and parses values natively.
         self.assertEqual(await s.validate(self.t), (True, []))
         self.assertTrue((await s.preview(self.t)).path.is_file())
+
+    async def test_v1_only_refuses_satellite_v2_and_v2_accepts(self):
+        for row in (
+            b"25544 circle=0",
+            b"25544 arc_thickness=2",
+            b"{ISS # title} 25544",
+            b'"" 25544',
+        ):
+            with self.subTest(row=row):
+                self.source.write_bytes(row + b"\n")
+                for features in (None, [CAPABILITY], [CAPABILITY, SATELLITES_V2]):
+                    s = self.session(features=features)
+                    valid, entries = await s.validate(self.t)
+                    if features and SATELLITES_V2 in features:
+                        self.assertTrue(valid)
+                        self.assertTrue((await s.preview(self.t)).path.is_file())
+                    else:
+                        self.assertFalse(valid)
+                        self.assertIn(SATELLITES_V2, entries[0]["message"])
+                        with self.assertRaisesRegex(ValueError, SATELLITES_V2):
+                            await s.preview(self.t)
+
+    async def test_arc_v2_gate_and_sequence_preflight(self):
+        arc = self.root / "arcs" / "test"
+        arc.parent.mkdir()
+        for field in ("arcs", "sky_arcs"):
+            draft = DEFAULT_TOML_SOURCE + f'\n[layers]\n{field} = ["arcs/test"]\n'
+            for features in ([CAPABILITY], [CAPABILITY, ARCS_V2]):
+                s = self.session(features=features)
+                arc.write_bytes(b"1 2 3 4 thickness=2\n")
+                self.assertTrue((await s.validate(draft))[0])
+                arc.write_bytes(b"# header\n1 2 arc_thickness=2 3 4\n")
+                valid, entries = await s.validate(draft)
+                if ARCS_V2 in features:
+                    self.assertTrue(valid)
+                    self.assertTrue((await s.preview(draft)).path.is_file())
+                else:
+                    self.assertFalse(valid)
+                    self.assertEqual(entries[0]["field"], "layers." + field)
+                    self.assertEqual(entries[0]["line"], 2)
+                    with self.assertRaisesRegex(ValueError, ARCS_V2):
+                        await s.preview(draft)
+                    with self.assertRaisesRegex(ValueError, ARCS_V2):
+                        await s.export_sequence(
+                            draft,
+                            self.root / "frames",
+                            start="2026-12-05T00:00:00Z",
+                            end="2026-12-05T00:01:00Z",
+                            step=60,
+                        )
+                    self.assertFalse((self.root / "frames").exists())
 
     async def test_integrated_map_requirements_are_separate_from_record_diagnostics(self):
         from configurator.scene_features import (
@@ -122,7 +208,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         self.source.write_bytes(b"25544 circle=0\n")
         ok, entries = await s.validate(draft)
         self.assertFalse(ok)
-        self.assertIn(CAPABILITY, entries[0]["message"])
+        self.assertIn(SATELLITES_V2, entries[0]["message"])
         s2 = self.session(features=[CAPABILITY])
         ok, entries = await s2.validate(draft)
         self.assertFalse(ok)
@@ -161,6 +247,15 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
                 step=60,
             )
         self.assertFalse((self.root / "frames").exists())
+
+    def test_absent_arc_is_stamped_and_native_diagnostics_remain_authoritative(self):
+        path = self.root / "arcs" / "unpublished"
+        records = snapshot(self.root, (), (("arcs", "arcs/unpublished"),))
+        records.verify(self.root)
+        path.parent.mkdir()
+        path.write_bytes(b"1 2 arc_thickness=2 3 4\n")
+        with self.assertRaisesRegex(ValueError, "changed"):
+            records.verify(self.root)
 
     def test_path_escape_symlink_and_companion_shadow(self):
         first = snapshot(self.root, ("satellites/test",))

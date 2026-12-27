@@ -179,7 +179,16 @@ def check_native_dependency_pack(renderer, scratch, env):
     (project / "satellites").mkdir(parents=True)
     (project / "images").mkdir()
     selector = project / "satellites/test"
-    selector.write_text('123456 "" image=sat.png trail={ground,-5,10,2}\n', encoding="utf-8")
+    features = capabilities.get("scene_features", [])
+    v2 = {"records.satellites.v2", "records.arcs.v2"}.issubset(features)
+    selector.write_text(
+        '{} image=sat.png circle=5 arc_thickness=2 123456 trail={ground,-5,10,2}\n'
+        if v2 else '123456 "" image=sat.png trail={ground,-5,10,2}\n', encoding="utf-8",
+    )
+    if v2:
+        (project / "arcs").mkdir()
+        ground_arc = project / "arcs/test"
+        ground_arc.write_text('1 2 arc_thickness=2 3 4 color=red\n', encoding="utf-8")
     catalog = project / "satellites/test.omm.csv"
     catalog.write_text(
         "OBJECT_NAME,NORAD_CAT_ID,EPOCH,MEAN_MOTION,ECCENTRICITY,INCLINATION,RA_OF_ASC_NODE,"
@@ -194,9 +203,10 @@ def check_native_dependency_pack(renderer, scratch, env):
         "schema_version=1\n[camera]\nbody='earth'\nprojection='rectangular'\n"
         "[clock]\nutc='2004-01-05T12:40:00Z'\n[maps]\nsolid_rgb=[0,0,48]\n"
         "[layers]\nstar_frequency=0\nsatellites=['satellites/test']\n"
-        f"[output]\nwidth={WIDTH}\nheight={HEIGHT}\n", encoding="utf-8",
+        + ("arcs=['arcs/test']\n" if v2 else "")
+        + f"[output]\nwidth={WIDTH}\nheight={HEIGHT}\n", encoding="utf-8",
     )
-    paths = (selector, catalog, icon)
+    paths = (selector, catalog, icon, ground_arc) if v2 else (selector, catalog, icon)
     approvals = project / "approvals.json"
     approvals.write_text(json.dumps({
         path.relative_to(project).as_posix(): {
@@ -233,7 +243,7 @@ def check_native_dependency_pack(renderer, scratch, env):
         cwd=project, env=env, capture_output=True, timeout=60, check=False,
     )
     require(result.returncode != 0 and not refused.exists(), "shadowed native companion did not refuse")
-    print("PASS: native-certified six-digit OMM/icon pack, exact scene/pixels, TLE-shadow refusal")
+    print("PASS: native-certified six-digit OMM/icon pack, exact scene/pixels, TLE-shadow refusal" + ("; satellite and arc v2 grammar" if v2 else ""))
 
 
 def check(launcher, renderer, zsh, reference=None, require_toml_runtime=False, require_replay=False):

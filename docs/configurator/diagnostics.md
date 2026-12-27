@@ -101,11 +101,14 @@ The stable ID `records.satellites.diagnostics.v1` advertises located native
 satellite-row diagnostics, **not** support for every legacy setting. The
 launcher scans explicit `layers.satellites` files for a conservative lexical
 subset of published 2.2.4 (9cd1a39), with quoted names, braced values, and
-comments recognized as token boundaries. New or unknown keys (including
-`circle` and `arc_thickness`), brace titles, ignored `trail_output`, and
-ambiguous token order need a renderer that advertises the ID. An older
-binary is refused with the selector file and line; a diagnostics-capable
-renderer owns the warnings or errors. No field value, orbit geometry,
+comments recognized as token boundaries. Unknown keys, ignored `trail_output`, and ambiguous malformed syntax
+need a renderer that advertises the diagnostics ID. Explicit v2 syntax
+(`circle`, `arc_thickness`, brace titles, title/setting before catalog ID)
+requires the separate `records.satellites.v2` ID: diagnostics alone are
+not evidence that the option is applied. The ordinary and sky arc tables
+use `records.arcs.v2` for `arc_thickness` or options interleaved before
+the four endpoint coordinates. Older binaries are refused with file and
+line. The renderer owns the actual warnings, errors, and values. No field value, orbit geometry,
 or satellite propagation is interpreted in the launcher.
 
 Baseline-shaped records can still be validated or previewed on older
@@ -118,8 +121,11 @@ trust. For a single Validate/Preview, check selector and adjacent `.tle`/
 operation. Concurrent changes refuse the result and require a retry.
 Preflight is limited to 16 selectors, 4 MiB each, 16 MiB per companion,
 and 64 MiB total, with no linked inputs; unsupported lexical rows use the
-baseline limits of 8,192 lines and 511 bytes per row. Only up to 16 located
-lexical findings are shown. This is a local race check, not a persistent
+baseline limits of 8,192 lines and 511 bytes per row. The scanner still
+checks later rows within the bounded file for explicit v2 syntax; the
+16-finding diagnostic cap cannot hide a requested feature. Arc inputs
+are included in the same file-identity bracket (4 MiB per ground arc
+file or 512 KiB per sky arc file). This is a local race check, not a persistent
 receipt or an immutable asset snapshot.
 
 New desktop reviews/approvals, timeline sequence exports, old scene pack

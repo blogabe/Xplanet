@@ -190,3 +190,9 @@ installed by these local operations.
 Offline replay bundles, timeline sequence exports, and new reviewed
 desktop approvals involving satellite selectors remain refused pending
 their separate native dependency and managed-producer contracts.
+
+Native dependency certification does not imply support for every record grammar.
+Satellite v2 aliases, brace titles, or reordered titles/settings require
+`records.satellites.v2`; ground/sky arc alias and interleaved coordinates/settings
+require `records.arcs.v2`. A diagnostic-only renderer is refused before
+certification, import, or preview; native validation remains authoritative.

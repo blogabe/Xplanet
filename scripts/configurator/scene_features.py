@@ -4,12 +4,25 @@ import json
 from pathlib import Path
 import tomllib
 
-from .satellite_record_requirements import CAPABILITY, paths_from_document, refuse_unbound_records
+from .satellite_record_requirements import (
+    CAPABILITY,
+    SATELLITES_V2,
+    ARCS_V2,
+    paths_from_document,
+    arc_paths_from_document,
+    refuse_unbound_records,
+)
 
 # Stable wire capability IDs. A wildcard walks one table key for per-body
 # feature declarations; no values are validated or inferred here.
 FEATURE_PATHS = ("maps.quality", "maps.bounds_deg", "maps.bounds_fallback_rgb", "maps.cloud_ssec")
-KNOWN_SCENE_FEATURES = (*FEATURE_PATHS, CAPABILITY, "dependencies.native.v1")
+KNOWN_SCENE_FEATURES = (
+    *FEATURE_PATHS,
+    CAPABILITY,
+    SATELLITES_V2,
+    ARCS_V2,
+    "dependencies.native.v1",
+)
 
 
 def _contains(value, keys):
@@ -39,6 +52,10 @@ def required_scene_features(source, path):
 
 def satellite_paths(source, path):
     return paths_from_document(scene_document(source, path))
+
+
+def arc_paths(source, path):
+    return arc_paths_from_document(scene_document(source, path))
 
 
 def refuse_satellite_transport(source, path, transport):

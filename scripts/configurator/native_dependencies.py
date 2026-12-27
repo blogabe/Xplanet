@@ -10,7 +10,13 @@ import sys
 
 from .exchange import unique_object
 from .resources import BoundedLog, binary_signature, verified_identity, renderer_environment, safe
-from .scene_features import advertised_scene_features, require_scene_features
+from .scene_features import (
+    advertised_scene_features,
+    require_scene_features,
+    satellite_paths,
+    arc_paths,
+)
+from .satellite_record_requirements import snapshot
 
 CAPABILITY = "dependencies.native.v1"
 ENTRY_LIMIT = 4096
@@ -139,7 +145,8 @@ class Inspector:
         self.stamp, self.digest = binary_signature(self.binary)
         report = asyncio.run(probe(self.binary, machine_only=True))
         self.verify_binary()
-        require_scene_features((CAPABILITY,), advertised_scene_features(report, (CAPABILITY,)))
+        self.features = advertised_scene_features(report, (CAPABILITY,))
+        require_scene_features((CAPABILITY,), self.features)
 
     def verify_binary(self):
         self.stamp = verified_identity(self.binary, self.stamp, self.digest)
@@ -206,12 +213,15 @@ class Inspector:
         before, stamp = read_file(scene, SOURCE_LIMIT)
         if before != source or (expected_identity is not None and stamp != expected_identity):
             raise ValueError("Authored source changed before native dependency inspection.")
+        records = snapshot(root, satellite_paths(source, scene), arc_paths(source, scene))
+        records.require(self.features)
         self.verify_binary()
         report = parse_report(asyncio.run(self._invoke(scene, root, "--scene-dependencies-v1")))
         self.verify_binary()
         after, final_stamp = read_file(scene, SOURCE_LIMIT)
         if after != source or final_stamp != stamp:
             raise ValueError("Authored source changed during native dependency inspection.")
+        records.verify(root)
         return report
 
     def validate_stage(self, scene, root, source):
@@ -221,6 +231,8 @@ class Inspector:
         before, stamp = read_file(scene, SOURCE_LIMIT)
         if before != source:
             raise ValueError("Staged source changed before native validation.")
+        records = snapshot(root, satellite_paths(source, scene), arc_paths(source, scene))
+        records.require(self.features)
         self.verify_binary()
         raw = asyncio.run(self._invoke(scene, root, "--validate"))
         self.verify_binary()
@@ -245,6 +257,7 @@ class Inspector:
             raise ValueError(
                 "Renderer did not return a valid native staged-scene report."
             ) from None
+        records.verify(root)
         warnings = [item for item in result["diagnostics"] if item.get("severity") == "warning"]
         for item in warnings[:16]:
             message = (

@@ -237,6 +237,34 @@ class NativePackTests(unittest.TestCase):
                 self.source, self.root / "legacy.zip", provenance=self.provenance
             )
 
+    def test_native_v1_only_cannot_certify_recognized_v2_syntax(self):
+        selector = self.project / "satellites/iss"
+        selector.write_bytes(
+            b"{Synthetic # title} 123456 image=sat.png font=test.ttf circle=0 arc_thickness=2\n"
+        )
+        self.approvals["satellites/iss"]["sha256"] = digest(selector.read_bytes())
+        self.provenance.write_bytes(encode(self.approvals))
+        from configurator.satellite_record_requirements import CAPABILITY, SATELLITES_V2
+
+        v1 = {**CAPS, "scene_features": [*CAPS["scene_features"], CAPABILITY]}
+        self._renderer(capabilities=v1)
+        with self.assertRaisesRegex(ValueError, SATELLITES_V2):
+            self._export()
+        self.assertFalse(self.archive.exists())
+        self._renderer(
+            capabilities={**v1, "scene_features": [*v1["scene_features"], SATELLITES_V2]}
+        )
+        self._export()
+        self._renderer(capabilities=v1)
+        for mode, name in (
+            (scene_pack.import_pack, "v1-import"),
+            (scene_pack.preview_pack, "v1.png"),
+        ):
+            dest = self.root / name
+            with self.assertRaisesRegex(ValueError, SATELLITES_V2):
+                mode(self.archive, dest, renderer=self.renderer)
+            self.assertFalse(dest.exists())
+
     def test_exact_approval_missing_extra_and_asset_replacement(self):
         for change in ("missing", "extra", "replace"):
             approvals = dict(self.approvals)

@@ -252,7 +252,7 @@ async def scene_status(report, args):
     # Native record diagnostics are authoritative. For older renderers the
     # same bounded lexical preflight applies to read-only desktop diagnostics.
     from .declarative import read_scene_source
-    from .scene_features import advertised_scene_features, satellite_paths
+    from .scene_features import advertised_scene_features, satellite_paths, arc_paths
     from .satellite_record_requirements import (
         CAPABILITY,
         LEGACY_WARNING,
@@ -265,11 +265,15 @@ async def scene_status(report, args):
         source_path = Path(args.scene)
         source = read_scene_source(source_path).encode("utf-8")
         paths = satellite_paths(source, source_path)
-        records = snapshot(Path(args.scene_root).resolve(), paths)
-        if records.has_rows:
+        arcs = arc_paths(source, source_path)
+        records = snapshot(Path(args.scene_root).resolve(), paths, arcs)
+        if records.has_rows or records.required_features:
             machine = await probe(report.renderer, machine_only=True)
-            features = advertised_scene_features(machine, (CAPABILITY,))
-            legacy_records = CAPABILITY not in features
+            features = advertised_scene_features(
+                machine, (*records.required_features, *((CAPABILITY,) if records.has_rows else ()))
+            )
+            records.require(features)
+            legacy_records = records.has_rows and CAPABILITY not in features
             if legacy_records and records.issues:
                 raise SatelliteDiagnosticsRequired(records.issues)
             records.verify(Path(args.scene_root).resolve())
@@ -283,7 +287,7 @@ async def scene_status(report, args):
     )
     raw, _, truncated = output.excerpt()
     try:
-        if paths:
+        if paths or arcs:
             records.verify(Path(args.scene_root).resolve())
             if source != read_scene_source(source_path).encode("utf-8"):
                 raise ValueError("Scene changed during satellite validation; retry.")

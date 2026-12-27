@@ -29,12 +29,14 @@ from .scene_features import (
     require_scene_features,
     refuse_satellite_transport,
     satellite_paths,
+    arc_paths,
     UnsupportedSceneFeatures,
 )
 from .satellite_record_requirements import (
     CAPABILITY as SATELLITE_DIAGNOSTICS,
     LEGACY_WARNING,
     SatelliteDiagnosticsRequired,
+    RecordFeaturesRequired,
     snapshot as satellite_snapshot,
 )
 from .workspace import Workspace, renderer_path
@@ -303,6 +305,8 @@ class SceneSession:
         required = required_scene_features(src, self.anchor)
         needs_record_probe = records is not None and records.has_rows
         probe_for = (*required, SATELLITE_DIAGNOSTICS) if needs_record_probe else required
+        if records is not None:
+            probe_for = (*probe_for, *records.required_features)
         if not probe_for:
             return False
         key = (binary, stamp[:4], digest)
@@ -316,6 +320,8 @@ class SceneSession:
         else:
             advertised = self._scene_capability_cache[1]
         require_scene_features(required, advertised)
+        if records is not None:
+            records.require(advertised)
         legacy = needs_record_probe and SATELLITE_DIAGNOSTICS not in advertised
         if legacy and records.issues:
             raise SatelliteDiagnosticsRequired(records.issues)
@@ -343,11 +349,12 @@ class SceneSession:
             stamp, digest = await self.workspace.owned_io.run(binary_signature, binary)
             asset_root = self.project_root or self.anchor.parent
             paths = satellite_paths(src, self.anchor)
-            records = await self.workspace.owned_io.run(satellite_snapshot, asset_root, paths)
+            arcs = arc_paths(src, self.anchor)
+            records = await self.workspace.owned_io.run(satellite_snapshot, asset_root, paths, arcs)
             legacy_satellites = await self._check_scene_features(
                 src, binary, stamp, digest, env, timeout=timeout, records=records
             )
-            if paths:
+            if paths or arcs:
                 await self.workspace.owned_io.run(records.verify, asset_root)
             invocation = [
                 str(binary),
@@ -370,7 +377,7 @@ class SceneSession:
             except asyncio.TimeoutError as exc:
                 raise ValueError(f"Renderer exceeded its {timeout:g}-second wait budget.") from exc
             await self.workspace.owned_io.run(verified_identity, binary, stamp, digest)
-            if paths:
+            if paths or arcs:
                 await self.workspace.owned_io.run(records.verify, asset_root)
             details = log.ending()
             if legacy_satellites:
@@ -385,6 +392,18 @@ class SceneSession:
             code, raw, details, legacy_satellites = await self._invoke(
                 text, validate=True, timeout=timeout
             )
+        except RecordFeaturesRequired as exc:
+            return False, [
+                {
+                    "severity": "error",
+                    "code": "renderer_capability",
+                    "field": field,
+                    "path": path,
+                    "line": line,
+                    "message": f"{message}; requires {capability}.",
+                }
+                for capability, field, path, line, message in exc.issues
+            ]
         except SatelliteDiagnosticsRequired as exc:
             return False, [
                 {
@@ -529,7 +548,14 @@ class SceneSession:
         self.workspace.operation = "sequence export"
         try:
             stamp, digest = await self.workspace.owned_io.run(binary_signature, binary)
-            await self._check_scene_features(data, binary, stamp, digest, env, timeout=timeout)
+            asset_root = self.project_root or self.anchor.parent
+            arcs = arc_paths(data, self.anchor)
+            records = await self.workspace.owned_io.run(satellite_snapshot, asset_root, (), arcs)
+            await self._check_scene_features(
+                data, binary, stamp, digest, env, timeout=timeout, records=records
+            )
+            if arcs:
+                await self.workspace.owned_io.run(records.verify, asset_root)
             log = BoundedLog()
             try:
                 code = await self.workspace._run_child(
@@ -546,6 +572,8 @@ class SceneSession:
                     "Sequence exceeded its wait budget. Check the output for partial frames."
                 ) from exc
             await self.workspace.owned_io.run(verified_identity, binary, stamp, digest)
+            if arcs:
+                await self.workspace.owned_io.run(records.verify, asset_root)
             if code != 0:
                 detail = safe(log.ending())
                 if "expected --scene file" in detail.lower():
