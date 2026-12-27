@@ -161,7 +161,429 @@ async def check_replay(launcher, renderer, scene, project, destination):
         sys.path.pop(0)
 
 
-def check(launcher, renderer, zsh, reference=None, require_toml_runtime=False, require_replay=False):
+def check_native_dependency_pack(renderer, scratch, env):
+    """Use the native inspector only when the selected renderer advertises it."""
+    probed = subprocess.run(
+        [str(renderer), "--capabilities"], cwd=scratch, env=env,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=10, check=False,
+    )
+    if probed.returncode != 0:
+        return
+    try:
+        capabilities = json.loads(probed.stdout)
+    except ValueError:
+        return
+    if "dependencies.native.v1" not in capabilities.get("scene_features", []):
+        return
+    project = scratch / "native-pack-project"
+    (project / "satellites").mkdir(parents=True)
+    (project / "images").mkdir()
+    selector = project / "satellites/test"
+    features = capabilities.get("scene_features", [])
+    v2 = {"records.satellites.v2", "records.arcs.v2"}.issubset(features)
+    marker_v2 = "records.markers.v2" in features
+    named_marker = "records.markers.body_position.v1" in features
+    selector.write_text(
+        '{} image=sat.png circle=5 arc_thickness=2 123456 trail={ground,-5,10,2}\n'
+        if v2 else '123456 "" image=sat.png trail={ground,-5,10,2}\n', encoding="utf-8",
+    )
+    if v2:
+        (project / "arcs").mkdir()
+        ground_arc = project / "arcs/test"
+        ground_arc.write_text('1 2 arc_thickness=2 3 4 color=red\n', encoding="utf-8")
+    if marker_v2:
+        (project / "markers").mkdir()
+        marker = project / "markers/test"
+        marker.write_text("{} 1 radius=1 2 min_radius_for_markers=0 max_radius=100 lang=fr\n" + ("position=Sun {} color=red\n" if named_marker else ""), encoding="utf-8")
+    catalog = project / "satellites/test.omm.csv"
+    catalog.write_text(
+        "OBJECT_NAME,NORAD_CAT_ID,EPOCH,MEAN_MOTION,ECCENTRICITY,INCLINATION,RA_OF_ASC_NODE,"
+        "ARG_OF_PERICENTER,MEAN_ANOMALY,BSTAR,MEAN_MOTION_DOT,MEAN_MOTION_DDOT\n"
+        "Synthetic,123456,2004-01-05T12:40:00Z,15.66405366,0.0006431,51.6297,78.4979,"
+        "344.6528,179.5204,0,0,0\n", encoding="utf-8",
+    )
+    icon = project / "images/sat.png"
+    icon.write_bytes(png_fixture())
+    source = project / "input.toml"
+    source.write_text(
+        "schema_version=1\n[camera]\nbody='earth'\nprojection='rectangular'\n"
+        "[clock]\nutc='2004-01-05T12:40:00Z'\n[maps]\nsolid_rgb=[0,0,48]\n"
+        "[layers]\nstar_frequency=0\nsatellites=['satellites/test']\n"
+        + ("arcs=['arcs/test']\n" if v2 else "")
+        + ("markers=['markers/test']\n" if marker_v2 else "")
+        + f"[output]\nwidth={WIDTH}\nheight={HEIGHT}\n", encoding="utf-8",
+    )
+    paths = (selector, catalog, icon, ground_arc) if v2 else (selector, catalog, icon)
+    if marker_v2:
+        paths += (marker,)
+    approvals = project / "approvals.json"
+    approvals.write_text(json.dumps({
+        path.relative_to(project).as_posix(): {
+            "redistribution_confirmed": True, "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+            "source": "Synthetic test asset", "license": "CC0-1.0",
+        } for path in paths
+    }), encoding="utf-8")
+    command = [sys.executable, "-B", "-m", "configurator.scene_pack"]
+    archive = scratch / "native-satellite.zip"
+    export = [*command, "--export", source, "--renderer", renderer, "--provenance", approvals]
+    run([*export, "--destination", archive], project, env)
+    manifest = json.loads(run([*command, "--inspect", archive], project, env))
+    require(manifest["version"] == 4 and set(manifest["assets"]) == {
+        p.relative_to(project).as_posix() for p in paths
+    }, "native pack omitted or added a selected dependency")
+    restored = scratch / "native-import"
+    run([*command, "--import", archive, "--renderer", renderer, "--destination", restored], project, env)
+    require((restored / "scene.toml").read_bytes() == source.read_bytes(), "native pack changed source bytes")
+    for path in paths:
+        require((restored / path.relative_to(project)).read_bytes() == path.read_bytes(), "native pack changed dependency bytes")
+    preview = scratch / "native-preview.png"
+    run([*command, "--preview-pack", archive, "--renderer", renderer, "--destination", preview], project, env)
+    expected = run([renderer, "--scene", source, "--project-root", project, "--output", "-"], project, env)
+    require(rgb_from_png(preview.read_bytes()) == rgb_from_png(expected), "native pack changed rendered pixels")
+    # Native-certified offline replay uses the same exact asset set but
+    # retains an ordinary directory and rechecks every individual frame.
+    replay = [sys.executable, "-B", "-m", "configurator.replay_bundle"]
+    replay_root = scratch / "native-replay"
+    choices = [item for path in paths for item in ("--asset", path.relative_to(project).as_posix())]
+    run([*replay, "pack", "--root", project, "--scene", source.name, *choices, "--output", replay_root, "--renderer", renderer], project, env)
+    run([*replay, "verify", replay_root, "--renderer", renderer], project, env)
+    replay_frame = scratch / "certified-replay.png"
+    replay_start = "2004-01-05T12:40:00Z"
+    run([*replay, "render", replay_root, "--renderer", renderer, "--output", replay_frame, "--start", replay_start, "--frame", replay_start], project, env)
+    original_frame = run([renderer, "--scene", source, "--project-root", project, "--replay-frame", replay_start, replay_start, "--output", "-"], project, env)
+    require(rgb_from_png(replay_frame.read_bytes()) == rgb_from_png(original_frame), "certified replay changed exact frame pixels")
+    replay_frames = scratch / "certified-sequence"
+    run([*replay, "render-sequence", replay_root, "--renderer", renderer, "--output", replay_frames, "--start", replay_start, "--end", "2004-01-05T12:41:00Z", "--step", "60"], project, env)
+    require(set(p.name for p in replay_frames.iterdir()) == {"frame-00001.png", "frame-00002.png", "index.tsv"}, "certified sequence is incomplete")
+    require(rgb_from_png((replay_frames / "frame-00001.png").read_bytes()) == rgb_from_png(original_frame), "certified sequence changed exact first-frame pixels")
+    print("PASS: native-certified offline replay exact selected inputs, one frame and checked sequence")
+    if "handoff.native_dependencies.v2" in features:
+        # The same archived inputs can be explicitly reviewed for a static
+        # desktop; no desktop service or producer is started by this operation.
+        from unittest.mock import patch
+
+        sys.path.insert(0, str(ROOT / "scripts"))
+        try:
+            from configurator import toml_handoff
+
+            (project / "config").mkdir()
+            (project / "config/xplanet.toml").write_bytes(source.read_bytes())
+            with patch("configurator.toml_handoff.current_renderer", return_value=renderer):
+                receipt = asyncio.run(toml_handoff.build_review(project, source))
+                value = toml_handoff.read_record(receipt)
+                require(value["schema"] == 4 and value["dependencies"]["count"] >= len(paths), "static review did not bind native dependencies")
+                toml_handoff.switch(project, receipt, "custom")
+                require(toml_handoff.native("verify", project, renderer) == (str(source) + "\n").encode(), "selected static receipt did not verify")
+                former = icon.read_bytes()
+                icon.write_bytes(former + b"changed")
+                try:
+                    toml_handoff.native("verify", project, renderer)
+                except ValueError:
+                    pass
+                else:
+                    raise RuntimeError("stale nested icon was accepted by schema-4 receipt")
+                finally:
+                    icon.write_bytes(former)
+                require((project / "config/desktop-v2.scene").read_bytes() == receipt, "stale review changed selected receipt")
+            print("PASS: native schema-4 archived satellite review, selected dependency and nested icon stale refusal")
+        finally:
+            sys.path.pop(0)
+
+    # Keep selector fixed; a newly present TLE shadows the six-digit OMM and
+    # must refuse instead of silently publishing a different satellite input.
+    (project / "satellites/test.tle").write_text(
+        "ISS (ZARYA)\n1 25544U 98067A   04005.51955591  .00019728  00000-0  19085-3 0  9701\n"
+        "2 25544  51.6297  78.4979 0006431 344.6528 119.5204 15.66405360292643\n", encoding="utf-8",
+    )
+    refused = scratch / "shadowed.zip"
+    result = subprocess.run(
+        [str(item) for item in [*export, "--destination", refused]],
+        cwd=project, env=env, capture_output=True, timeout=60, check=False,
+    )
+    require(result.returncode != 0 and not refused.exists(), "shadowed native companion did not refuse")
+    print("PASS: native-certified six-digit OMM/icon pack, exact scene/pixels, TLE-shadow refusal" + ("; satellite and arc v2 grammar" if v2 else "") + ("; marker v2 grammar" if marker_v2 else "") + ("; named-body marker" if named_marker else ""))
+
+
+
+def check_advanced_scene_capabilities(renderer, scratch, env, renderer_source=None):
+    """Independent native candidate lanes; no downloaded ephemerides or live assets."""
+    probed = subprocess.run(
+        [str(renderer), "--capabilities"],
+        cwd=scratch,
+        env=env,
+        capture_output=True,
+        timeout=10,
+        check=False,
+    )
+    if probed.returncode != 0:
+        return
+    try:
+        report = json.loads(probed.stdout)
+    except ValueError:
+        return
+    features = set(report.get("scene_features", []))
+    if not features:
+        return
+    conditional = {"layers.spice_annotations", "camera.observer_naif_id", "camera.aim_naif_id", "camera.naif_light_time.v1", "layers.spice_annotations.light_time.v1"}
+    require(
+        not features.intersection(conditional) or report.get("cspice", {}).get("compiled") is True,
+        "conditional SPICE capability without compiled support",
+    )
+    head = 'schema_version=1\n[target]\nbody="earth"\n[camera]\n'
+    tail = (
+        '[clock]\nutc="2000-01-01T12:00:00Z"\nseed=1\n[maps]\nsolid_rgb=[80,100,130]\n[output]\n'
+        + f"width={WIDTH}\nheight={HEIGHT}\n[layers]\nstar_frequency=0\n"
+    )
+
+    def package(name, source_text, files):
+        project = scratch / f"advanced-{name}"
+        project.mkdir()
+        for path, data in files.items():
+            target = project / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+        scene = project / "scene.toml"
+        scene.write_text(source_text, encoding="utf-8")
+        approval = project / "approvals.json"
+        approval.write_text(
+            json.dumps(
+                {
+                    path: {
+                        "redistribution_confirmed": True,
+                        "sha256": hashlib.sha256(data).hexdigest(),
+                        "source": "Synthetic local test asset"
+                        if not path.endswith(".bsp")
+                        else "Renderer tracked synthetic test fixture",
+                        "license": "CC0-1.0" if not path.endswith(".bsp") else "GPL-2.0-or-later",
+                    }
+                    for path, data in files.items()
+                }
+            ),
+            encoding="utf-8",
+        )
+        command = [sys.executable, "-B", "-m", "configurator.scene_pack"]
+        archive = scratch / f"advanced-{name}.zip"
+        run(
+            [
+                *command,
+                "--export",
+                scene,
+                "--provenance",
+                approval,
+                "--renderer",
+                renderer,
+                "--destination",
+                archive,
+            ],
+            project,
+            env,
+        )
+        dest = scratch / f"advanced-{name}-import"
+        run(
+            [*command, "--import", archive, "--renderer", renderer, "--destination", dest],
+            project,
+            env,
+        )
+        require(
+            (dest / "scene.toml").read_bytes() == scene.read_bytes(), "advanced pack changed source"
+        )
+        for path, data in files.items():
+            require((dest / path).read_bytes() == data, "advanced pack changed asset bytes")
+        output = scratch / f"advanced-{name}.png"
+        run(
+            [*command, "--preview-pack", archive, "--renderer", renderer, "--destination", output],
+            project,
+            env,
+        )
+        direct = run(
+            [renderer, "--scene", scene, "--project-root", project, "--output", "-"], project, env
+        )
+        require(
+            rgb_from_png(output.read_bytes()) == rgb_from_png(direct),
+            "advanced pack changed rendered pixels",
+        )
+        print(f"PASS: native-certified advanced {name} pack, exact source/assets and pixels")
+
+    if "system.body_appearance.v1" in features:
+        appearance = (
+            head
+            + 'projection="globe"\nobserver_body="neptune"\nnorth="orbit"\nradius_percent=20\n'
+            + tail
+            + '[system.defaults]\nmagnify=18\n[system.defaults.lighting]\ntwilight_deg=6\n[system.bodies.moon]\nmagnify=24\ncolor_rgb=[204,204,153]\n[system.bodies.moon.maps]\nday="assets/day.png"\nnight="assets/night.png"\n[system.bodies.moon.lighting]\nnight_shade_percent=45\n'
+        )
+        package(
+            "body-appearance",
+            appearance,
+            {"assets/day.png": png_fixture(), "assets/night.png": png_fixture()},
+        )
+    if "system.body_ground_layers.v1" in features:
+        body_layers = (
+            head + 'projection="globe"\nobserver_body="mars"\nnorth="orbit"\nradius_percent=20\n'
+            + tail
+            + '[system.defaults]\nmagnify=18\n[system.bodies.moon]\nmagnify=40\ncolor_rgb=[204,204,153]\n[system.bodies.moon.maps]\nno_default_map=true\n[system.bodies.moon.layers]\nmarkers=["markers/pins.txt"]\narcs=["arcs/pins.txt"]\n'
+        )
+        package("body-ground-layers", body_layers, {"markers/pins.txt": b'1 2 "" color=red symbolsize=5\n', "arcs/pins.txt": b'1 2 3 4 color={0,0,255} thickness=2\n'})
+    if {"camera.observer_norad_id", "camera.norad_catalog"}.issubset(features):
+        omm = (
+            b"OBJECT_NAME,NORAD_CAT_ID,EPOCH,MEAN_MOTION,ECCENTRICITY,INCLINATION,RA_OF_ASC_NODE,"
+            b"ARG_OF_PERICENTER,MEAN_ANOMALY,BSTAR,MEAN_MOTION_DOT,MEAN_MOTION_DDOT\n"
+            b"Synthetic,123456,2004-01-05T12:40:00Z,15.66405366,0.0006431,51.6297,78.4979,"
+            b"344.6528,179.5204,0,0,0\n"
+        )
+        norad_tail=tail.replace("2000-01-01T12:00:00Z", "2004-01-05T12:40:00Z")
+        for light in (False, True) if "camera.norad_light_time.v1" in features else (False,):
+            mode="apparent" if light else "geometric"
+            camera='projection="globe"\nobserver_norad_id=123456\nnorad_catalog="assets/orbit.omm.csv"\n'+f'light_time={str(light).lower()}\n'
+            package("norad-observer-"+mode,head+camera+norad_tail,{"assets/orbit.omm.csv":omm})
+            if "camera.aim_norad_id" in features:
+                camera='projection="globe"\nobserver_body="moon"\naim_norad_id=123456\nnorad_catalog="assets/orbit.omm.csv"\nfield_of_view_deg=1\n'+f'light_time={str(light).lower()}\n'
+                package("norad-aim-"+mode,head+camera+norad_tail,{"assets/orbit.omm.csv":omm})
+    if "records.markers.body_position.light_time.v1" in features:
+        named = head + 'projection="globe"\nobserver_body="moon"\nlight_time=true\n' + tail + 'markers=["markers/named.txt"]\n'
+        package("named-marker-light-time",named,{"markers/named.txt":b'position=Sun {} color=red symbolsize=5\n'})
+    if "system.body_annotation_style.v1" in features:
+        style=head+'projection="rectangular"\n'+tail+'markers=["markers/pins.txt"]\narcs=["arcs/pins.txt"]\n[system.defaults.annotation]\nmarker_color_rgb=[244,66,99]\narc_color_rgb=[55,83,254]\narc_thickness=3\nmin_radius_for_markers_px=0\n'
+        package("body-annotation-style",style,{"markers/pins.txt":b'1 2 "" symbolsize=5\n',"arcs/pins.txt":b'1 2 3 4 spacing=2\n'})
+    if "ephemeris.jpl_file" in features:
+        # Do not publish, fetch, or synthesize a DE ephemeris for this smoke.
+        # An invalid local input must fail explicitly, never use analytic fallback.
+        project = scratch / "advanced-jpl-invalid"
+        project.mkdir()
+        scene = project / "scene.toml"
+        scene.write_text(
+            head + 'projection="globe"\n' + tail + '[ephemeris]\njpl_file="invalid.405"\n',
+            encoding="utf-8",
+        )
+        (project / "invalid.405").write_bytes(b"not a classic packed DE ephemeris")
+        invalid = subprocess.run(
+            [str(renderer), "--validate", "--scene", str(scene), "--project-root", str(project)],
+            cwd=project,
+            env=env,
+            capture_output=True,
+            timeout=30,
+            check=False,
+        )
+        require(
+            invalid.returncode != 0 and b"ephemeris.jpl_file" in invalid.stdout + invalid.stderr,
+            "JPL invalid asset silently fell back",
+        )
+        print(
+            "PASS: native JPL invalid local file refusal (genuine DE fixtures qualified separately)"
+        )
+    if "system.body_rayleigh.v1" in features and renderer_source is not None:
+        import importlib.util
+
+        reference = renderer_source / "reference"
+        sys.path.insert(0, str(reference))
+        try:
+            spec = importlib.util.spec_from_file_location(
+                "xplanet_rayleigh_fixture", reference / "check-runtime-rayleigh.py"
+            )
+            fixture = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(fixture)
+            project = scratch / "advanced-rayleigh"
+            project.mkdir()
+            fixture.fixture(project)
+        finally:
+            sys.path.pop(0)
+        source = project / "scene.toml"
+        control = head + 'projection="globe"\nlatitude_deg=13\nlongitude_deg=25\n' + tail
+        source.write_text(control, encoding="utf-8")
+        args = [renderer, "--scene", source, "--project-root", project, "--output", "-"]
+        baseline = rgb_from_png(run(args, project, env))
+        atmosphere = '[lighting.rayleigh]\nrecipe="scattering/earth.recipe"\nscale=1.2\nlimb_scale=1.5\nemission_weight=0.3\n'
+        source.write_text(control + atmosphere, encoding="utf-8")
+        active = rgb_from_png(run(args, project, env))
+        require(active != baseline, "Rayleigh active fixture did not change pixels")
+        receipt = json.loads(
+            run(
+                [renderer, "--scene-dependencies-v1", "--scene", source, "--project-root", project],
+                project,
+                env,
+            )
+        )
+        count = sum(
+            row["sha256"] is not None and row["role"].startswith("rayleigh.")
+            for row in receipt["entries"]
+        )
+        require(count >= 274, "active Rayleigh dependencies incomplete")
+        archive = scratch / "rayleigh-excess.zip"
+        denied = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                "-m",
+                "configurator.scene_pack",
+                "--export",
+                str(source),
+                "--renderer",
+                str(renderer),
+                "--destination",
+                str(archive),
+            ],
+            cwd=project,
+            env=env,
+            capture_output=True,
+            timeout=60,
+            check=False,
+        )
+        require(
+            denied.returncode != 0
+            and b"Rayleigh" in denied.stderr
+            and b"local-only" in denied.stderr
+            and not archive.exists(),
+            "active Rayleigh escaped portable asset bound",
+        )
+        source.write_text(control + atmosphere.replace("scale=1.2", "scale=0"), encoding="utf-8")
+        require(
+            rgb_from_png(run(args, project, env)) == baseline, "disabled Rayleigh changed pixels"
+        )
+        receipt = json.loads(
+            run(
+                [renderer, "--scene-dependencies-v1", "--scene", source, "--project-root", project],
+                project,
+                env,
+            )
+        )
+        require(
+            not any(row["role"].startswith("rayleigh.") for row in receipt["entries"]),
+            "inactive Rayleigh copied table dependencies",
+        )
+        print(
+            "PASS: native active Rayleigh/disabled controls, mandatory table count, portable refusal"
+        )
+    if features.intersection(conditional) and renderer_source is not None:
+        fixtures = renderer_source / "tests/fixtures"
+        if "layers.spice_annotations" in features:
+            package(
+                "spice-annotation",
+                head
+                + 'projection="rectangular"\n'
+                + tail
+                + 'spice_annotations=["annotations/test.txt"]\n[spice]\nkernels=["target.bsp"]\nbodies=[]\n',
+                {
+                    "target.bsp": (fixtures / "spice-annotation-target.bsp").read_bytes(),
+                    "annotations/test.txt": b"-32 {} relative_to=399 image=dot.png\n",
+                    "images/dot.png": png_fixture(),
+                },
+            )
+        if "layers.spice_annotations.light_time.v1" in features:
+            package("spice-annotation-apparent", head + 'projection="rectangular"\nlight_time=true\n' + tail + 'spice_annotations=["annotations/test.txt"]\n[spice]\nkernels=["target.bsp"]\nbodies=[]\n', {"target.bsp":(fixtures/"spice-annotation-target.bsp").read_bytes(),"annotations/test.txt":b'-32 {} relative_to=399 color=0xff0000 symbolsize=4\n'})
+        if "camera.naif_light_time.v1" in features:
+            for name,camera in (("observer",'projection="rectangular"\nobserver_naif_id=-32\n'),("aim",'projection="globe"\nobserver_body="moon"\naim_naif_id=-32\nfield_of_view_deg=20\n')):
+                package("naif-"+name+"-apparent",head+camera+'light_time=true\n'+tail+'[spice]\nkernels=["reference.bsp", "target.bsp"]\nbodies=[]\n', {"reference.bsp":(fixtures/"spice-annotation-reference.bsp").read_bytes(),"target.bsp":(fixtures/"spice-annotation-target.bsp").read_bytes()})
+        for name, camera in (
+            ("observer_naif_id", 'projection="rectangular"\nobserver_naif_id=-32\n'),
+            ("aim_naif_id", 'observer_body="earth"\naim_naif_id=-32\nfield_of_view_deg=30\n'),
+        ):
+            if "camera." + name in features:
+                package(
+                    name,
+                    head + camera + tail + '[spice]\nkernels=["reference.bsp"]\nbodies=[]\n',
+                    {"reference.bsp": (fixtures / "spice-annotation-reference.bsp").read_bytes()},
+                )
+
+def check(launcher, renderer, zsh, reference=None, require_toml_runtime=False, require_replay=False, renderer_source=None):
     with tempfile.TemporaryDirectory(prefix="xplanet-v2-cross-check-") as scratch:
         scratch = Path(scratch).resolve()
         project = scratch / "project"
@@ -401,6 +823,8 @@ def check(launcher, renderer, zsh, reference=None, require_toml_runtime=False, r
             env | {"TOTALMARKER_PYTHON": sys.executable},
         )
         require(rgb_from_png(destination.read_bytes()) == baseline, "packed scene pixels changed")
+        check_native_dependency_pack(renderer, scratch, env)
+        check_advanced_scene_capabilities(renderer, scratch, env, renderer_source)
         canvas = f"{WIDTH}x{HEIGHT}"
         cold = rgb_from_png(run([renderer, "--frame-pipe", canvas, "--scene", scene], project, env))
         require(cold == baseline, "fast PNG pipe changed authored pixels")
@@ -466,13 +890,14 @@ def main(argv=None):
     parser.add_argument("--reference-1-6-2", type=Path, help="C++ 1.6.2 pixel oracle")
     parser.add_argument("--require-toml-runtime", action="store_true")
     parser.add_argument("--require-replay", action="store_true")
+    parser.add_argument("--renderer-source", type=Path, help="optional exact renderer checkout for tracked synthetic CSPICE fixtures")
     args = parser.parse_args(argv)
     if not args.zsh:
         parser.error("zsh is required")
     reference = args.reference_1_6_2.resolve(strict=True) if args.reference_1_6_2 else None
     check(
         ROOT, args.renderer.resolve(strict=True), args.zsh, reference,
-        args.require_toml_runtime, args.require_replay,
+        args.require_toml_runtime, args.require_replay, args.renderer_source.resolve(strict=True) if args.renderer_source else None,
     )
     if reference is not None:
         print("PASS: imported TOML matches the C++ 1.6.2 frame")

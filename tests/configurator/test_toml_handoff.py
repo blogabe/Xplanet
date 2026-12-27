@@ -31,6 +31,7 @@ height = 64
 FAKE = """#!/usr/bin/env python3
 import hashlib
 import json
+import os
 from pathlib import Path
 import struct
 import sys
@@ -84,6 +85,8 @@ elif "--validate" in a:
     sys.exit(0 if valid else 2)
 elif "--frame-pipe" in a:
     data = tomllib.loads(Path(a[a.index("--scene")+1]).read_text())
+    if os.getenv("FIXTURE_REVIEW_CHANGE") == "1":
+        scene = Path(a[a.index("--scene")+1]); scene.write_text(scene.read_text()+"# changed during render\\n")
     sys.stdout.buffer.write(b"\\x89PNG\\r\\n\\x1a\\n" + b"\\0\\0\\0\\rIHDR" + struct.pack(">II", data["output"]["width"], 64))
 else:
     sys.exit(77)
@@ -121,6 +124,254 @@ class PublicationUncertaintyTests(unittest.TestCase):
                 toml_handoff.switch(root, None, toml_handoff.selection_id(raw))
             self.assertFalse(selector.exists())
             self.assertFalse((root / ".state/xplanet/toml-selection.lock.d").exists())
+
+
+class StaticNativeReceiptTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        from tests.configurator.test_native_dependencies import CAPS
+
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        for part in ("config", "archives", "images", "markers"):
+            (self.root / part).mkdir()
+        self.scene = self.root / "config/candidate.toml"
+        self.scene.write_text(BASE + '\n[layers]\nsatellites=["archives/orbit.txt"]\n')
+        (self.root / "config/xplanet.toml").write_text(BASE)
+        self.assets = {
+            "archives/orbit.txt": b'123456 "" image=sat.png\n',
+            "archives/orbit.txt.omm.csv": b"synthetic orbital bytes",
+            "images/sat.png": b"synthetic icon bytes",
+        }
+        for path, data in self.assets.items():
+            (self.root / path).write_bytes(data)
+        self.binary = self.root / "renderer"
+        caps = {
+            **CAPS,
+            "scene_features": [
+                *CAPS["scene_features"],
+                "records.satellites.diagnostics.v1",
+                "handoff.native_dependencies.v2",
+            ],
+        }
+        self.binary.write_text(
+            f"#!{sys.executable}\n"
+            + """import hashlib,json,sys,tomllib
+from pathlib import Path
+args=sys.argv[1:]
+def sha(data): return hashlib.sha256(data).hexdigest()
+def stamp(path):
+    info=path.stat(); return dict(sha256=sha(path.read_bytes()),size=info.st_size,identity=[info.st_dev,info.st_ino,info.st_mtime_ns,info.st_ctime_ns])
+def inventory(root,scene):
+    doc=tomllib.loads(scene.read_text()); rows=[]; layers=doc.get('layers',{})
+    pairs=[]
+    if layers.get('satellites'):
+        pairs=[('satellite.selector','archives/orbit.txt'),('satellite.catalog','archives/orbit.txt.omm.csv'),('satellite.image','images/sat.png')]
+    for path in layers.get('markers',[]):pairs.append(('layers.markers',path))
+    for role,path in pairs:
+        data=(root/path).read_bytes(); rows.append(dict(role=role,scope='project',path=path,sha256=sha(data),size=len(data)))
+    encoded=json.dumps(rows,ensure_ascii=False,separators=(',',':')).encode()
+    return dict(schema_version=1,count=len(rows),total_bytes=sum(r['size'] for r in rows),sha256=sha(encoded),entries=rows)
+def record(root,relative,schema):
+    binary=Path(sys.argv[0]).resolve()
+    value=dict(schema=schema,root=str(root),scene=relative,renderer=str(binary),source=stamp(root/relative),binary=stamp(binary))
+    if schema==4:
+        report=inventory(root,root/relative);value['dependencies']={k:report[k] for k in ('schema_version','count','total_bytes','sha256')}
+    return value
+if args==['--capabilities']:
+    print(CAPS_TEXT);sys.exit(0)
+if args[0]=='--scene-dependencies-v1':
+    root=Path(args[args.index('--project-root')+1]); scene=Path(args[args.index('--scene')+1]); print(json.dumps(inventory(root,scene)));sys.exit(0)
+if args[0] in ('--toml-handoff-v1','--toml-handoff-v2'):
+    schema=4 if args[0].endswith('v2') else 3
+    mode,root,*rest=args[1:];root=Path(root)
+    if mode=='review': print(json.dumps(record(root,rest[0],schema)));sys.exit(0)
+    try:
+        data=json.loads(sys.stdin.buffer.read() if mode=='verify-review' else (root/'config/desktop-v2.scene').read_bytes())
+        if data!=record(root,data['scene'],schema):raise ValueError
+    except (OSError,ValueError,TypeError,KeyError):
+        print('Stale TOML Configurator review',file=sys.stderr);sys.exit(2)
+    print(root/data['scene']);sys.exit(0)
+sys.exit(1)
+""".replace("CAPS_TEXT", repr(json.dumps(caps)))
+        )
+        self.binary.chmod(0o700)
+        self.selector = self.root / "config/desktop-v2.scene"
+        patcher = patch("configurator.toml_handoff.current_renderer", return_value=self.binary)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    async def test_schema4_static_receipt_binds_selector_companion_and_icon(self):
+        raw = await toml_handoff.build_review(self.root, self.scene)
+        value = toml_handoff.read_record(raw)
+        self.assertEqual(value["schema"], 4)
+        self.assertEqual(value["dependencies"]["count"], 3)
+        self.assertFalse(self.selector.exists())
+        path = self.root / "archives/orbit.txt.omm.csv"
+        old = path.read_bytes()
+        path.write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "Stale TOML"):
+            toml_handoff.switch(self.root, raw, "custom")
+        self.assertFalse(self.selector.exists())
+        path.write_bytes(old)
+        fresh = await toml_handoff.build_review(self.root, self.scene)
+        toml_handoff.switch(self.root, fresh, "custom")
+        self.assertEqual(self.selector.read_bytes(), fresh)
+        (self.root / "images/sat.png").write_bytes(b"changed icon")
+        with self.assertRaisesRegex(ValueError, "Stale TOML"):
+            toml_handoff.verify(self.root, fresh, self.binary)
+        self.assertEqual(self.selector.read_bytes(), fresh)
+
+    async def test_new_renderer_preserves_old_launcher_protocol_and_legacy_selection(self):
+        legacy = toml_handoff.native(
+            "review", self.root, self.binary, "config/candidate.toml", protocol=1
+        )
+        self.assertEqual(toml_handoff.read_record(legacy)["schema"], 3)
+        self.assertIn("not bound", toml_handoff.receipt_summary(toml_handoff.read_record(legacy)))
+        with self.assertRaisesRegex(ValueError, "Stale TOML"):
+            toml_handoff.native("verify-review", self.root, self.binary, raw=legacy, protocol=2)
+        toml_handoff.switch(self.root, legacy, "custom")
+        self.assertEqual(self.selector.read_bytes(), legacy)
+        (self.root / "images/sat.png").write_bytes(b"new ordinary asset")
+        self.assertEqual(toml_handoff.verify(self.root, legacy, self.binary)[0]["schema"], 3)
+        self.assertEqual(
+            toml_handoff.native("verify", self.root, self.binary), (str(self.scene) + "\n").encode()
+        )
+        static = await toml_handoff.build_review(self.root, self.scene)
+        self.assertEqual(toml_handoff.read_record(static)["schema"], 4)
+        with self.assertRaisesRegex(ValueError, "Stale TOML"):
+            toml_handoff.native("verify-review", self.root, self.binary, raw=static, protocol=1)
+
+    async def test_missing_handoff_capability_is_disclosed_legacy_not_static(self):
+        self.binary.write_text(
+            self.binary.read_text().replace("handoff.native_dependencies.v2", "unknown.future.id")
+        )
+        raw = await toml_handoff.build_review(self.root, self.scene)
+        self.assertEqual(toml_handoff.read_record(raw)["schema"], 3)
+        self.assertIn("Legacy review", toml_handoff.receipt_summary(toml_handoff.read_record(raw)))
+        toml_handoff.switch(self.root, raw, "custom")
+        self.assertEqual(self.selector.read_bytes(), raw)
+
+    async def test_managed_declared_output_and_alias_are_not_static_trust(self):
+        config = self.root / "config/totalmarker.toml"
+        config.write_text(
+            '[cloud]\nprovider="custom"\nurl="https://cloud.example.invalid/map.jpg"\n[quake]\noutput="markers/custom-producer"\n'
+        )
+        path = self.root / "markers/custom-producer"
+        path.write_text('1 2 ""\n')
+        self.scene.write_text(BASE + '\n[layers]\nmarkers=["markers/custom-producer"]\n')
+        with self.assertRaisesRegex(
+            ValueError, "configured TotalMarker output.*markers/custom-producer"
+        ):
+            await toml_handoff.build_review(self.root, self.scene)
+        self.assertFalse(self.selector.exists())
+        with self.assertRaisesRegex(ValueError, "managed map alias"):
+            toml_handoff._reject_mutable_dependencies(
+                self.root,
+                {
+                    "entries": [
+                        {
+                            "scope": "project",
+                            "path": "images/earth.png",
+                            "resolved_path": "images/month.png",
+                        }
+                    ]
+                },
+            )
+        with self.assertRaisesRegex(
+            ValueError,
+            "configured TotalMarker output.*archives/link.txt -> markers/custom-producer",
+        ):
+            toml_handoff._reject_mutable_dependencies(
+                self.root,
+                {
+                    "entries": [
+                        {
+                            "scope": "project",
+                            "path": "archives/link.txt",
+                            "resolved_path": "markers/custom-producer",
+                        }
+                    ]
+                },
+            )
+        toml_handoff._reject_mutable_dependencies(
+            self.root,
+            {
+                "entries": [
+                    {
+                        "scope": "project",
+                        "path": "archives/link.txt",
+                        "resolved_path": "archives/fixed.txt",
+                    }
+                ]
+            },
+        )
+        for folder in ("logs", "live", "runtime", "cache"):
+            with (
+                self.subTest(folder=folder),
+                self.assertRaisesRegex(ValueError, f"archives/link.txt -> {folder}/generated"),
+            ):
+                toml_handoff._reject_mutable_dependencies(
+                    self.root,
+                    {
+                        "entries": [
+                            {
+                                "scope": "project",
+                                "path": "archives/link.txt",
+                                "resolved_path": folder + "/generated",
+                            }
+                        ]
+                    },
+                )
+        config.unlink()
+        archived = self.root / "archives/fixed.txt"
+        archived.write_text('1 2 ""\n')
+        self.scene.write_text(BASE + '\n[layers]\nmarkers=["archives/fixed.txt"]\n')
+        self.assertEqual(
+            toml_handoff.read_record(await toml_handoff.build_review(self.root, self.scene))[
+                "schema"
+            ],
+            4,
+        )
+
+    async def test_post_publication_verification_failure_reports_uncertain(self):
+        raw = await toml_handoff.build_review(self.root, self.scene)
+        original = toml_handoff.native
+
+        def fail(root_operation, *args, **kwargs):
+            if root_operation == "verify":
+                raise ValueError("changed during selection")
+            return original(root_operation, *args, **kwargs)
+
+        with (
+            patch("configurator.toml_handoff.native", side_effect=fail),
+            self.assertRaisesRegex(toml_handoff.UncertainSelection, "--show-toml-selection"),
+        ):
+            toml_handoff.switch(self.root, raw, "custom")
+        self.assertEqual(self.selector.read_bytes(), raw)
+        self.assertFalse((self.root / ".state/xplanet/toml-selection.lock.d").exists())
+
+    def test_schema4_stamp_is_strict(self):
+        value = {
+            "schema": 4,
+            "scene": "config/candidate.toml",
+            "renderer": str(self.binary),
+            "source": {"sha256": "0" * 64},
+            "dependencies": {"schema_version": 1, "count": 0, "total_bytes": 0, "sha256": "1" * 64},
+        }
+        self.assertEqual(toml_handoff.read_record(json.dumps(value).encode()), value)
+        for corrupt in (
+            {"count": True},
+            {"schema_version": 2},
+            {"total_bytes": -1},
+            {"sha256": "short"},
+        ):
+            with self.assertRaisesRegex(ValueError, "Invalid TOML handoff receipt"):
+                toml_handoff.read_record(
+                    json.dumps(
+                        {**value, "dependencies": {**value["dependencies"], **corrupt}}
+                    ).encode()
+                )
 
 
 @unittest.skipUnless(sys.platform == "darwin", "native launcher regression uses macOS tools")
@@ -232,6 +483,104 @@ class NativeTomlHandoffTests(unittest.TestCase):
         self.call("config", "--use-custom-toml", "--expect-selected", second)
         self.call("render")
         self.assertEqual(self.width(), 64)
+
+    @unittest.skipIf(
+        os.getenv("XPLANET_NATIVE_HANDOFF_TEST_RENDERER"), "stub-specific capability refusal"
+    )
+    def test_review_refuses_unadvertised_scene_feature_before_receipt(self):
+        self.scene.write_text(BASE.replace("[maps]", '[maps]\nquality = "legacy"'))
+        self.assertIn(
+            "maps.quality",
+            self.call(
+                "config", "--review-toml-handoff", self.scene, "--receipt", self.receipt, status=2
+            ),
+        )
+        self.assertFalse(self.receipt.exists())
+        self.assertFalse(self.selector.exists())
+
+    @unittest.skipIf(
+        os.getenv("XPLANET_NATIVE_HANDOFF_TEST_RENDERER"), "legacy stub-specific receipt coverage"
+    )
+    def test_satellite_receipt_review_preserves_legacy_apply(self):
+        (self.root / "satellites").mkdir()
+        (self.root / "satellites/test").write_text('25544 "ISS" color=red\n')
+        (self.root / "satellites/test.tle").write_text("synthetic orbit")
+        self.scene.write_text(BASE + '\n[layers]\nsatellites = ["satellites/test"]\n')
+        first = self.review(self.receipt)
+        self.assertEqual(toml_handoff.read_record(self.receipt.read_bytes())["schema"], 2)
+        out = self.choose(self.receipt, "custom")
+        self.assertIn("not bound", out)
+        self.assertEqual(self.selector.read_bytes(), self.receipt.read_bytes())
+        self.assertIn(first, self.call("config", "--show-toml-selection"))
+        self.call("render")
+        self.assertEqual(self.width(), 64)
+
+    @unittest.skipIf(os.getenv("XPLANET_NATIVE_HANDOFF_TEST_RENDERER"), "stub mutation test")
+    def test_preview_keeps_last_frame_when_review_changes_mid_render(self):
+        self.review(self.receipt)
+        self.choose(self.receipt, "custom")
+        self.call("render")
+        old = self.png.read_bytes()
+        self.env["FIXTURE_REVIEW_CHANGE"] = "1"
+        self.assertIn("Stale TOML Configurator review", self.call("render", status=2))
+        self.assertEqual(self.png.read_bytes(), old)
+        self.assertEqual(self.selector.read_bytes(), self.receipt.read_bytes())
+
+    @unittest.skipIf(
+        os.getenv("XPLANET_NATIVE_HANDOFF_TEST_RENDERER"), "stub-specific lexical gate"
+    )
+    def test_legacy_review_refuses_explicit_new_marker_grammar(self):
+        (self.root / "markers").mkdir()
+        marker = self.root / "markers/test"
+        marker.write_text("position=Sun {}\n")
+        self.scene.write_text(BASE + '\n[layers]\nmarkers=["markers/test"]\n')
+        rejection = self.call(
+            "config", "--review-toml-handoff", self.scene, "--receipt", self.receipt, status=2
+        )
+        self.assertIn("records.markers.body_position.v1", rejection)
+        self.assertFalse(self.receipt.exists())
+        marker.write_text('1 2 ""\n')
+        self.review(self.receipt)
+        self.choose(self.receipt, "custom")
+        self.assertTrue(self.selector.is_file())
+
+    @unittest.skipIf(
+        os.getenv("XPLANET_NATIVE_HANDOFF_TEST_RENDERER"), "stub-specific shell routing witness"
+    )
+    def test_shell_v2_receipt_routes_to_explicit_protocol_never_falls_back(self):
+        script = self.binary.read_text()
+        insertion = """
+if a[0] in ('--toml-handoff-v1','--toml-handoff-v2') and a[1]=='verify':
+    root=Path(a[2]); log=root/'protocol.log'
+    with log.open('a') as out:out.write(a[0]+'\\n')
+    value=json.loads((root/'config/desktop-v2.scene').read_bytes())
+    if a[0]!='--toml-handoff-v2' or value.get('stale'):
+        print('native v2 receipt refused',file=sys.stderr);sys.exit(2)
+    print(root/'config/candidate.toml');sys.exit(0)
+"""
+        self.binary.write_text(
+            script.replace("a = sys.argv[1:]\n", "a = sys.argv[1:]\n" + insertion)
+        )
+        self.selector.write_text('{"schema":4}')
+        self.assertIn(str(self.scene), self.call("--v2-configurator-context"))
+        self.call("render")
+        self.assertEqual(self.width(), 96)
+        self.assertTrue(
+            all(
+                line == "--toml-handoff-v2"
+                for line in (self.root / "protocol.log").read_text().splitlines()
+            )
+        )
+        prior = self.png.read_bytes()
+        self.selector.write_text('{"schema":4,"stale":true}')
+        self.assertIn("native v2 receipt refused", self.call("render", status=2))
+        self.assertEqual(prior, self.png.read_bytes())
+        self.assertTrue(
+            all(
+                line == "--toml-handoff-v2"
+                for line in (self.root / "protocol.log").read_text().splitlines()
+            )
+        )
 
     def test_review_requires_fixed_clock_while_editor_can_preview_live(self):
         self.scene.write_text(BASE.replace('[clock]\nutc = "2026-12-05T00:00:00Z"\n', ""))

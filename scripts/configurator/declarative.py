@@ -15,7 +15,30 @@ import tempfile
 from .fileio import OwnedFiles, fingerprint, same_directory
 from .owned_io import cleanup_io
 from .png import normalize_png_stream
-from .resources import BoundedLog, binary_signature, renderer_environment, safe, verified_identity
+from .resources import (
+    BoundedLog,
+    binary_signature,
+    renderer_environment,
+    safe,
+    verified_identity,
+)
+from .scene_features import (
+    advertised_scene_features,
+    required_scene_features,
+    SceneCapabilitiesUnavailable,
+    require_scene_features,
+    satellite_paths,
+    annotation_paths,
+    snapshot_scene,
+    UnsupportedSceneFeatures,
+)
+from .satellite_record_requirements import (
+    CAPABILITY as SATELLITE_DIAGNOSTICS,
+    LEGACY_WARNING,
+    SatelliteDiagnosticsRequired,
+    RecordFeaturesRequired,
+    RecordInputError,
+)
 from .workspace import Workspace, renderer_path
 
 SOURCE_LIMIT = 1024 * 1024
@@ -274,6 +297,36 @@ class SceneSession:
             raise ValueError("Choose a scene inside the explicit project asset root.")
         self.workspace = Workspace()
         self.preview_snapshot = None
+        self.sequence_warnings = ""
+        self._scene_capability_cache = None
+
+    async def _check_scene_features(
+        self, src, binary, stamp, digest, env, *, timeout, records=None
+    ):
+        required = required_scene_features(src, self.anchor)
+        needs_record_probe = records is not None and records.has_rows
+        probe_for = (*required, SATELLITE_DIAGNOSTICS) if needs_record_probe else required
+        if records is not None:
+            probe_for = (*probe_for, *records.required_features)
+        if not probe_for:
+            return False
+        key = (binary, stamp[:4], digest)
+        if self._scene_capability_cache is None or self._scene_capability_cache[0] != key:
+            from .binary_diagnostics import probe
+
+            report = await probe(binary, timeout=min(5, timeout), machine_only=True)
+            await self.workspace.owned_io.run(verified_identity, binary, stamp, digest)
+            advertised = advertised_scene_features(report, probe_for)
+            self._scene_capability_cache = (key, advertised)
+        else:
+            advertised = self._scene_capability_cache[1]
+        require_scene_features(required, advertised)
+        if records is not None:
+            records.require(advertised)
+        legacy = needs_record_probe and SATELLITE_DIAGNOSTICS not in advertised
+        if legacy and records.issues:
+            raise SatelliteDiagnosticsRequired(records.issues)
+        return legacy
 
     async def _invoke(self, text, *, validate, timeout, output=None, replay=None):
         if self.workspace.busy:
@@ -295,6 +348,17 @@ class SceneSession:
             output = BoundedBytes(DIAGNOSTIC_LIMIT, "diagnostic report")
         try:
             stamp, digest = await self.workspace.owned_io.run(binary_signature, binary)
+            asset_root = self.project_root or self.anchor.parent
+            paths = satellite_paths(src, self.anchor)
+            annotations = annotation_paths(src, self.anchor)
+            records = await self.workspace.owned_io.run(
+                snapshot_scene, asset_root, src, self.anchor
+            )
+            legacy_satellites = await self._check_scene_features(
+                src, binary, stamp, digest, env, timeout=timeout, records=records
+            )
+            if paths or annotations:
+                await self.workspace.owned_io.run(records.verify, asset_root)
             invocation = [
                 str(binary),
                 *(["--validate"] if validate else []),
@@ -316,13 +380,59 @@ class SceneSession:
             except asyncio.TimeoutError as exc:
                 raise ValueError(f"Renderer exceeded its {timeout:g}-second wait budget.") from exc
             await self.workspace.owned_io.run(verified_identity, binary, stamp, digest)
-            return code, output.value(), log.ending()
+            if paths or annotations:
+                await self.workspace.owned_io.run(records.verify, asset_root)
+            details = log.ending()
+            if legacy_satellites:
+                details = LEGACY_WARNING + ("\n" + details if details else "")
+            return code, output.value(), details, legacy_satellites
         finally:
             self.workspace.busy = False
             self.workspace.operation = None
 
     async def validate(self, text, timeout=20):
-        code, raw, details = await self._invoke(text, validate=True, timeout=timeout)
+        try:
+            code, raw, details, legacy_satellites = await self._invoke(
+                text, validate=True, timeout=timeout
+            )
+        except RecordInputError as exc:
+            return False, [{"severity": "error", "code": "record_input", "message": str(exc)}]
+        except RecordFeaturesRequired as exc:
+            return False, [
+                {
+                    "severity": "error",
+                    "code": "renderer_capability",
+                    "field": field,
+                    "path": path,
+                    "line": line,
+                    "message": f"{message}; requires {capability}.",
+                }
+                for capability, field, path, line, message in exc.issues
+            ]
+        except SatelliteDiagnosticsRequired as exc:
+            return False, [
+                {
+                    "severity": "error",
+                    "code": "renderer_capability",
+                    "field": "layers.satellites",
+                    "path": path,
+                    "line": line,
+                    "message": f"{message}; requires {SATELLITE_DIAGNOSTICS}.",
+                }
+                for path, line, message in exc.issues
+            ]
+        except SceneCapabilitiesUnavailable as exc:
+            return False, [
+                {
+                    "severity": "error",
+                    "code": "renderer_capability_unavailable",
+                    "message": str(exc),
+                }
+            ]
+        except UnsupportedSceneFeatures as exc:
+            return False, [
+                {"severity": "error", "code": "renderer_capability", "message": str(exc)}
+            ]
         try:
             result = json.loads(raw)
             version = result["schema_version"]
@@ -349,6 +459,14 @@ class SceneSession:
                 "Renderer did not return a v2 scene validation report. Choose a compatible binary with --renderer."
                 + (f" {safe(details)}" if details else "")
             ) from exc
+        if legacy_satellites:
+            entries.append(
+                {
+                    "severity": "warning",
+                    "code": "legacy_satellite_validation",
+                    "message": LEGACY_WARNING,
+                }
+            )
         return valid, entries
 
     async def preview(self, text, timeout=30, *, replay=None):
@@ -358,7 +476,7 @@ class SceneSession:
             # Decode and strip metadata in bounded blocks into a private image
             # that becomes visible to the editor only after validation.
             with tempfile.TemporaryFile(dir=self.workspace.root) as stream:
-                code, captured, details = await self._invoke(
+                code, captured, details, _ = await self._invoke(
                     text,
                     validate=False,
                     timeout=timeout,
@@ -410,6 +528,7 @@ class SceneSession:
         if dest.exists() or dest.is_symlink() or not dest.parent.is_dir():
             raise ValueError("Choose a new directory inside an existing folder.")
         data = source_bytes(text)
+        self.sequence_warnings = ""
         binary = renderer_path(self.renderer)
         work = self.workspace.root
         env = renderer_environment(
@@ -434,6 +553,15 @@ class SceneSession:
         self.workspace.operation = "sequence export"
         try:
             stamp, digest = await self.workspace.owned_io.run(binary_signature, binary)
+            asset_root = self.project_root or self.anchor.parent
+            records = await self.workspace.owned_io.run(
+                snapshot_scene, asset_root, data, self.anchor
+            )
+            legacy_records = await self._check_scene_features(
+                data, binary, stamp, digest, env, timeout=timeout, records=records
+            )
+            if records.paths or records.annotation_paths:
+                await self.workspace.owned_io.run(records.verify, asset_root)
             log = BoundedLog()
             try:
                 code = await self.workspace._run_child(
@@ -450,6 +578,13 @@ class SceneSession:
                     "Sequence exceeded its wait budget. Check the output for partial frames."
                 ) from exc
             await self.workspace.owned_io.run(verified_identity, binary, stamp, digest)
+            if records.paths or records.annotation_paths:
+                try:
+                    await self.workspace.owned_io.run(records.verify, asset_root)
+                except ValueError as exc:
+                    raise ValueError(
+                        f"{exc} Ordinary sequence output may contain unverified frames; retry to a new directory."
+                    ) from exc
             if code != 0:
                 detail = safe(log.ending())
                 if "expected --scene file" in detail.lower():
@@ -459,6 +594,11 @@ class SceneSession:
                 raise ValueError(detail or f"Renderer exited with status {code}.")
             if not (dest / "index.tsv").is_file():
                 raise ValueError("The renderer did not produce a complete sequence index.")
+            self.sequence_warnings = (
+                "Ordinary sequence export, not a dependency-certified replay snapshot."
+            )
+            if legacy_records:
+                self.sequence_warnings += " " + LEGACY_WARNING
             return dest
         finally:
             self.workspace.busy = False

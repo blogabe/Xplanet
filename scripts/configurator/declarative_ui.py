@@ -110,17 +110,18 @@ class ConfirmDesktopSelection(ModalScreen[bool]):
     ConfirmDesktopSelection Horizontal { height: 3; }
     """
 
-    def __init__(self, scene, renderer, clock):
+    def __init__(self, scene, renderer, clock, coverage=""):
         super().__init__()
         self.scene = scene
         self.renderer = renderer
         self.clock = clock
+        self.coverage = coverage
 
     def compose(self) -> ComposeResult:
         with Vertical():
             yield Static(
                 f"Scene: {safe(self.scene)}\nDesktop renderer: {safe(self.renderer)}\n"
-                f"Desktop clock: {safe(self.clock)}\n\n"
+                f"Desktop clock: {safe(self.clock)}\n{safe(self.coverage)}\n\n"
                 "Apply selects this saved TOML for the next desktop start or restart. "
                 "The selected scene uses its own clock and does not change the running display.",
                 id="apply-review-summary",
@@ -270,7 +271,12 @@ class SceneEditor(App):
                     raise ValueError("The saved file and editor differ. Reopen or save a new copy.")
                 self.status("Review ready. Nothing selected.")
                 self.push_screen(
-                    ConfirmDesktopSelection(record["scene"], record["renderer"], clock),
+                    ConfirmDesktopSelection(
+                        record["scene"],
+                        record["renderer"],
+                        clock,
+                        toml_handoff.receipt_summary(record),
+                    ),
                     lambda confirmed: self.finish_apply(confirmed, receipt, expected, text),
                 )
             else:

@@ -1,6 +1,6 @@
 """Binary evidence is explicit, bounded, scoped and never guessed from failure."""
 
-import asyncio, io, sys, tempfile, unittest
+import asyncio, io, json, sys, tempfile, unittest
 from pathlib import Path
 from dataclasses import replace
 from unittest.mock import patch
@@ -70,6 +70,67 @@ class EvidenceTests(unittest.TestCase):
 
     def report(self, raw, code=0):
         return capabilities(self.binary, self.stamp, io.BytesIO(raw), code)
+
+    def test_optional_scene_features_are_fail_closed_without_losing_legacy_report(self):
+        report = {
+            "schema_version": 1,
+            "version": "2.2.4",
+            "profile": "toml-runtime",
+            "codecs": ["PNG"],
+            "tle_catalog_ids": ["Alpha-5"],
+            "freetype": False,
+            "cspice": {"compiled": False, "version": None},
+            "frame_pipe": 1,
+            "authored_frame_worker": 1,
+            "display_label_scale": 1,
+        }
+        self.assertEqual(self.report(json.dumps(report).encode()).scene_features, ())
+        for invalid in (None, "maps.quality", {}, [], ["future.feature"], [["maps.quality"]]):
+            with self.subTest(invalid=invalid):
+                r = self.report(json.dumps({**report, "scene_features": invalid}).encode())
+                self.assertEqual(r.status, "reported")
+                self.assertEqual(r.features, ("PNG",))
+                self.assertTrue(r.frame_pipe_v1)
+                self.assertEqual(r.scene_features, ())
+        # Unknown well-formed or malformed entries never discard a recognized
+        # ID, even after 128 entries. Duplicate IDs are benign.
+        for entries in (
+            [
+                "maps.quality",
+                1,
+                None,
+                {"invalid": "id"},
+                [],
+                "BAD",
+                "records.foo-bar",
+                "foo:bar",
+                "foo.123",
+                "a" * 129,
+            ],
+            ["maps.quality", "maps.quality"],
+            ["future.feature"] * 130 + ["maps.quality"],
+            ["maps.quality"] * 129,
+            ["maps.quality", "system.bodies.*.maps"],
+        ):
+            with self.subTest(entries=entries):
+                supported = self.report(json.dumps({**report, "scene_features": entries}).encode())
+                self.assertEqual(supported.status, "reported")
+                self.assertEqual(supported.scene_features, ("maps.quality",))
+        # The complete machine report, rather than a list entry count, bounds
+        # work and memory. A truncated report establishes nothing.
+        giant = self.report(
+            json.dumps(
+                {**report, "scene_features": ["future.feature"] * 3000 + ["maps.quality"]}
+            ).encode()
+        )
+        self.assertNotEqual(giant.status, "reported")
+        self.assertEqual(giant.scene_features, ())
+        self.assertEqual(
+            self.report(
+                json.dumps({**report, "scene_features": ["maps.quality"]}).encode(), code=1
+            ).scene_features,
+            (),
+        )
 
     def test_supported_missing_unknown_and_failed_are_distinct(self):
         good = self.report(

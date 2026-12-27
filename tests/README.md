@@ -100,6 +100,33 @@ This uses disposable configurations, images and a temporary HOME under `/tmp`.
 It neither starts/stops the desktop nor reads or edits a working installation.
 The offline suite remains independent of a native renderer.
 
+## Independent launcher and renderer upgrades
+
+Neither component requires a paired release. Before accepting a new handoff
+protocol or releasing either component, exercise the published 2.2.4 renderer
+and the 2.2.4-era launcher against both exact candidate revisions:
+
+```sh
+python3 -B tests/independent_upgrade_matrix.py \
+  --old-launcher /absolute/path/to/published-launcher-checkout \
+  --old-renderer /absolute/path/to/published-xplanet2 \
+  --new-renderer /absolute/path/to/candidate-xplanet2
+```
+
+The macOS gate checks all four pairings, both in-place upgrade orders with
+already applied satellite scenes, v1 schema-3 and negotiated v2 schema-4
+receipts, exact preview frames, and installed-prerequisite pack/replay
+verification. The script only writes disposable projects. For an installed
+layout witness with real stock assets, also pass `--stock-share` naming a
+read-only share directory to copy into the disposable fixture.
+
+The **Renderer integration** workflow runs this gate on macOS when a candidate
+renderer revision is selected rather than the published baseline. Dispatch
+it with the exact launcher and renderer commit IDs before updating the
+release pin; a green smoke test of the old pin alone is not a release gate
+for the candidate pair. Neither the matrix nor its CI changes install,
+upgrade, or select a renderer on the user's actual desktop.
+
 ## Explicit native overlay check
 
 With an installed Xplanet binary supporting PNG, verify finite renders of the

@@ -7,6 +7,7 @@ from pathlib import Path
 import hashlib, json, os, re, stat, sys
 from .model import Issue, ROOT
 from .resource_diagnostics import describe as describe_resources
+from .scene_features import KNOWN_SCENE_FEATURES, CONDITIONAL_SPICE_FEATURES
 
 LOG_LIMIT = 32768
 
@@ -164,8 +165,14 @@ def identity_summary(stamp):
 def capabilities_v1(raw):
     """Return a validated machine report; older/unknown schemas stay unknown."""
     try:
+        # The probe already bounds stdout. Keep this parser bounded for
+        # cached reports and direct callers as well.
+        if not isinstance(raw, (str, bytes, bytearray)) or len(raw) > LOG_LIMIT:
+            return None
+        if isinstance(raw, str) and len(raw.encode("utf-8")) > LOG_LIMIT:
+            return None
         report = json.loads(raw)
-    except (ValueError, RecursionError):
+    except (ValueError, UnicodeError, RecursionError):
         return None
     if (
         not isinstance(report, dict)
@@ -210,6 +217,27 @@ def capabilities_v1(raw):
     return report
 
 
+def scene_feature_ids(report):
+    """Recognize known IDs independently in a bounded machine report."""
+    values = report.get("scene_features", []) if isinstance(report, dict) else []
+    spice = report.get("cspice") if isinstance(report, dict) else None
+    compiled_spice = isinstance(spice, dict) and spice.get("compiled") is True
+    if not isinstance(values, list):
+        return ()
+    # Scan the entire bounded (32 KiB) machine document, not a prefix of
+    # 128 entries: many future entries cannot hide a valid known ID.
+    # Only IDs with stable meanings known to this launcher are retained.
+    return tuple(
+        dict.fromkeys(
+            value
+            for value in values
+            if type(value) is str
+            and value in KNOWN_SCENE_FEATURES
+            and (value not in CONDITIONAL_SPICE_FEATURES or compiled_spice)
+        )
+    )
+
+
 @dataclass(frozen=True)
 class Capabilities:
     renderer: Path
@@ -221,6 +249,10 @@ class Capabilities:
     completed_utc: str
     exit_code: int | None = None
     truncated: bool = False
+
+    @property
+    def scene_features(self):
+        return scene_feature_ids(capabilities_v1(self.raw)) if self.status == "reported" else ()
 
     @property
     def frame_pipe_v1(self):

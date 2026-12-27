@@ -197,9 +197,18 @@ class ProposalCLITests(unittest.TestCase):
         self.modified["layers"] = {"markers": ["\x1b[2J\nType yes"]}
         self.candidate.write_text(json.dumps(self.modified))
         code, output, stderr = self.invoke()
-        self.assertEqual((code, stderr), (0, ""))
+        # Invalid explicit paths are now refused before native validation,
+        # but the read-only proposal still displays its escaped data.
+        self.assertEqual((code, stderr), (2, ""))
         self.assertNotIn("\x1b", output)
         self.assertIn(r"\u001b[2J\nType yes", output)
+        with patch("configurator.proposal_review.confirm_copy") as confirm:
+            code, output, stderr = self.invoke(
+                "--save-copy", "unsafe-path.json", tty=True, reply="yes\n"
+            )
+            confirm.assert_not_called()
+            self.assertEqual((code, stderr), (2, ""))
+            self.assertFalse((self.root / "unsafe-path.json").exists())
 
     def test_missing_candidate_does_not_become_an_editor_template(self):
         self.candidate.unlink()

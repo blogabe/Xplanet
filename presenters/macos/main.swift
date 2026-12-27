@@ -369,7 +369,9 @@ final class Layer: NSObject, NSApplicationDelegate {
                                                 cancellation: cancellation, recordHash: recordHash)
             frame = try placement.map { try rendered.positioned($0, on: ticket.canvas) } ?? rendered
         }
-        try configuration.checkReviewUnchanged()
+        // The native receipt also binds nested dependency contents. Verify
+        // those again after the frame, not only scene/executable metadata.
+        try configuration.verifyReview(cancellation: cancellation)
         return frame
     }
 
@@ -664,7 +666,7 @@ do {
         let cancellation = Cancellation()
         try configuration.verifyReview(cancellation: cancellation)
         let frame = try configuration.render(canvas: canvas, cancellation: cancellation, recordHash: true)
-        try configuration.checkReviewUnchanged()
+        try configuration.verifyReview(cancellation: cancellation)
         print(frame.hash ?? "")
     } else {
         try MainActor.assumeIsolated {

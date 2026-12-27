@@ -149,7 +149,7 @@ async def inspect(executable, arguments, timeout=5, *, separate_stdout=False):
     return code, log, output
 
 
-async def probe(renderer, timeout=5):
+async def probe(renderer, timeout=5, *, machine_only=False):
     binary = Path(renderer).expanduser().resolve(strict=True)
     if not binary.is_file() or not os.access(binary, os.X_OK):
         raise ValueError("Renderer must be an executable regular file.")
@@ -163,6 +163,11 @@ async def probe(renderer, timeout=5):
         and "inherited output pipe remained open" not in log.ending()
     ):
         return capabilities(binary, stamp, output, code, expected_hash=digest)
+    # Scene requirements need genuine machine evidence. Legacy version
+    # fallback can identify a binary and its codecs, but cannot distinguish
+    # an unsupported scene field from a transient capabilities failure.
+    if machine_only:
+        return None
     code, log, _ = await inspect(binary, ["--version"], timeout)
     result = capabilities(binary, stamp, log, code, expected_hash=digest)
     # Classic Xplanet may implement only the historical single-dash spelling.
@@ -244,6 +249,45 @@ async def scene_status(report, args):
         return None, "not checked; no next-start scene was resolved"
     if not report.toml_runtime:
         return None, "unknown; the version probe did not identify a TOML renderer"
+    # Native record diagnostics are authoritative. For older renderers the
+    # same bounded lexical preflight applies to read-only desktop diagnostics.
+    from .declarative import read_scene_source
+    from .scene_features import (
+        advertised_scene_features,
+        snapshot_scene,
+        required_scene_features,
+        require_scene_features,
+    )
+    from .satellite_record_requirements import (
+        CAPABILITY,
+        LEGACY_WARNING,
+        SatelliteDiagnosticsRequired,
+    )
+
+    legacy_records = False
+    try:
+        source_path = Path(args.scene)
+        source = read_scene_source(source_path).encode("utf-8")
+        records = snapshot_scene(Path(args.scene_root).resolve(), source, source_path)
+        required = required_scene_features(source, source_path)
+        if required or records.has_rows or records.required_features:
+            machine = await probe(report.renderer, machine_only=True)
+            features = advertised_scene_features(
+                machine,
+                (
+                    *required,
+                    *records.required_features,
+                    *((CAPABILITY,) if records.has_rows else ()),
+                ),
+            )
+            require_scene_features(required, features)
+            records.require(features)
+            legacy_records = records.has_rows and CAPABILITY not in features
+            if legacy_records and records.issues:
+                raise SatelliteDiagnosticsRequired(records.issues)
+            records.verify(Path(args.scene_root).resolve())
+    except (OSError, ValueError) as error:
+        return False, "input or capability issue: " + safe(str(error))
     code, log, output = await inspect(
         report.renderer,
         ["--validate", "--scene", args.scene, "--project-root", args.scene_root],
@@ -251,6 +295,13 @@ async def scene_status(report, args):
         separate_stdout=True,
     )
     raw, _, truncated = output.excerpt()
+    try:
+        if records.paths or records.annotation_paths or required:
+            records.verify(Path(args.scene_root).resolve())
+            if source != read_scene_source(source_path).encode("utf-8"):
+                raise ValueError("Scene changed during capability or record validation; retry.")
+    except (OSError, ValueError) as error:
+        return False, "input issue: " + safe(str(error))
     try:
         result = json.loads(raw)
         if (
@@ -271,6 +322,8 @@ async def scene_status(report, args):
     if result["valid"] and code == 0:
         warnings = sum(row.get("severity") == "warning" for row in result["diagnostics"])
         note = f" ({warnings} validation warning{'s' if warnings != 1 else ''})" if warnings else ""
+        if legacy_records:
+            note += "; " + LEGACY_WARNING
         return True, "passes read-only validation" + note
     if not result["valid"]:
         return False, "input issue: " + input_issues(result["diagnostics"], Path(args.scene_root))

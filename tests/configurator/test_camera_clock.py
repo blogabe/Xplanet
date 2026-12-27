@@ -31,6 +31,36 @@ class CameraClockTests(unittest.TestCase):
         self.assertEqual(result, SOURCE.replace("'globe'", '"orthographic"'))
         self.assertEqual(patch_controls(SOURCE, read_controls(SOURCE)), SOURCE)
 
+    def test_camera_and_clock_edit_preserve_map_quality_bytes(self):
+        source = SOURCE.replace("[maps]", '[maps]\nquality  = "linear" # Opt in')
+        edited = patch_controls(
+            source,
+            replace(read_controls(source), projection="orthographic", utc="2026-12-07T00:00:00Z"),
+        )
+        self.assertEqual(
+            edited,
+            source.replace("'globe'", '"orthographic"').replace(
+                "2026-12-04T03:02:00Z", "2026-12-07T00:00:00Z"
+            ),
+        )
+
+    def test_camera_and_clock_edit_preserve_primary_maps_bytes(self):
+        source = SOURCE.replace(
+            "solid_rgb = [83, 133, 167]",
+            'day = "day.png"\ncloud = "cloud.png"\nbounds_deg = [40, -180, -30, 180]\n'
+            "bounds_fallback_rgb = [12, 34, 56] # outside region\ncloud_ssec = true",
+        )
+        edited = patch_controls(
+            source,
+            replace(read_controls(source), projection="orthographic", utc="2026-12-07T00:00:00Z"),
+        )
+        self.assertEqual(
+            edited,
+            source.replace("'globe'", '"orthographic"').replace(
+                "2026-12-04T03:02:00Z", "2026-12-07T00:00:00Z"
+            ),
+        )
+
     def test_incompatible_projection_requires_explicit_radius_removal(self):
         original = SOURCE.replace("roll_deg = 7", "radius_percent = 45 # my framing\nroll_deg = 7")
         controls = read_controls(original)

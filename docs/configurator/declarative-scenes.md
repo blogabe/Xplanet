@@ -60,6 +60,63 @@ You can also open a specific TOML scene, including one created by the importer.
 JSON remains supported for machine-authored scenes. The editor does not
 change older `xp.conf`/`xp.def` views or start the desktop display.
 
+With a renderer that supports authored `maps.quality`, set `quality = "linear"`
+under `[maps]` to opt in to linear-light texture processing. Omitting the
+field retains the legacy profile. The published 2.2.4 renderer rejects the
+explicit key (including `"legacy"`). Configurator checks the selected
+executable's machine `--capabilities` report for `scene_features` containing
+`"maps.quality"` before Validate, Preview, sequence export, or desktop review.
+An absent or non-list value advertises no new features; unknown or malformed
+individual IDs do not invalidate recognized IDs. A failed machine probe is
+not proof of absent support: retry Validate or Preview without reopening.
+See [capability negotiation](diagnostics.md#authored-scene-feature-negotiation).
+The same version string is not sufficient; the actual binary is checked.
+Existing scenes without the field do not require this capability. Native validation still
+owns the settings' value and rendering semantics. Camera & time preserves
+the setting.
+
+A compatible newer renderer also accepts these optional primary-map controls
+under `[maps]`:
+
+```toml
+day = "regional-day.png"
+bounds_deg = [40.0, -130.0, 20.0, -100.0]
+bounds_fallback_rgb = [255, 255, 255]
+cloud = "ssec-cloud.png"
+cloud_ssec = true
+```
+
+Bounds are north, west, south, east in degrees. North must exceed south;
+both latitudes are within ±90°, and the signed longitude span must be
+nonzero and no larger than 360° in magnitude. Bounds require a day image;
+the optional outside-region color defaults to white. SSEC decoding is
+off by default and requires day and cloud images when enabled; the
+renderer validates the raw SSEC cloud image is 640 × 350 pixels. With
+bounds and SSEC together, legacy map resizing semantics apply, not
+geographic clipping. Omit these three newer keys on older renderers
+such as 2.2.4. Configurator requires the exact matching capability ID
+for each explicit key, including `cloud_ssec = false`. The selected
+renderer remains the authority for field semantics and image dimensions.
+
+The renderer also supports existing optional map tuning fields
+`cloud_threshold` (integer 0–255), `cloud_gamma` (positive normal floating
+point number, at most 100), `bump_scale` (number 0–100), and
+`bump_shade` (integer 0–100). The pack editor now carries those existing
+fields as well; confirm your actual renderer supports the settings using
+Validate or Preview. Camera & time preserves the authored map controls.
+
+For explicit `layers.satellites` inputs, see
+[satellite record negotiation](diagnostics.md#satellite-selector-records).
+An older renderer may preview baseline-shaped rows with a legacy validation
+warning, but cannot certify their values. Immutable native-certified scene
+packs can exchange explicitly approved project bytes with a compatible
+renderer. Native schema-2 replay directories and schema-4 fixed desktop
+reviews can bind their exact dependencies. Ordinary timeline export and
+legacy desktop review remain available with baseline satellite selectors,
+including when the renderer is still 2.2.4. These paths do not certify
+ordinary asset bytes; legacy replay bundles retain their narrower contract.
+
+
 ```sh
 ./scripts/xplanet.sh config --scene /path/to/earth.scene.toml \
     --renderer /path/to/xplanet2
@@ -110,7 +167,26 @@ renderer and shows the file, renderer, and fixed UTC time before you confirm.
 
 **Apply selection** sets the scene for the next desktop start or restart.
 It leaves the running display alone. If the scene file, renderer, or current
-selection changes after review, review again before applying. JSON drafts
+selection changes after review, review again before applying. On a renderer
+advertising `handoff.native_dependencies.v2` and `dependencies.native.v1`,
+the launcher explicitly selects `--toml-handoff-v2`. The schema-4 receipt binds the
+exact native dependency report, including actual selected satellite catalogs,
+nested files, and missing optional inputs. Static reviewed inputs are verified
+before and after each frame; a changed dependency withholds that frame.
+This verifies archived inputs at those boundaries, not a filesystem lease
+against a concurrent edit and restore. Keep reviewed snapshot files unchanged.
+Configured TotalMarker outputs, known live products, and the managed Earth
+map alias are not eligible for this static approval. Archive those inputs at
+new fixed paths or use the ordinary custom live scene, which is not changed
+by this workflow. A legacy v1 review still permits these ordinary changing
+inputs, with its limited asset-binding notice. A successful v2-capable review
+never silently falls back to v1 when a managed/static input is refused.
+The older `--toml-handoff-v1` command remains compatible with existing
+launchers and produces legacy schema-3 receipts. Those review the exact
+scene, executable and declared kernels, not ordinary map/marker/orbit asset
+bytes; the editor and CLI identify that limitation. Upgrading either component
+alone therefore does not remove existing satellite/live-asset Apply behavior.
+JSON drafts
 and scenes outside the checkout are not eligible for desktop Apply.
 
 If the selected receipt is stale, the desktop still refuses to start
@@ -146,3 +222,6 @@ To share a standalone scene and its explicitly approved assets, use
 their resources, use the [scene registry](scene-registry.md).
 
 For an external author’s candidate, use [Review a proposed scene locally](scene-proposal-review.md).
+
+For a static snapshot with complete native dependencies, use the separate
+[native replay directory commands](replay-bundles.md#native-dependency-certified-replay-schema-2).

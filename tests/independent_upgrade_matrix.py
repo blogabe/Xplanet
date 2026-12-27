@@ -1,0 +1,499 @@
+"""Exercise all four released/candidate pairs using actual launcher commands.
+
+No launchd, wallpaper, package install, or existing checkout is changed.
+Run with two independently built renderer executables and the exact older
+launcher checkout; the selected checkout supplies the new launcher scripts.
+"""
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+from v2_cross_repo_smoke import HEIGHT, WIDTH, png_fixture, require, rgb_from_png
+
+
+HERE = Path(__file__).resolve().parents[1]
+BASE = f"""schema_version = 1
+[target]
+body = "earth"
+[camera]
+projection = "rectangular"
+[clock]
+utc = "2004-01-05T12:40:00Z"
+[maps]
+day = "images/day.png"
+[output]
+width = {WIDTH}
+height = {HEIGHT}
+"""
+TLE = """ISS (ZARYA)
+1 25544U 98067A   04005.51955591  .00019728  00000-0  19085-3 0  9701
+2 25544  51.6297  78.4979 0006431 344.6528 119.5204 15.66405360292643
+"""
+
+
+def command(args, root, env, *, ok=True):
+    result = subprocess.run(
+        list(map(str, args)), cwd=root, env=env, capture_output=True, timeout=90
+    )
+    if ok is not None:
+        require(
+            (result.returncode == 0) == ok,
+            f"{' '.join(map(str, args[:4]))}: {result.returncode}\n"
+            + (result.stdout + result.stderr).decode(errors="replace")[-4000:],
+        )
+    return result
+
+
+def fixture(root, launcher, renderer):
+    root.mkdir()
+    shutil.copytree(
+        launcher / "scripts", root / "scripts", ignore=shutil.ignore_patterns("__pycache__")
+    )
+    for path in ("config", "images", "satellites", "archives", ".state/xplanet/bin"):
+        (root / path).mkdir(parents=True, mode=0o700)
+    (root / "config/xplanet.toml").write_text(BASE, encoding="utf-8")
+    (root / "config/launcher.toml").write_text(
+        "schema_version = 1\n[desktop]\nlive = false\n[renderer]\npath = "
+        + json.dumps(str(renderer))
+        + "\n",
+        encoding="utf-8",
+    )
+    shutil.copy2(renderer, root / ".state/xplanet/bin/xplanet2")
+    (root / "images/day.png").write_bytes(png_fixture())
+    (root / "images/alias.png").symlink_to("day.png")
+    (root / "satellites/iss").write_text('25544 "" color=0xff0000 trail={ground,-5,10,2}\n')
+    (root / "satellites/iss.tle").write_text(TLE)
+    external = root.parent / "outside.png"
+    external.write_bytes(png_fixture())
+    (root / "images/external.png").symlink_to(external)
+    return {
+        "flat": BASE,
+        "globe": BASE.replace('"rectangular"', '"globe"'),
+        "satellites": BASE.replace("[output]", '[layers]\nsatellites=["satellites/iss"]\n[output]'),
+        "contained-link": BASE.replace("images/day.png", "images/alias.png"),
+        "optional-absent": BASE.replace(
+            "[output]", '[layers]\noptional_markers=["archives/absent.txt"]\n[output]'
+        ),
+    }
+
+
+def pair(root, launcher, renderer, *, new_launcher, new_renderer, env):
+    scenes = fixture(root, launcher, renderer)
+    launched = ["/bin/zsh", root / "scripts/xplanet.sh"]
+    selection = "custom"
+    selector = root / "config/desktop-v2.scene"
+    protocol = 4 if new_launcher and new_renderer else 3
+    png = root / "output/preview/earth-render.png"
+    for name, source in scenes.items():
+        path, receipt = root / f"config/{name}.toml", root / f"{name}.json"
+        path.write_text(source, encoding="utf-8")
+        command(
+            [*launched, "config", "--review-toml-handoff", path, "--receipt", receipt], root, env
+        )
+        raw = receipt.read_bytes()
+        record = json.loads(raw)
+        require(
+            record["schema"] == protocol,
+            f"unexpected receipt schema for {name}: {record['schema']}",
+        )
+        require(
+            ("dependencies" in record) == (protocol == 4), "receipt misrepresents native coverage"
+        )
+        command(
+            [*launched, "config", "--select-toml-handoff", receipt, "--expect-selected", selection],
+            root,
+            env,
+        )
+        selection = hashlib.sha256(raw).hexdigest()
+        require(selector.read_bytes() == raw, "launcher selected different receipt bytes")
+        show = command([*launched, "config", "--show-toml-selection"], root, env)
+        require(b"review current" in show.stdout, f"{name}: selected receipt not current")
+        command([*launched, "render"], root, env)
+        direct = command(
+            [renderer, "--scene", path, "--project-root", root, "--output", "-"], root, env
+        )
+        require(
+            rgb_from_png(png.read_bytes()) == rgb_from_png(direct.stdout),
+            f"{name}: launcher/direct pixels differ",
+        )
+
+    # Asset changes are intentionally not certified by legacy v1. A v2
+    # selection must refuse a changed map, preserving the last good frame.
+    original = (root / "images/day.png").read_bytes()
+    before = png.read_bytes()
+    # A different valid PNG source (same dimensions are not required).
+    import struct
+    import zlib
+
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
+
+    changed = (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", 2, 1, 8, 2, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(b"\0\xff\0\0\xff\0\0"))
+        + chunk(b"IEND", b"")
+    )
+    (root / "images/day.png").write_bytes(changed)
+    try:
+        command([*launched, "render"], root, env, ok=protocol != 4)
+        if protocol == 4:
+            require(
+                png.read_bytes() == before, "failed v2 verification replaced the last good frame"
+            )
+    finally:
+        (root / "images/day.png").write_bytes(original)
+    command([*launched, "config", "--use-custom-toml", "--expect-selected", selection], root, env)
+    require(not selector.exists(), "custom selection retained a receipt")
+
+    # Baseline live external links remain usable; native certification refuses
+    # them when both updated. The existing v1 contract cannot claim their bytes.
+    external = root / "config/external.toml"
+    external.write_text(BASE.replace("images/day.png", "images/external.png"), encoding="utf-8")
+    command([renderer, "--scene", external, "--project-root", root, "--output", "-"], root, env)
+    receipt = root / "external.json"
+    command(
+        [*launched, "config", "--review-toml-handoff", external, "--receipt", receipt],
+        root,
+        env,
+        ok=protocol != 4,
+    )
+    require(receipt.exists() == (protocol != 4), "external link certification policy differs")
+
+    if new_launcher:
+        feature = root / "config/new-feature.toml"
+        feature.write_text(BASE.replace("[maps]", '[maps]\nquality="linear"'), encoding="utf-8")
+        receipt = root / "new-feature.json"
+        result = command(
+            [*launched, "config", "--review-toml-handoff", feature, "--receipt", receipt],
+            root,
+            env,
+            ok=new_renderer,
+        )
+        if not new_renderer:
+            require(
+                b"maps.quality" in result.stderr, "unsupported feature was not explicitly named"
+            )
+            require(not receipt.exists(), "unsupported new feature received a review")
+    print(
+        f"PASS: launcher={'new' if new_launcher else '2.2.4-era'}, renderer={'new' if new_renderer else '2.2.4'}; schema {protocol}; real review/select/render and mutation policy",
+        flush=True,
+    )
+
+
+def upgrade_in_place(root, old_launcher, old_renderer, new_renderer, env, *, renderer_first):
+    """Existing selections survive launcher-only upgrades; a new exact
+    executable requires re-review, as it did in 2.2.4."""
+    scenes = fixture(root, old_launcher, old_renderer)
+    launched = ["/bin/zsh", root / "scripts/xplanet.sh"]
+    path = root / "config/satellite.toml"
+    path.write_text(scenes["satellites"], encoding="utf-8")
+    policy = root / "config/launcher.toml"
+    image = root / "output/preview/earth-render.png"
+
+    def select(schema, expected, name):
+        receipt = root / (name + ".json")
+        command(
+            [*launched, "config", "--review-toml-handoff", path, "--receipt", receipt], root, env
+        )
+        raw = receipt.read_bytes()
+        require(json.loads(raw)["schema"] == schema, "wrong in-place review protocol")
+        command(
+            [*launched, "config", "--select-toml-handoff", receipt, "--expect-selected", expected],
+            root,
+            env,
+        )
+        command([*launched, "render"], root, env)
+        return hashlib.sha256(raw).hexdigest()
+
+    selection = select(3, "custom", "baseline")
+    before_pixels = rgb_from_png(image.read_bytes())
+
+    def launcher_upgrade():
+        shutil.rmtree(root / "scripts")  # fixture-owned copy only
+        shutil.copytree(
+            HERE / "scripts", root / "scripts", ignore=shutil.ignore_patterns("__pycache__")
+        )
+        show = command([*launched, "config", "--show-toml-selection"], root, env)
+        require(
+            b"review current" in show.stdout, "launcher-only upgrade invalidated legacy receipt"
+        )
+        require(
+            selection.encode() in show.stdout, "launcher-only upgrade replaced selected receipt"
+        )
+        command([*launched, "render"], root, env)
+        require(
+            rgb_from_png(image.read_bytes()) == before_pixels,
+            "launcher-only upgrade changed the selected frame",
+        )
+
+    def renderer_upgrade(schema, label):
+        old_image = image.read_bytes()
+        policy.write_text(
+            policy.read_text().replace(
+                json.dumps(str(old_renderer)), json.dumps(str(new_renderer))
+            ),
+            encoding="utf-8",
+        )
+        # A receipt is bound to the exact renderer; a binary replacement
+        # requires explicit re-review, not forced paired launcher upgrade.
+        command([*launched, "render"], root, env, ok=False)
+        require(image.read_bytes() == old_image, "stale receipt replaced the last good frame")
+        return select(schema, selection, label)
+
+    if renderer_first:
+        selection = renderer_upgrade(3, "new-renderer-old-launcher")
+        before_pixels = rgb_from_png(image.read_bytes())
+        launcher_upgrade()
+        # Legacy selection still works; explicit re-review opts into v2.
+        selection = select(4, selection, "both-new")
+    else:
+        launcher_upgrade()
+        selection = renderer_upgrade(4, "new-launcher-new-renderer")
+    require(len(selection) == 64, "upgrade did not leave a reviewed scene")
+    print(
+        f"PASS: in-place {'renderer-first' if renderer_first else 'launcher-first'} upgrade; legacy selection preserved and stale binary requires explicit re-review",
+        flush=True,
+    )
+
+
+def installed_transport(root, candidate, env, stock_share=None):
+    """Use a real installed layout, not a bare binary that has no prerequisites."""
+    package = root / "package"
+    (package / "bin").mkdir(parents=True)
+    share = package / "share/xplanet"
+    if stock_share is not None:
+        shutil.copytree(stock_share, share)
+    renderer = package / "bin/xplanet2"
+    shutil.copy2(candidate, renderer)
+    stars = share / "stars/BSC"
+    stars.parent.mkdir(parents=True, exist_ok=True)
+    # A stock installation may omit the optional star catalog. Supply a
+    # synthetic valid catalogue solely in this isolated installation fixture.
+    stars.write_text("1.0 1.0 1.0\n2.0 2.0 2.0\n", encoding="ascii")
+    project = root / "project"
+    (project / "archived-images").mkdir(parents=True)
+    (project / "images").symlink_to("archived-images", target_is_directory=True)
+    (project / "markers").mkdir()
+    (project / "images/day.png").write_bytes(png_fixture())
+    (project / "images/saved-dot.png").write_bytes(png_fixture())
+    (project / "images/dot.png").symlink_to("saved-dot.png")
+    markers = [f"markers/archive-{i:02}.txt" for i in range(27)]
+    for path in markers:
+        (project / path).write_text("1 2 image=dot.png\n", encoding="ascii")
+    source = project / "scene.toml"
+    source.write_text(
+        BASE.replace('"rectangular"', '"globe"').replace(
+            "[output]", "[layers]\nstar_frequency=0\nmarkers=" + json.dumps(markers) + "\n[output]"
+        )
+    )
+    assets = ["images/day.png", "images/dot.png", *markers]
+    provenance = root / "approvals.json"
+    provenance.write_text(
+        json.dumps(
+            {
+                path: {
+                    "redistribution_confirmed": True,
+                    "sha256": hashlib.sha256((project / path).read_bytes()).hexdigest(),
+                    "source": "Synthetic test data",
+                    "license": "CC0-1.0",
+                }
+                for path in assets
+            }
+        )
+    )
+    env = {**env, "PYTHONPATH": str(HERE / "scripts")}
+    pack = [sys.executable, "-B", "-m", "configurator.scene_pack"]
+    replay = [sys.executable, "-B", "-m", "configurator.replay_bundle"]
+    archive = root / "scene.zip"
+    command(
+        [
+            *pack,
+            "--export",
+            source,
+            "--project-root",
+            project,
+            "--renderer",
+            renderer,
+            "--provenance",
+            provenance,
+            "--destination",
+            archive,
+        ],
+        project,
+        env,
+    )
+    manifest = json.loads(command([*pack, "--inspect", archive], project, env).stdout)
+    require(set(manifest["assets"]) == set(assets), "installed pack lost or copied extra assets")
+    require(
+        any(
+            row["scope"] == "installed" and row["path"] == "stars/BSC" and row["sha256"]
+            for row in manifest["dependencies"]["entries"]
+        ),
+        "installed star prerequisite was not bound",
+    )
+    restored = root / "restored"
+    command(
+        [*pack, "--import", archive, "--renderer", renderer, "--destination", restored],
+        project,
+        env,
+    )
+    require(
+        not (restored / "images").is_symlink()
+        and not (restored / "images/dot.png").is_symlink()
+        and not (restored / "archived-images").exists()
+        and not (restored / "stars/BSC").exists(),
+        "pack copied source links or installed data",
+    )
+    preview = root / "pack.png"
+    command(
+        [*pack, "--preview-pack", archive, "--renderer", renderer, "--destination", preview],
+        project,
+        env,
+    )
+    original = command(
+        [renderer, "--scene", source, "--project-root", project, "--output", "-"], project, env
+    )
+    require(
+        rgb_from_png(preview.read_bytes()) == rgb_from_png(original.stdout),
+        "installed pack changed pixels",
+    )
+    bundle = root / "replay"
+    choices = [item for path in assets for item in ("--asset", path)]
+    command(
+        [
+            *replay,
+            "pack",
+            "--root",
+            project,
+            "--scene",
+            source.name,
+            *choices,
+            "--renderer",
+            renderer,
+            "--output",
+            bundle,
+        ],
+        project,
+        env,
+    )
+    command([*replay, "verify", bundle, "--renderer", renderer], project, env)
+    replay_frame = root / "replay.png"
+    t = "2004-01-05T12:40:00Z"
+    command(
+        [
+            *replay,
+            "render",
+            bundle,
+            "--renderer",
+            renderer,
+            "--output",
+            replay_frame,
+            "--start",
+            t,
+            "--frame",
+            t,
+        ],
+        project,
+        env,
+    )
+    direct = command(
+        [
+            renderer,
+            "--scene",
+            source,
+            "--project-root",
+            project,
+            "--replay-frame",
+            t,
+            t,
+            "--output",
+            "-",
+        ],
+        project,
+        env,
+    )
+    require(
+        rgb_from_png(replay_frame.read_bytes()) == rgb_from_png(direct.stdout),
+        "installed replay changed pixels",
+    )
+    stars.write_text("3.0 3.0 3.0\n", encoding="ascii")
+    for args in (
+        [*pack, "--import", archive, "--renderer", renderer, "--destination", root / "bad"],
+        [*replay, "verify", bundle, "--renderer", renderer],
+    ):
+        refused = command(args, project, env, ok=False)
+        require(
+            b"installed:stars/BSC" in refused.stderr, "changed installation dependency not named"
+        )
+    require(not (root / "bad").exists(), "changed installed dependency published unverified pack")
+    print(
+        "PASS: installed globe, 29 approved files, contained alias materialized, exact pack/replay pixels, installed hash change refused",
+        flush=True,
+    )
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--old-launcher", type=Path, required=True)
+    parser.add_argument("--old-renderer", type=Path, required=True)
+    parser.add_argument("--new-renderer", type=Path, required=True)
+    parser.add_argument(
+        "--stock-share",
+        type=Path,
+        help="optional real installed stock data copied only to the fixture",
+    )
+    args = parser.parse_args()
+    old, new = args.old_renderer.resolve(strict=True), args.new_renderer.resolve(strict=True)
+    require(old != new, "provide two distinct actual renderer executables")
+    env = {
+        **os.environ,
+        "TOTALMARKER_PYTHON": sys.executable,
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC",
+    }
+    with TemporaryDirectory(prefix="xplanet-independent-upgrades-") as temp:
+        root = Path(temp).resolve()
+        old_caps = json.loads(command([old, "--capabilities"], root, env).stdout)
+        new_caps = json.loads(command([new, "--capabilities"], root, env).stdout)
+        require(
+            old_caps["version"] == "2.2.4"
+            and "handoff.native_dependencies.v2" not in old_caps.get("scene_features", ()),
+            "old renderer is not the published protocol baseline",
+        )
+        require(
+            "handoff.native_dependencies.v2" in new_caps.get("scene_features", ()),
+            "candidate does not advertise v2 native receipts",
+        )
+        for i, launcher in enumerate((args.old_launcher.resolve(strict=True), HERE)):
+            for j, renderer in enumerate((old, new)):
+                pair(
+                    root / f"pair-{i}-{j}",
+                    launcher,
+                    renderer,
+                    new_launcher=bool(i),
+                    new_renderer=bool(j),
+                    env=env,
+                )
+        for renderer_first in (False, True):
+            upgrade_in_place(
+                root / f"upgrade-{int(renderer_first)}",
+                args.old_launcher.resolve(strict=True),
+                old,
+                new,
+                env,
+                renderer_first=renderer_first,
+            )
+        installed_transport(root / "installed-transport", new, env, args.stock_share)
+    print("Independent upgrade matrix: 4/4 combinations passed.")
+
+
+if __name__ == "__main__":
+    main()

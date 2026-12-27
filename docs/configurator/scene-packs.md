@@ -85,7 +85,24 @@ launcher before opening v2 packs with an installed Configurator.
   loaded from an implicit system table, installed, or validated by packing;
   validate the table with a palette-aware renderer. A scene can carry
   local-solar-time and north camera options and twilight/night-shade
-  settings as inert scene data. No native marker, arc, or satellite layers are
+  settings as inert scene data. The optional `maps.quality` string may be
+  `"legacy"` or `"linear"`; it adds no asset. Explicit quality settings require
+  a renderer whose machine `--capabilities` advertises `maps.quality` in
+  `scene_features` (published 2.2.4 rejects the key). The pack preview checks
+  the actual executable; export and import are data-only. Omit the field for
+  legacy behavior and compatibility with older renderers. Optional
+  `maps.bounds_deg`, `maps.bounds_fallback_rgb`, and `maps.cloud_ssec`
+  are newer primary-map controls; see [their syntax and renderer requirements](declarative-scenes.md).
+  The corresponding exact capability ID is required for every explicitly
+  present key, including `cloud_ssec = false`. The existing primary-map
+  tuning fields `cloud_threshold`, `cloud_gamma`, `bump_scale`, and
+  `bump_shade` require no new capability. All seven controls are inert in
+  packs, add no implicit asset path, and must be omitted rather than set
+  to JSON null. Referenced day/cloud assets still need exact redistribution
+  approvals. Native renderer validation/rendering is authoritative for
+  the actual scene and asset contents (including SSEC dimensions).
+  Importing a pack is not proof of
+  renderer support. No native marker, arc, or satellite layers are
   allowed in this pack format yet:
   those formats can have nested asset references that must be enumerated
   before they can be exchanged safely. No automatic staging from
@@ -118,3 +135,104 @@ for authored replay cues and explicitly archived replay inputs.
 
 This workflow is independent of renderer binaries, default map
 distribution, Homebrew packaging, and installation.
+
+
+## Native dependency-certified immutable packs
+
+For an authored scene with an explicitly chosen renderer that advertises
+`dependencies.native.v1`, opt into the renderer's dependency inventory
+rather than the older standalone field list:
+
+```sh
+PYTHONPATH=scripts python3 -m configurator.scene_pack \
+  --export /absolute/project/config/example.scene.toml \
+  --project-root /absolute/project \
+  --renderer /absolute/path/to/xplanet2 \
+  --provenance /absolute/path/to/approvals.json \
+  --destination /absolute/path/to/example.zip
+PYTHONPATH=scripts python3 -m configurator.scene_pack \
+  --import /absolute/path/to/example.zip \
+  --renderer /absolute/path/to/xplanet2 \
+  --destination /absolute/path/to/new-project
+```
+
+Versions 3 (JSON) and 4 (TOML) preserve the exact scene bytes and carry the
+ordered native inventory plus the producer executable's SHA-256. Versions
+1 and 2, including existing simple packs, retain their prior data-only
+behavior. Inspection of any archive checks data integrity; inspection of
+a native pack is **not** a certificate of dependency completeness. Native
+import and preview require an explicit compatible renderer. The chosen
+executable is checked by path, identity, and SHA-256 throughout the
+operation, rather than assuming support from its version number.
+
+Every present project dependency must have an exact separate redistribution
+approval. The renderer selects the actual TLE or OMM companion, as well
+as referenced marker/satellite images and fonts. Do not list an unused
+catalog as an extra asset. Missing optional native dependencies are
+recorded as absences rather than invented copies. Installed dependencies
+such as the stock catalog, fonts, palette, and body images are recorded by
+role, relative name, size, and hash, not copied. The receiving installation
+must resolve the same prerequisites; mismatches name the changed dependency.
+Ordinary project-internal links are copied as regular files at their logical
+paths, after checking the resolved bytes and exact source inventory. The
+archive contains no symbolic links. Managed live aliases, escapes, unknown
+roles, nonportable logical paths, and unapproved bytes are refused. Native
+packs allow up to 128 project assets and a 256 KiB manifest; the 20 MiB
+archive budget is unchanged. Legacy packs retain 10 assets and 32 KiB.
+
+The launcher reads no-follow regular resolved source files and copies only
+approved bytes. It verifies the native report's count, sizes, and canonical digest,
+checks the source and selected executable, then re-resolves the exact
+staged scene using the same native inspector. Native validation warnings
+are displayed locally without embedding private diagnostic text in the
+archive. A second native report must match before publishing; preview
+also rechecks the exact restored files before and after rendering. A forged
+or altered manifest cannot authorize missing inputs or switch the selected
+orbital catalog. Nothing is activated, transferred to another system, or
+installed by these local operations.
+
+Legacy schema-1 offline replay bundles are not native-certified for satellite
+selectors. Ordinary timeline export and legacy desktop Apply preserve their
+published behavior without claiming native file certification. Native
+schema-4 desktop reviews use a separately negotiated v2 handoff protocol
+and apply only to exact static snapshot inputs, not managed mutable producer
+assets. Archive those inputs under dated paths instead, or use a custom live scene.
+
+Native dependency certification does not imply support for every record grammar.
+Satellite v2 aliases, brace titles, or reordered titles/settings require
+`records.satellites.v2`; ground/sky arc alias and interleaved coordinates/settings
+require `records.arcs.v2`. Marker radius and language fields or interleaved
+marker title/options and coordinates require `records.markers.v2`. `lang`
+remains explicitly not applied. Named-body `position` requires
+`records.markers.body_position.v1`; native validation checks body, coordinate,
+and light-time constraints. A named body marker with `camera.light_time = true`
+requires the additional `records.markers.body_position.light_time.v1` ID.
+NORAD cameras require the explicit camera IDs and, for apparent geometry,
+`camera.norad_light_time.v1`. Native packs bind selected `camera.norad_catalog`
+files (contained `.tle` or `.omm.csv`, at most 16 MiB) and explicit scoped
+body ground marker/arc files with their native nested dependencies under the
+same existing approval, count, and size limits. No camera-specific catalog
+is inferred from marker selectors. Explicit body annotation fonts under
+`system.defaults.annotation.marker_font` and per-body equivalents bind
+exact project font bytes, under existing font size/type and asset-count
+limits. Apparent NAIF cameras and nonempty SPICE annotation lists with
+light time require their separate native IDs and actual compiled CSPICE.
+A diagnostic-only renderer is refused before
+certification, import, or preview; native validation remains authoritative.
+
+Native dependency packs may bind exact project body-map inputs and explicit
+SPICE annotation record/kernel/icon/font inputs if the selected renderer
+advertises the authored feature (and compiled CSPICE when required). The
+existing byte bounds, native report checks and explicit project asset
+approvals still apply; large DE files or SPK collections and unsupported
+roles are refused. Installed prerequisites are verified, not copied. No independent annotation parser or
+implicit download is used.
+
+Active `system.body_rayleigh.v1` recipes are local-only: native certification
+resolves at least 273 mandatory tables and the recipe, beyond both existing
+scene-pack and replay asset-count bounds. Explicit disabled Rayleigh fields
+still require an actual supporting renderer, but do not copy inactive tables.
+
+The separately bounded [native replay directory](replay-bundles.md#native-dependency-certified-replay-schema-2)
+can verify and render static snapshots, including some larger native ephemeris
+assets, without raising the scene-pack limits.

@@ -22,7 +22,7 @@ jobs:
       matrix:
         os: [macos-15, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - name: Validate candidate revision inputs
         env:
@@ -81,4 +81,34 @@ jobs:
           rustup toolchain install 1.100.1 --profile minimal
           cargo +1.100.1 build --locked --release --features toml-runtime --manifest-path renderer/Cargo.toml
           python -B launcher/tests/v2_cross_repo_smoke.py \
-            --renderer "$PWD/renderer/target/release/xplanet" --require-toml-runtime --require-replay
+            --renderer "$PWD/renderer/target/release/xplanet" --renderer-source "$PWD/renderer" --require-toml-runtime --require-replay
+      # The current pin still identifies the published 2.2.4 renderer. A
+      # manually dispatched candidate pair (and later upgraded pin) must also
+      # pass the real macOS old/new matrix; a successful baseline smoke run
+      # alone is never evidence of independent upgrade compatibility.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: runner.os == 'macOS' && steps.pair.outputs.revision != '9cd1a39bb897ccf9e04495c75bf890fd65eb5d2d'
+        with:
+          ref: 44d2a98398545c670594f02a7e903d1f4b14064a
+          persist-credentials: false
+          sparse-checkout: scripts
+          path: old-launcher
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: runner.os == 'macOS' && steps.pair.outputs.revision != '9cd1a39bb897ccf9e04495c75bf890fd65eb5d2d'
+        with:
+          repository: blogabe/xplanet-renderer
+          ref: 9cd1a39bb897ccf9e04495c75bf890fd65eb5d2d
+          persist-credentials: false
+          path: old-renderer
+      - name: Independent old/new upgrade release gate
+        if: runner.os == 'macOS' && steps.pair.outputs.revision != '9cd1a39bb897ccf9e04495c75bf890fd65eb5d2d'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C old-launcher rev-parse HEAD)" = '44d2a98398545c670594f02a7e903d1f4b14064a'
+          test "$(git -C old-renderer rev-parse HEAD)" = '9cd1a39bb897ccf9e04495c75bf890fd65eb5d2d'
+          cargo +1.100.1 build --locked --release --features toml-runtime --manifest-path old-renderer/Cargo.toml
+          python -B launcher/tests/independent_upgrade_matrix.py \
+            --old-launcher "$PWD/old-launcher" \
+            --old-renderer "$PWD/old-renderer/target/release/xplanet" \
+            --new-renderer "$PWD/renderer/target/release/xplanet"
