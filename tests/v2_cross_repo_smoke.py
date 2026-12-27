@@ -239,6 +239,23 @@ def check_native_dependency_pack(renderer, scratch, env):
     run([*command, "--preview-pack", archive, "--renderer", renderer, "--destination", preview], project, env)
     expected = run([renderer, "--scene", source, "--project-root", project, "--output", "-"], project, env)
     require(rgb_from_png(preview.read_bytes()) == rgb_from_png(expected), "native pack changed rendered pixels")
+    # Native-certified offline replay uses the same exact asset set but
+    # retains an ordinary directory and rechecks every individual frame.
+    replay = [sys.executable, "-B", "-m", "configurator.replay_bundle"]
+    replay_root = scratch / "native-replay"
+    choices = [item for path in paths for item in ("--asset", path.relative_to(project).as_posix())]
+    run([*replay, "pack", "--root", project, "--scene", source.name, *choices, "--output", replay_root, "--renderer", renderer], project, env)
+    run([*replay, "verify", replay_root, "--renderer", renderer], project, env)
+    replay_frame = scratch / "certified-replay.png"
+    replay_start = "2004-01-05T12:40:00Z"
+    run([*replay, "render", replay_root, "--renderer", renderer, "--output", replay_frame, "--start", replay_start, "--frame", replay_start], project, env)
+    original_frame = run([renderer, "--scene", source, "--project-root", project, "--replay-frame", replay_start, replay_start, "--output", "-"], project, env)
+    require(rgb_from_png(replay_frame.read_bytes()) == rgb_from_png(original_frame), "certified replay changed exact frame pixels")
+    replay_frames = scratch / "certified-sequence"
+    run([*replay, "render-sequence", replay_root, "--renderer", renderer, "--output", replay_frames, "--start", replay_start, "--end", "2004-01-05T12:41:00Z", "--step", "60"], project, env)
+    require(set(p.name for p in replay_frames.iterdir()) == {"frame-00001.png", "frame-00002.png", "index.tsv"}, "certified sequence is incomplete")
+    require(rgb_from_png((replay_frames / "frame-00001.png").read_bytes()) == rgb_from_png(original_frame), "certified sequence changed exact first-frame pixels")
+    print("PASS: native-certified offline replay exact selected inputs, one frame and checked sequence")
     # Keep selector fixed; a newly present TLE shadows the six-digit OMM and
     # must refuse instead of silently publishing a different satellite input.
     (project / "satellites/test.tle").write_text(

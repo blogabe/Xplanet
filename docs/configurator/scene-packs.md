@@ -187,7 +187,7 @@ or altered manifest cannot authorize missing inputs or switch the selected
 orbital catalog. Nothing is activated, transferred to another system, or
 installed by these local operations.
 
-Offline replay bundles, timeline sequence exports, and new reviewed
+Legacy schema 1 offline replay bundles, ordinary timeline sequence exports, and new reviewed
 desktop approvals involving satellite selectors remain refused pending
 their separate native dependency and managed-producer contracts.
 
@@ -199,3 +199,7 @@ marker title/options and coordinates require `records.markers.v2`. `lang`
 remains explicitly not applied, and named-body `position` remains unsupported.
 A diagnostic-only renderer is refused before
 certification, import, or preview; native validation remains authoritative.
+
+The separately bounded [native replay directory](replay-bundles.md#native-dependency-certified-replay-schema-2)
+can verify and render static snapshots, including some larger native ephemeris
+assets, without raising the scene-pack limits.

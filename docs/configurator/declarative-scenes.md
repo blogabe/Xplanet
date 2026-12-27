@@ -110,7 +110,7 @@ For explicit `layers.satellites` inputs, see
 An older renderer may preview baseline-shaped rows with a legacy validation
 warning, but cannot certify their values. Immutable native-certified scene
 packs can exchange explicitly approved project bytes with a compatible
-renderer; timeline, replay bundles, and new reviewed desktop approvals
+renderer; ordinary timeline export, legacy replay bundles, and new reviewed desktop approvals
 remain unavailable until those transports bind their dependencies.
 
 
@@ -200,3 +200,6 @@ To share a standalone scene and its explicitly approved assets, use
 their resources, use the [scene registry](scene-registry.md).
 
 For an external author’s candidate, use [Review a proposed scene locally](scene-proposal-review.md).
+
+For a static snapshot with complete native dependencies, use the separate
+[native replay directory commands](replay-bundles.md#native-dependency-certified-replay-schema-2).

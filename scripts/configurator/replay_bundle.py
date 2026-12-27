@@ -1,7 +1,9 @@
 """Pack and verify a portable, offline authored-scene replay directory."""
 
 import argparse
+import asyncio
 from dataclasses import dataclass
+from contextlib import contextmanager
 from hashlib import sha256
 from pathlib import Path
 import os
@@ -9,15 +11,31 @@ import re
 import secrets
 import shutil
 import stat
+import time
 import sys
 import tomllib
+from tempfile import TemporaryDirectory
 
 from .fileio import fingerprint, same_directory
 from .satellite_record_requirements import refuse_unbound_records
-from .scene_pack import _directory, _exclusive_rename, _parent, _pathsafe, _path_consistency
+from .scene_pack import (
+    _directory,
+    _exclusive_rename,
+    _parent,
+    _pathsafe,
+    _path_consistency,
+    _native_asset_limits,
+    _publish,
+)
+from .exchange import encode
+from .native_dependencies import Inspector, parse_report
+from .selection import read_file
+from .replay import ReplayRange, timeline_time
 
 MANIFEST = "replay-bundle.toml"
 SCHEMA_VERSION = 1
+NATIVE_SCHEMA_VERSION = 2
+NATIVE_REPORT = "native-dependencies.json"
 DOCUMENT_LIMIT = 1024 * 1024
 ASSET_LIMIT = 128 * 1024 * 1024
 TOTAL_LIMIT = 512 * 1024 * 1024
@@ -70,12 +88,12 @@ class Entry:
 
 
 def _relative(value):
-    if not _pathsafe(value) or value.casefold() == MANIFEST.casefold():
+    if not _pathsafe(value) or value.casefold() in (MANIFEST.casefold(), NATIVE_REPORT.casefold()):
         raise ValueError(f"Not a portable project-relative file path: {value!r}.")
     return value
 
 
-def _asset(value):
+def _asset(value, *, native=False):
     path = _relative(value)
     lower = path.casefold()
     if any(
@@ -84,8 +102,10 @@ def _asset(value):
     ) or lower.split("/")[0] in {"logs", "live", "runtime", "cache"}:
         raise ValueError(f"Archive the live or runtime asset under a new, dated path: {path}.")
     suffix = Path(path).suffix.lower()
-    if suffix in DATA_SUFFIXES or (
-        not suffix and lower.split("/")[0] in {"arcs", "markers", "satellites"}
+    if (
+        suffix in DATA_SUFFIXES
+        or (native and (suffix in {".200", ".405", ".406", ".bin"} or path == "stars/BSC"))
+        or (not suffix and lower.split("/")[0] in {"arcs", "markers", "satellites"})
     ):
         return path
     raise ValueError(f"Use an explicitly named replay data file, not code or settings: {path}.")
@@ -195,9 +215,14 @@ def _require_refs(scene_raw, scene, assets):
         )
 
 
-def _manifest(scene, entries):
+def _manifest(scene, entries, *, report_sha=None, renderer_sha=None):
     # Portable paths permit neither quotes nor escapes.
-    payload = [f"schema_version = {SCHEMA_VERSION}", f'scene = "{scene}"']
+    version = NATIVE_SCHEMA_VERSION if report_sha is not None else SCHEMA_VERSION
+    payload = [f"schema_version = {version}", f'scene = "{scene}"']
+    if report_sha is not None:
+        payload.extend(
+            (f'native_report_sha256 = "{report_sha}"', f'renderer_sha256 = "{renderer_sha}"')
+        )
     for entry in entries:
         payload.extend(
             (
@@ -213,14 +238,23 @@ def _manifest(scene, entries):
 
 def _entries(raw):
     value = _document(raw, MANIFEST)
+    native = value.get("schema_version") == NATIVE_SCHEMA_VERSION
+    expected = {"schema_version", "scene", "files"}
+    if native:
+        expected.update(("native_report_sha256", "renderer_sha256"))
     if (
-        value.keys() != {"schema_version", "scene", "files"}
+        value.keys() != expected
         or type(value["schema_version"]) is not int
-        or value["schema_version"] != SCHEMA_VERSION
+        or value["schema_version"] not in (SCHEMA_VERSION, NATIVE_SCHEMA_VERSION)
         or not isinstance(value["files"], list)
         or not 1 <= len(value["files"]) <= MAX_ASSETS + 1
     ):
         raise ValueError("Unsupported replay bundle manifest.")
+    if native and any(
+        not isinstance(value[key], str) or not SHA.fullmatch(value[key])
+        for key in ("native_report_sha256", "renderer_sha256")
+    ):
+        raise ValueError("Invalid native replay provenance digest.")
     scene = _scene_name(value["scene"])
     entries = {}
     for item in value["files"]:
@@ -228,7 +262,7 @@ def _entries(raw):
             raise ValueError("Invalid replay manifest file entry.")
         path = _relative(item["path"])
         if path != scene:
-            _asset(path)
+            _asset(path, native=native)
         limit = DOCUMENT_LIMIT if path == scene else ASSET_LIMIT
         size, digest = item["size"], item["sha256"]
         if (
@@ -242,13 +276,13 @@ def _entries(raw):
         entries[path] = Entry(path, size, digest)
     if scene not in entries or sum(item.size for item in entries.values()) > TOTAL_LIMIT:
         raise ValueError("Missing scene or replay bundle exceeds its size limit.")
-    _path_consistency(set(entries) | {MANIFEST})
-    return scene, entries
+    _path_consistency(set(entries) | {MANIFEST, NATIVE_REPORT})
+    return scene, entries, value.get("native_report_sha256")
 
 
-def _inventory(fd, paths):
+def _inventory(fd, paths, *, native=False):
     expected = {}
-    for path in (*paths, MANIFEST):
+    for path in (*paths, MANIFEST, *((NATIVE_REPORT,) if native else ())):
         parts = path.split("/")
         node = expected
         for part in parts[:-1]:
@@ -279,41 +313,111 @@ def _inventory(fd, paths):
     check(fd, expected)
 
 
+def _native_policy(report):
+    paths, stamps = _native_asset_limits(
+        report, asset_limit=ASSET_LIMIT, max_assets=MAX_ASSETS, allow_jpl=True
+    )
+    # Even absent optional paths may be mutable producer paths. Do not bind
+    # or copy them into an offline snapshot under those names.
+    for row in report["entries"]:
+        _asset(row["path"], native=True)
+    return paths, stamps
+
+
+def _match_entries(report, entries, scene):
+    paths, stamps = _native_policy(report)
+    if set(paths) != set(entries) - {scene}:
+        raise ValueError("Replay must bind exactly the native present project dependencies.")
+    if any((entries[key].size, entries[key].digest) != stamp for key, stamp in stamps.items()):
+        raise ValueError("Replay asset size or SHA-256 disagrees with native dependencies.")
+
+
 def _verify(root):
     _, raw = _read(root, MANIFEST, DOCUMENT_LIMIT)
-    scene, entries = _entries(raw)
-    _inventory(root, entries)
+    scene, entries, report_sha = _entries(raw)
+    _inventory(root, entries, native=report_sha is not None)
+    report = None
+    if report_sha is not None:
+        entry, report_raw = _read(root, NATIVE_REPORT, DOCUMENT_LIMIT)
+        if entry.digest != report_sha:
+            raise ValueError("Native replay dependency report SHA-256 does not match.")
+        report = parse_report(report_raw)
+        _match_entries(report, entries, scene)
     for path, entry in entries.items():
         limit = DOCUMENT_LIMIT if path == scene else ASSET_LIMIT
         actual, data = _read(root, path, limit)
         if actual != entry:
             raise ValueError(f"Replay file size or SHA-256 does not match: {path}.")
         if path == scene:
-            _require_refs(data, scene, entries.keys() - {scene})
-    return scene, len(entries) - 1
+            if report is None:
+                _require_refs(data, scene, entries.keys() - {scene})
+            scene_raw = data
+    return scene, entries, report, scene_raw, sha256(raw).hexdigest()
 
 
-def verify(path):
-    """Return the project-relative scene path and number of assets verified."""
+def _match_inventory(inspector, root, scene, source, expected, *, expected_identity=None):
+    actual = inspector.inventory(root / scene, root, source, expected_identity=expected_identity)
+    if actual != expected:
+        raise ValueError("Native replay dependency inventory changed or does not match the bundle.")
+
+
+def _certify(inspector, root, scene, source, report):
+    _match_inventory(inspector, root, scene, source, report)
+    inspector.validate_stage(root / scene, root, source)
+    _match_inventory(inspector, root, scene, source, report)
+
+
+def verify(path, *, renderer=None):
+    """Return verified scene path and asset count; native v2 needs an actual renderer."""
     path = Path(path).expanduser().absolute()
     with _directory(path) as root:
-        return _verify(root)
+        expected = _verify(root)
+        scene, entries, report, source, _manifest_sha = expected
+        if report is not None:
+            if renderer is None:
+                raise ValueError(
+                    "Native replay bundles require an explicit compatible renderer for verification."
+                )
+            inspector = Inspector(renderer)
+            _certify(inspector, path, scene, source, report)
+            if _verify(root) != expected:
+                raise ValueError("Replay bundle changed during native verification.")
+            same_directory(path, root)
+        return scene, len(entries) - 1
 
 
-def pack(project, scene, assets, destination):
+def pack(project, scene, assets, destination, *, renderer=None):
     """Stage a new directory and publish only after verifying it."""
     scene = _scene_name(scene)
-    assets = [_asset(asset) for asset in assets]
+    assets = [_asset(asset, native=renderer is not None) for asset in assets]
     if scene in assets or len(assets) != len(set(assets)) or len(assets) > MAX_ASSETS:
         raise ValueError("Declare at most 64 distinct assets; do not list the scene as an asset.")
-    _path_consistency({scene, MANIFEST, *assets})
+    _path_consistency({scene, MANIFEST, NATIVE_REPORT, *assets})
     project = Path(project).expanduser().absolute()
     target = Path(destination).expanduser().absolute()
     if not target.name or not all(char.isprintable() for char in target.name):
         raise ValueError("Choose a new output directory with a printable name.")
     with _directory(project) as source, _directory(target.parent) as parent:
         _, scene_raw = _read(source, scene, DOCUMENT_LIMIT)
-        _require_refs(scene_raw, scene, assets)
+        inspector = Inspector(renderer) if renderer is not None else None
+        report = report_raw = None
+        if inspector is None:
+            _require_refs(scene_raw, scene, assets)
+        else:
+            exact, source_identity = read_file(project / scene, DOCUMENT_LIMIT)
+            if exact != scene_raw:
+                raise ValueError("Replay source changed before native inspection.")
+            report = inspector.inventory(
+                project / scene, project, scene_raw, expected_identity=source_identity
+            )
+            paths, stamps = _native_policy(report)
+            if set(assets) != set(paths):
+                raise ValueError(
+                    "Declare exactly every native present input with --asset (no omissions or extras)."
+                )
+            report_raw = encode(report)
+            if len(report_raw) > DOCUMENT_LIMIT:
+                raise ValueError("Native replay dependency report exceeds its manifest byte limit.")
         stage = ".xplanet-replay-" + secrets.token_hex(12)
         os.mkdir(stage, 0o700, dir_fd=parent)
         flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
@@ -323,12 +427,41 @@ def pack(project, scene, assets, destination):
             entries = [Entry(scene, len(scene_raw), sha256(scene_raw).hexdigest())]
             remaining = TOTAL_LIMIT - len(scene_raw)
             for asset in sorted(assets):
-                limit = min(ASSET_LIMIT, remaining)
+                limit = (
+                    min(ASSET_LIMIT, remaining, paths[asset])
+                    if inspector is not None
+                    else min(ASSET_LIMIT, remaining)
+                )
                 entry, _ = _write(stage_fd, asset, lambda out: _read(source, asset, limit, out))
+                if inspector is not None and (entry.size, entry.digest) != stamps[asset]:
+                    raise ValueError(f"Native dependency changed before copy: {asset}.")
                 entries.append(entry)
                 remaining -= entry.size
-            _write(stage_fd, MANIFEST, lambda out: out.write(_manifest(scene, entries)))
-            _verify(stage_fd)
+            if inspector is None:
+                _write(stage_fd, MANIFEST, lambda out: out.write(_manifest(scene, entries)))
+                _verify(stage_fd)
+            else:
+                _write(stage_fd, NATIVE_REPORT, lambda out: out.write(report_raw))
+                _write(
+                    stage_fd,
+                    MANIFEST,
+                    lambda out: out.write(
+                        _manifest(
+                            scene,
+                            entries,
+                            report_sha=sha256(report_raw).hexdigest(),
+                            renderer_sha=inspector.sha256,
+                        )
+                    ),
+                )
+                expected = _verify(stage_fd)
+                staged = target.parent / stage
+                _certify(inspector, staged, scene, scene_raw, report)
+                if _verify(stage_fd) != expected:
+                    raise ValueError("Staged replay changed during native verification.")
+                _match_inventory(
+                    inspector, project, scene, scene_raw, report, expected_identity=source_identity
+                )
             os.fsync(stage_fd)
             same_directory(project, source)
             same_directory(target.parent, parent)
@@ -349,6 +482,144 @@ def pack(project, scene, assets, destination):
     return target
 
 
+@contextmanager
+def _certified_snapshot(bundle, renderer, destination):
+    """Private copy of the exact native-certified project; never render live paths."""
+    bundle = Path(bundle).expanduser().absolute()
+    destination = Path(destination).expanduser().absolute()
+    if destination.resolve().is_relative_to(bundle.resolve()):
+        raise ValueError("Keep rendered output outside the verified replay bundle.")
+    inspector = Inspector(renderer)
+    with _directory(bundle) as root:
+        expected = _verify(root)
+        scene, entries, report, source, _manifest_sha = expected
+        if report is None:
+            raise ValueError(
+                "Certified rendering requires a native dependency replay bundle (schema 2)."
+            )
+        _certify(inspector, bundle, scene, source, report)
+        with TemporaryDirectory(prefix="xplanet-certified-replay-") as temporary:
+            project = Path(temporary).resolve() / "project"
+            pack(bundle, scene, sorted(set(entries) - {scene}), project, renderer=inspector.binary)
+            if _verify(root) != expected:
+                raise ValueError("Replay bundle changed while copying the certified snapshot.")
+            same_directory(bundle, root)
+            inspector.verify_binary()
+            with _directory(project) as staged:
+                if _verify(staged)[:4] != expected[:4]:
+                    raise ValueError("Copied replay differs from the verified dependency set.")
+                yield inspector, project, scene, source, report
+
+
+def _render_verified(inspector, project, scene, source, report, frame, start):
+    """Native dependency recheck around each individual replay render."""
+    from .declarative import SceneSession, PNG_LIMIT
+
+    _match_inventory(inspector, project, scene, source, report)
+
+    async def render():
+        session = SceneSession(project / scene, inspector.binary, project_root=project)
+        try:
+            preview = await session.preview(
+                source.decode("utf-8"), timeout=90, replay=(frame, start)
+            )
+            if preview.warnings:
+                detail = preview.warnings.replace(str(project), "<project>").replace(
+                    str(inspector.binary), "<renderer>"
+                )
+                print(f"Native replay warning: {detail[:4096]}", file=sys.stderr)
+            with _directory(preview.path.parent) as folder:
+                from .scene_pack import _approved_bytes
+
+                return _approved_bytes(folder, preview.path.name, PNG_LIMIT)
+        finally:
+            await session.close()
+
+    raw = asyncio.run(render())
+    _match_inventory(inspector, project, scene, source, report)
+    return raw
+
+
+def render_frame(bundle, destination, *, renderer, frame, start):
+    """Publish one normalized PNG only after static native dependency checks."""
+    timeline_time(frame)
+    timeline_time(start)
+    destination = Path(destination).expanduser().absolute()
+    if destination.suffix.lower() != ".png" or os.path.lexists(destination):
+        raise ValueError("Choose a new PNG destination; nothing is overwritten.")
+    with _certified_snapshot(bundle, renderer, destination) as snapshot:
+        raw = _render_verified(*snapshot, frame, start)
+        return _publish(destination, {"pack": raw}, as_directory=False)
+
+
+def render_sequence(bundle, destination, *, renderer, start, end, step):
+    """Render exact static replay frames with per-frame checks, publish atomically."""
+    spec = ReplayRange.parse(start, end, str(step))
+    destination = Path(destination).expanduser().absolute()
+    if (
+        not destination.name
+        or not all(c.isprintable() for c in str(destination))
+        or os.path.lexists(destination)
+    ):
+        raise ValueError("Choose a new output directory; nothing is overwritten.")
+    with (
+        _certified_snapshot(bundle, renderer, destination) as snapshot,
+        _directory(destination.parent) as parent,
+    ):
+        temp_name = ".xplanet-certified-frames-" + secrets.token_hex(12)
+        os.mkdir(temp_name, 0o700, dir_fd=parent)
+        folder = os.open(temp_name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+        try:
+            total = 0
+            deadline = time.monotonic() + 1200
+            index = ["frame\tutc\tfile"]
+            for i in range(1, spec.count + 1):
+                if time.monotonic() >= deadline:
+                    raise ValueError(
+                        "Certified sequence exceeded its 20-minute render budget; shorten the range."
+                    )
+                utc = spec.frame(i)
+                raw = _render_verified(*snapshot, utc, start)
+                if time.monotonic() >= deadline:
+                    raise ValueError(
+                        "Certified sequence exceeded its 20-minute render budget; shorten the range."
+                    )
+                total += len(raw)
+                if total > TOTAL_LIMIT:
+                    raise ValueError(
+                        "Certified sequence exceeds its 512 MiB output budget; shorten the range."
+                    )
+                name = f"frame-{i:05}.png"
+                _write(folder, name, lambda output: output.write(raw))
+                index.append(f"{i}\t{utc}\t{name}")
+            _write(
+                folder,
+                "index.tsv",
+                lambda output: output.write(("\n".join(index) + "\n").encode("utf-8")),
+            )
+            os.fsync(folder)
+            same_directory(destination.parent, parent)
+            same_directory(destination.parent / temp_name, folder)
+            _exclusive_rename(parent, temp_name, parent, destination.name)
+            os.fsync(parent)
+        finally:
+            try:
+                current = os.stat(temp_name, dir_fd=parent, follow_symlinks=False)
+            except FileNotFoundError:
+                pass
+            else:
+                if folder is None:
+                    os.rmdir(temp_name, dir_fd=parent)
+                else:
+                    held = os.fstat(folder)
+                    if (current.st_dev, current.st_ino) == (held.st_dev, held.st_ino):
+                        shutil.rmtree(temp_name, dir_fd=parent)
+            finally:
+                if folder is not None:
+                    os.close(folder)
+    return destination
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -359,19 +630,53 @@ def main(argv=None):
         "--asset", action="append", default=[], help="project-relative asset; repeat"
     )
     create.add_argument("--output", required=True, type=Path, help="new bundle directory")
+    create.add_argument(
+        "--renderer", type=Path, help="actual native dependency renderer (schema 2)"
+    )
     check = commands.add_parser("verify", help="verify the manifest and exact file contents")
     check.add_argument("directory", type=Path)
+    check.add_argument("--renderer", type=Path, help="required for native dependency bundles")
+    for name in ("render", "render-sequence"):
+        render = commands.add_parser(name, help="render only from a certified static bundle")
+        render.add_argument("directory", type=Path)
+        render.add_argument("--renderer", type=Path, required=True)
+        render.add_argument("--output", type=Path, required=True)
+        render.add_argument("--start", required=True, help="replay start UTC")
+        if name == "render":
+            render.add_argument("--frame", required=True, help="frame UTC")
+        else:
+            render.add_argument("--end", required=True)
+            render.add_argument("--step", required=True)
     args = parser.parse_args(argv)
     if sys.platform != "darwin" and not sys.platform.startswith("linux"):
         print("Replay bundle packaging and verification require macOS or Linux.", file=sys.stderr)
         return 1
     try:
         if args.command == "pack":
-            target = pack(args.root, args.scene, args.asset, args.output)
+            target = pack(args.root, args.scene, args.asset, args.output, renderer=args.renderer)
             print(f"Created replay bundle: {target}")
-        else:
-            scene, count = verify(args.directory)
+        elif args.command == "verify":
+            scene, count = verify(args.directory, renderer=args.renderer)
             print(f"Verified replay bundle: {scene} ({count} assets)")
+        elif args.command == "render":
+            target = render_frame(
+                args.directory,
+                args.output,
+                renderer=args.renderer,
+                frame=args.frame,
+                start=args.start,
+            )
+            print(f"Rendered certified replay frame: {target}")
+        else:
+            target = render_sequence(
+                args.directory,
+                args.output,
+                renderer=args.renderer,
+                start=args.start,
+                end=args.end,
+                step=args.step,
+            )
+            print(f"Rendered certified replay sequence: {target}")
     except (OSError, ValueError, RuntimeError) as error:
         print(f"Replay bundle: {error}", file=sys.stderr)
         return 1

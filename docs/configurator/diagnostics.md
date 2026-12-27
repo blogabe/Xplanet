@@ -136,10 +136,13 @@ native diagnostics remain authoritative. This is a local race check, not a persi
 receipt or an immutable asset snapshot.
 
 New desktop reviews/approvals, timeline sequence exports, old scene pack
-formats, and offline replay bundles refuse scenes referencing satellite
+formats, and legacy schema 1 offline replay bundles refuse scenes referencing satellite
 selectors until their transport can bind the exact bytes and nested
 assets across publication and use. The opt-in native-certified scene pack
 versions use the separate `dependencies.native.v1` operation to exchange
 immutable project bytes with explicit approvals, not a mutable live approval.
+The separate schema 2 [native replay commands](replay-bundles.md#native-dependency-certified-replay-schema-2)
+certify and render immutable dependency snapshots. They do not change the ordinary
+Configurator sequence exporter or desktop approval.
 See [native dependency-certified packs](scene-packs.md#native-dependency-certified-immutable-packs). Existing live launcher behavior
 and the native renderer's current settings remain unchanged.

@@ -539,7 +539,7 @@ def _publish(destination, files, *, as_directory):
     return target
 
 
-def _native_asset_limits(report):
+def _native_asset_limits(report, *, asset_limit=LIMIT, max_assets=MAX_ASSETS, allow_jpl=True):
     """Select only authorized, portable present project files, never guess dependencies."""
     report = validate_report(report)
     paths, stamps = {}, {}
@@ -572,7 +572,7 @@ def _native_asset_limits(report):
         if not _pathsafe(relative):
             raise ValueError(f"Native dependency path is not portable in scene packs: {relative}.")
         suffix = Path(relative).suffix.lower()
-        limit = LIMIT
+        limit = asset_limit
         if role in image_roles or re.fullmatch(
             r"system\.[a-z0-9_-]+\.(?:day|night|bump|cloud|specular)", role
         ):
@@ -591,6 +591,16 @@ def _native_asset_limits(report):
             allowed = suffix == ".tle" or relative.lower().endswith(".omm.csv")
         elif role == "spice.kernels":
             allowed = suffix == ".bsp"
+        elif role in {"rayleigh.recipe", "rayleigh.table"}:
+            # Native active Rayleigh has ≥273 mandatory tables plus its recipe.
+            # Neither 10-asset scene packs nor 64-asset replay directories fit.
+            raise ValueError(
+                "Rayleigh recipe and table sets are local-only: their mandatory dependency count exceeds portable pack and replay limits."
+            )
+        elif role == "ephemeris.jpl_file" and allow_jpl:
+            # Native inspection establishes the packed DE header; never accept
+            # arbitrary binary paths by extension alone.
+            allowed = suffix in (".200", ".405", ".406", ".bin")
         else:
             raise ValueError(f"Unsupported native pack dependency role: {role}.")
         if not allowed:
@@ -598,13 +608,13 @@ def _native_asset_limits(report):
         if row["sha256"] is not None:
             if row["size"] > limit:
                 raise ValueError(f"Native dependency exceeds scene pack size limit: {relative}.")
-            paths[relative] = min(paths.get(relative, LIMIT), limit)
+            paths[relative] = min(paths.get(relative, asset_limit), limit)
             stamps[relative] = (row["size"], row["sha256"])
     _path_consistency(
         {row["path"] for row in report["entries"]} | {SCENE, TOML_SCENE, MANIFEST, RECEIPT}
     )
-    if len(paths) > MAX_ASSETS:
-        raise ValueError(f"Native dependency pack exceeds its {MAX_ASSETS}-asset limit.")
+    if len(paths) > max_assets:
+        raise ValueError(f"Native dependency pack exceeds its {max_assets}-asset limit.")
     return paths, stamps
 
 
