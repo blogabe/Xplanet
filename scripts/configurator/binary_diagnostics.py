@@ -252,7 +252,7 @@ async def scene_status(report, args):
     # Native record diagnostics are authoritative. For older renderers the
     # same bounded lexical preflight applies to read-only desktop diagnostics.
     from .declarative import read_scene_source
-    from .scene_features import advertised_scene_features, satellite_paths, arc_paths
+    from .scene_features import advertised_scene_features, satellite_paths, annotation_paths
     from .satellite_record_requirements import (
         CAPABILITY,
         LEGACY_WARNING,
@@ -265,8 +265,8 @@ async def scene_status(report, args):
         source_path = Path(args.scene)
         source = read_scene_source(source_path).encode("utf-8")
         paths = satellite_paths(source, source_path)
-        arcs = arc_paths(source, source_path)
-        records = snapshot(Path(args.scene_root).resolve(), paths, arcs)
+        annotations = annotation_paths(source, source_path)
+        records = snapshot(Path(args.scene_root).resolve(), paths, annotations)
         if records.has_rows or records.required_features:
             machine = await probe(report.renderer, machine_only=True)
             features = advertised_scene_features(
@@ -287,7 +287,7 @@ async def scene_status(report, args):
     )
     raw, _, truncated = output.excerpt()
     try:
-        if paths or arcs:
+        if paths or annotations:
             records.verify(Path(args.scene_root).resolve())
             if source != read_scene_source(source_path).encode("utf-8"):
                 raise ValueError("Scene changed during satellite validation; retry.")

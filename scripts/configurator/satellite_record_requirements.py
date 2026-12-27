@@ -1,4 +1,4 @@
-"""Conservative lexical satellite and arc requirements, not a row/value parser."""
+"""Conservative lexical satellite, arc, and marker requirements, not a row/value parser."""
 
 from dataclasses import dataclass
 import hashlib
@@ -13,10 +13,13 @@ from .fileio import fingerprint
 CAPABILITY = "records.satellites.diagnostics.v1"
 SATELLITES_V2 = "records.satellites.v2"
 ARCS_V2 = "records.arcs.v2"
+MARKERS_V2 = "records.markers.v2"
 # Exact new lexical forms from renderer 893292c, src/overlay/{satellites,arcs}.rs.
 # Neither this registry nor the scan interprets field values.
 SATELLITE_V2_KEYS = frozenset(("circle", "arc_thickness"))
 ARC_V2_KEYS = frozenset(("arc_thickness",))
+# Exact new marker field names from renderer 01386b9, src/overlay/markers.rs.
+MARKER_V2_KEYS = frozenset(("radius", "min_radius", "max_radius", "min_radius_for_markers", "lang"))
 # Generated from the string alternatives of the pinned 2.2.4 (9cd1a39)
 # satellite selector's match k in src/overlay/satellites.rs. Do not copy
 # the meaning, value parsers, or render logic into the launcher.
@@ -50,20 +53,26 @@ LEGACY_WARNING = (
 )
 
 
+class RecordInputError(ValueError):
+    """An invalid explicit record reference must never be opened."""
+
+
 def paths_from_document(document, field="satellites"):
     if not isinstance(document, dict) or not isinstance(document.get("layers"), dict):
         return ()
     paths = document["layers"].get(field, [])
     if not isinstance(paths, list) or any(type(path) is not str for path in paths):
-        raise ValueError(f"layers.{field} must be an array of explicit project-relative paths.")
+        raise RecordInputError(
+            f"layers.{field} must be an array of explicit project-relative paths."
+        )
     if len(paths) > MAX_SELECTORS:
-        raise ValueError(f"layers.{field} preflight supports at most 16 explicit files.")
+        raise RecordInputError(f"layers.{field} preflight supports at most 16 explicit files.")
     for path in paths:
         if any(
             part in ("", ".", "..") or any(not c.isprintable() or c in '\\:"<>|?*' for c in part)
             for part in path.split("/")
         ):
-            raise ValueError(f"layers.{field} must use portable project-relative paths.")
+            raise RecordInputError(f"layers.{field} must use portable project-relative paths.")
     return tuple(dict.fromkeys(paths))
 
 
@@ -201,13 +210,54 @@ def arc_paths_from_document(document):
     )
 
 
+def _marker_scan(raw, relative, field):
+    issues = []
+    for line, payload in enumerate(io.BytesIO(raw), 1):
+        if len(payload.removesuffix(b"\n")) > LINE_BYTES:
+            continue  # Native authored validator rejects malformed rows.
+        try:
+            tokens = _tokens(payload.decode("utf-8"))
+        except UnicodeError:
+            continue
+        if not tokens:
+            continue
+        coords = 0
+        for token in tokens:
+            title = (token.startswith('"') and token.endswith('"')) or (
+                token.startswith("{") and token.endswith("}")
+            )
+            if title:
+                message = "title before two marker coordinates" if coords < 2 else None
+            elif "=" in token:
+                key = token.split("=", 1)[0]
+                message = (
+                    f"new marker key {key!r}"
+                    if key in MARKER_V2_KEYS
+                    else ("option before two marker coordinates" if coords < 2 else None)
+                )
+            else:
+                coords += 1
+                message = None
+            if message and len(issues) < MAX_DIAGNOSTICS:
+                issues.append((MARKERS_V2, f"layers.{field}", relative, line, message))
+    return tuple(issues)
+
+
+def marker_paths_from_document(document):
+    return tuple(
+        (field, path)
+        for field in ("markers", "optional_markers")
+        for path in paths_from_document(document, field)
+    )
+
+
 @dataclass(frozen=True)
 class RecordSnapshot:
     paths: tuple
     files: tuple
     has_rows: bool
     issues: tuple
-    arc_paths: tuple = ()
+    annotation_paths: tuple = ()
     v2_issues: tuple = ()
 
     @property
@@ -221,14 +271,14 @@ class RecordSnapshot:
 
     def verify(self, root):
         try:
-            current = snapshot(root, self.paths, self.arc_paths)
+            current = snapshot(root, self.paths, self.annotation_paths)
         except (OSError, ValueError) as error:
             raise ValueError(
-                "Record selector, arc or companion changed or became unavailable; retry."
+                "Record selector, annotation or companion changed or became unavailable; retry."
             ) from error
         if self != current:
             raise ValueError(
-                "Record selector, arc or companion changed during the operation; retry."
+                "Record selector, annotation or companion changed during the operation; retry."
             )
 
 
@@ -258,8 +308,8 @@ def _file(root_fd, relative, limit, *, optional=False):
         return raw, (relative, parent_before, before, hashlib.sha256(raw).digest())
 
 
-def snapshot(root, paths, arc_paths=()):
-    if not paths and not arc_paths:
+def snapshot(root, paths, annotation_paths=()):
+    if not paths and not annotation_paths:
         return RecordSnapshot((), (), False, ())
     from .scene_pack import _directory
 
@@ -285,12 +335,12 @@ def snapshot(root, paths, arc_paths=()):
                 files.append(stamp)
                 if raw is not None:
                     remaining -= len(raw)
-        for field, path in arc_paths:
+        for field, path in annotation_paths:
             limit = 512 * 1024 if field == "sky_arcs" else SELECTOR_LIMIT
             # Let the native diagnostic distinguish an unpublished generated
-            # ground arc from a genuinely invalid scene; stamp absence and
-            # reject appearance during the operation. Missing sky arcs fail
-            # native validation as before.
+            # ground arc or marker from a genuinely invalid scene; stamp absence and
+            # reject appearance during the operation. Missing sky arcs fail native validation; absent optional markers
+            # are valid, and their absence is explicitly snapshotted.
             try:
                 raw, stamp = _file(folder, path, min(limit, remaining), optional=True)
             except FileNotFoundError:
@@ -299,10 +349,14 @@ def snapshot(root, paths, arc_paths=()):
             if raw is None:
                 continue
             remaining -= len(raw)
-            new = _arc_scan(raw, path, field)
-            if new and not any(item[0] == ARCS_V2 for item in v2):
+            new = (
+                _marker_scan(raw, path, field)
+                if field in ("markers", "optional_markers")
+                else _arc_scan(raw, path, field)
+            )
+            if new and not any(item[0] == new[0][0] for item in v2):
                 v2.extend(new)
-    return RecordSnapshot(paths, tuple(files), has_rows, tuple(issues), arc_paths, tuple(v2))
+    return RecordSnapshot(paths, tuple(files), has_rows, tuple(issues), annotation_paths, tuple(v2))
 
 
 def refuse_unbound_records(document, transport):

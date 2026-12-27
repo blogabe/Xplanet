@@ -145,7 +145,7 @@ class NativePackTests(unittest.TestCase):
         self.archive = self.root / "pack.zip"
         self._renderer()
 
-    def _renderer(self, capabilities=CAPS, mutation=""):
+    def _renderer(self, capabilities=CAPS, mutation="", extra_entries=()):
         # A fixed fixture contract stub, not a second satellite record parser.
         # It resolves the one fixture's chosen companion; actual values and
         # nested asset enumeration are independently tested with the renderer.
@@ -159,7 +159,7 @@ class NativePackTests(unittest.TestCase):
             f" {mutation or 'pass'}\n"
             " catalog='satellites/iss.tle' if (root/'satellites/iss.tle').exists() else 'satellites/iss.omm.csv'\n"
             " entries=[]\n"
-            " for role,path in [('satellite.selector','satellites/iss'),('satellite.catalog',catalog),('satellite.image','images/sat.png'),('satellite.font','fonts/test.ttf')]:\n"
+            f" for role,path in [('satellite.selector','satellites/iss'),('satellite.catalog',catalog),('satellite.image','images/sat.png'),('satellite.font','fonts/test.ttf')] + {list(extra_entries)!r}:\n"
             "  data=(root/path).read_bytes()\n"
             "  entries.append(dict(role=role,scope='project',path=path,sha256=hashlib.sha256(data).hexdigest(),size=len(data)))\n"
             " canonical=json.dumps(entries,ensure_ascii=False,separators=(',',':')).encode()\n"
@@ -262,6 +262,48 @@ class NativePackTests(unittest.TestCase):
         ):
             dest = self.root / name
             with self.assertRaisesRegex(ValueError, SATELLITES_V2):
+                mode(self.archive, dest, renderer=self.renderer)
+            self.assertFalse(dest.exists())
+
+    def test_native_v2_marker_requires_separate_marker_id_before_pack_certification(self):
+        from configurator.satellite_record_requirements import (
+            CAPABILITY,
+            SATELLITES_V2,
+            ARCS_V2,
+            MARKERS_V2,
+        )
+
+        path = self.project / "markers/test"
+        path.parent.mkdir()
+        path.write_bytes(b"{} 1 radius=1 2 lang=fr\n")
+        self.source.write_text(
+            self.source.read_text().replace("[layers]", '[layers]\nmarkers=["markers/test"]')
+        )
+        self.approvals["markers/test"] = dict(
+            self.approvals["satellites/iss"], sha256=digest(path.read_bytes())
+        )
+        self.provenance.write_bytes(encode(self.approvals))
+        earlier = {
+            **CAPS,
+            "scene_features": [*CAPS["scene_features"], CAPABILITY, SATELLITES_V2, ARCS_V2],
+        }
+        extra = [("layers.markers", "markers/test")]
+        self._renderer(capabilities=earlier, extra_entries=extra)
+        with self.assertRaisesRegex(ValueError, MARKERS_V2):
+            self._export()
+        self.assertFalse(self.archive.exists())
+        self._renderer(
+            capabilities={**earlier, "scene_features": [*earlier["scene_features"], MARKERS_V2]},
+            extra_entries=extra,
+        )
+        self._export()
+        self._renderer(capabilities=earlier, extra_entries=extra)
+        for mode, name in (
+            (scene_pack.import_pack, "v1-marker"),
+            (scene_pack.preview_pack, "v1-marker.png"),
+        ):
+            dest = self.root / name
+            with self.assertRaisesRegex(ValueError, MARKERS_V2):
                 mode(self.archive, dest, renderer=self.renderer)
             self.assertFalse(dest.exists())
 

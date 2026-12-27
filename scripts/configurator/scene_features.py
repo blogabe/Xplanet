@@ -8,8 +8,10 @@ from .satellite_record_requirements import (
     CAPABILITY,
     SATELLITES_V2,
     ARCS_V2,
+    MARKERS_V2,
     paths_from_document,
     arc_paths_from_document,
+    marker_paths_from_document,
     refuse_unbound_records,
 )
 
@@ -21,6 +23,7 @@ KNOWN_SCENE_FEATURES = (
     CAPABILITY,
     SATELLITES_V2,
     ARCS_V2,
+    MARKERS_V2,
     "dependencies.native.v1",
 )
 
@@ -54,8 +57,9 @@ def satellite_paths(source, path):
     return paths_from_document(scene_document(source, path))
 
 
-def arc_paths(source, path):
-    return arc_paths_from_document(scene_document(source, path))
+def annotation_paths(source, path):
+    document = scene_document(source, path)
+    return (*arc_paths_from_document(document), *marker_paths_from_document(document))
 
 
 def refuse_satellite_transport(source, path, transport):

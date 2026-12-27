@@ -107,7 +107,12 @@ need a renderer that advertises the diagnostics ID. Explicit v2 syntax
 requires the separate `records.satellites.v2` ID: diagnostics alone are
 not evidence that the option is applied. The ordinary and sky arc tables
 use `records.arcs.v2` for `arc_thickness` or options interleaved before
-the four endpoint coordinates. Older binaries are refused with file and
+the four endpoint coordinates. Marker and optional marker records use
+`records.markers.v2` for `radius`, `min_radius`, `max_radius`,
+`min_radius_for_markers`, `lang`, and title/options before the two
+coordinates. `lang` is recognized with a located not-applied warning,
+not language rendering. Named-body `position` is still unsupported.
+Older binaries are refused with file and
 line. The renderer owns the actual warnings, errors, and values. No field value, orbit geometry,
 or satellite propagation is interpreted in the launcher.
 
@@ -123,9 +128,11 @@ Preflight is limited to 16 selectors, 4 MiB each, 16 MiB per companion,
 and 64 MiB total, with no linked inputs; unsupported lexical rows use the
 baseline limits of 8,192 lines and 511 bytes per row. The scanner still
 checks later rows within the bounded file for explicit v2 syntax; the
-16-finding diagnostic cap cannot hide a requested feature. Arc inputs
+16-finding diagnostic cap cannot hide a requested feature. Arc and marker inputs
 are included in the same file-identity bracket (4 MiB per ground arc
-file or 512 KiB per sky arc file). This is a local race check, not a persistent
+file, 512 KiB per sky arc file, or 4 MiB per marker file). Missing optional
+marker files and unpublished ground records are stamped as absent and
+native diagnostics remain authoritative. This is a local race check, not a persistent
 receipt or an immutable asset snapshot.
 
 New desktop reviews/approvals, timeline sequence exports, old scene pack

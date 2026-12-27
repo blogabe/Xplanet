@@ -9,6 +9,8 @@ from configurator.satellite_record_requirements import (
     CAPABILITY,
     SATELLITES_V2,
     ARCS_V2,
+    MARKERS_V2,
+    _marker_scan,
     _satellite_scan,
     _arc_scan,
     LEGACY_WARNING,
@@ -75,6 +77,31 @@ class LexicalTests(unittest.TestCase):
                     _arc_scan(b"# header\n" + row, "arc", field)[0][:4],
                     (ARCS_V2, "layers." + field, "arc", 2),
                 )
+
+    def test_marker_v2_requires_keys_and_interleaving_but_not_quoted_values(self):
+        for field in ("markers", "optional_markers"):
+            for row in (
+                b"1 2 radius=1",
+                b"1 2 min_radius=0",
+                b"1 2 max_radius=9",
+                b"1 2 min_radius_for_markers=1",
+                b"1 2 lang=fr",
+                b'"" 1 2',
+                b"1 color=red 2",
+                b"{Label # text} 1 2",
+            ):
+                self.assertEqual(
+                    _marker_scan(b"# header\n" + row, "marker", field)[0][:4],
+                    (MARKERS_V2, "layers." + field, "marker", 2),
+                )
+            self.assertFalse(
+                _marker_scan(
+                    b'1 2 {radius=1 # lang=fr} color="red" # max_radius=5', "marker", field
+                )
+            )
+            self.assertFalse(
+                _marker_scan(b'1 2 "" position=mars', "marker", field)
+            )  # native rejects named-body position
 
 
 class SessionTests(unittest.IsolatedAsyncioTestCase):
@@ -184,6 +211,42 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
                         )
                     self.assertFalse((self.root / "frames").exists())
 
+    async def test_marker_v2_preflight_all_transports_and_optional_absence(self):
+        marker = self.root / "markers" / "test"
+        for field in ("markers", "optional_markers"):
+            draft = DEFAULT_TOML_SOURCE + f'\n[layers]\n{field} = ["markers/test"]\n'
+            for features in (
+                [CAPABILITY, SATELLITES_V2, ARCS_V2],
+                [CAPABILITY, SATELLITES_V2, ARCS_V2, MARKERS_V2],
+            ):
+                s = self.session(features=features)
+                marker.parent.mkdir(exist_ok=True)
+                marker.write_bytes(b'1 2 "" color=red\n')
+                self.assertTrue((await s.validate(draft))[0])
+                marker.write_bytes(b"# header\n{} 1 color=red 2 radius=1 lang=fr\n")
+                valid, entries = await s.validate(draft)
+                if MARKERS_V2 in features:
+                    self.assertTrue(valid)
+                    self.assertTrue((await s.preview(draft)).path.is_file())
+                else:
+                    self.assertFalse(valid)
+                    self.assertEqual(entries[0]["field"], "layers." + field)
+                    self.assertEqual(entries[0]["line"], 2)
+                    with self.assertRaisesRegex(ValueError, MARKERS_V2):
+                        await s.preview(draft)
+                    with self.assertRaisesRegex(ValueError, MARKERS_V2):
+                        await s.export_sequence(
+                            draft,
+                            self.root / "frames",
+                            start="2026-12-05T00:00:00Z",
+                            end="2026-12-05T00:01:00Z",
+                            step=60,
+                        )
+                    self.assertFalse((self.root / "frames").exists())
+                marker.unlink()
+                if field == "optional_markers":
+                    self.assertTrue((await s.validate(draft))[0])
+
     async def test_integrated_map_requirements_are_separate_from_record_diagnostics(self):
         from configurator.scene_features import (
             FEATURE_PATHS,
@@ -247,6 +310,20 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
                 step=60,
             )
         self.assertFalse((self.root / "frames").exists())
+
+    def test_optional_marker_absence_and_changed_marker_are_stamped(self):
+        path = self.root / "markers" / "optional"
+        records = snapshot(self.root, (), (("optional_markers", "markers/optional"),))
+        records.verify(self.root)
+        path.parent.mkdir()
+        path.write_bytes(b"1 2 radius=1\n")
+        with self.assertRaisesRegex(ValueError, "changed"):
+            records.verify(self.root)
+        records = snapshot(self.root, (), (("optional_markers", "markers/optional"),))
+        self.assertIn(MARKERS_V2, records.required_features)
+        path.write_bytes(b"1 2 radius=2\n")
+        with self.assertRaisesRegex(ValueError, "changed"):
+            records.verify(self.root)
 
     def test_absent_arc_is_stamped_and_native_diagnostics_remain_authoritative(self):
         path = self.root / "arcs" / "unpublished"

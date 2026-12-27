@@ -29,7 +29,7 @@ from .scene_features import (
     require_scene_features,
     refuse_satellite_transport,
     satellite_paths,
-    arc_paths,
+    annotation_paths,
     UnsupportedSceneFeatures,
 )
 from .satellite_record_requirements import (
@@ -37,6 +37,7 @@ from .satellite_record_requirements import (
     LEGACY_WARNING,
     SatelliteDiagnosticsRequired,
     RecordFeaturesRequired,
+    RecordInputError,
     snapshot as satellite_snapshot,
 )
 from .workspace import Workspace, renderer_path
@@ -349,12 +350,14 @@ class SceneSession:
             stamp, digest = await self.workspace.owned_io.run(binary_signature, binary)
             asset_root = self.project_root or self.anchor.parent
             paths = satellite_paths(src, self.anchor)
-            arcs = arc_paths(src, self.anchor)
-            records = await self.workspace.owned_io.run(satellite_snapshot, asset_root, paths, arcs)
+            annotations = annotation_paths(src, self.anchor)
+            records = await self.workspace.owned_io.run(
+                satellite_snapshot, asset_root, paths, annotations
+            )
             legacy_satellites = await self._check_scene_features(
                 src, binary, stamp, digest, env, timeout=timeout, records=records
             )
-            if paths or arcs:
+            if paths or annotations:
                 await self.workspace.owned_io.run(records.verify, asset_root)
             invocation = [
                 str(binary),
@@ -377,7 +380,7 @@ class SceneSession:
             except asyncio.TimeoutError as exc:
                 raise ValueError(f"Renderer exceeded its {timeout:g}-second wait budget.") from exc
             await self.workspace.owned_io.run(verified_identity, binary, stamp, digest)
-            if paths or arcs:
+            if paths or annotations:
                 await self.workspace.owned_io.run(records.verify, asset_root)
             details = log.ending()
             if legacy_satellites:
@@ -392,6 +395,8 @@ class SceneSession:
             code, raw, details, legacy_satellites = await self._invoke(
                 text, validate=True, timeout=timeout
             )
+        except RecordInputError as exc:
+            return False, [{"severity": "error", "code": "record_input", "message": str(exc)}]
         except RecordFeaturesRequired as exc:
             return False, [
                 {
@@ -549,12 +554,14 @@ class SceneSession:
         try:
             stamp, digest = await self.workspace.owned_io.run(binary_signature, binary)
             asset_root = self.project_root or self.anchor.parent
-            arcs = arc_paths(data, self.anchor)
-            records = await self.workspace.owned_io.run(satellite_snapshot, asset_root, (), arcs)
+            annotations = annotation_paths(data, self.anchor)
+            records = await self.workspace.owned_io.run(
+                satellite_snapshot, asset_root, (), annotations
+            )
             await self._check_scene_features(
                 data, binary, stamp, digest, env, timeout=timeout, records=records
             )
-            if arcs:
+            if annotations:
                 await self.workspace.owned_io.run(records.verify, asset_root)
             log = BoundedLog()
             try:
@@ -572,7 +579,7 @@ class SceneSession:
                     "Sequence exceeded its wait budget. Check the output for partial frames."
                 ) from exc
             await self.workspace.owned_io.run(verified_identity, binary, stamp, digest)
-            if arcs:
+            if annotations:
                 await self.workspace.owned_io.run(records.verify, asset_root)
             if code != 0:
                 detail = safe(log.ending())
