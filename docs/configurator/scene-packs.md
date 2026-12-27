@@ -187,9 +187,10 @@ or altered manifest cannot authorize missing inputs or switch the selected
 orbital catalog. Nothing is activated, transferred to another system, or
 installed by these local operations.
 
-Offline replay bundles, timeline sequence exports, and new reviewed
-desktop approvals involving satellite selectors remain refused pending
-their separate native dependency and managed-producer contracts.
+Legacy offline replay bundles, timeline sequence exports, and older
+reviewed desktop receipt formats involving satellite selectors remain
+refused. Native schema-4 desktop reviews apply only to exact static
+snapshot inputs, not managed mutable producer assets.
 
 Native dependency certification does not imply support for every record grammar.
 Satellite v2 aliases, brace titles, or reordered titles/settings require

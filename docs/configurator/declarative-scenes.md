@@ -164,7 +164,16 @@ renderer and shows the file, renderer, and fixed UTC time before you confirm.
 
 **Apply selection** sets the scene for the next desktop start or restart.
 It leaves the running display alone. If the scene file, renderer, or current
-selection changes after review, review again before applying. JSON drafts
+selection changes after review, review again before applying. On a renderer
+advertising `dependencies.native.v1`, the schema-4 receipt also binds the
+exact native dependency report, including actual selected satellite catalogs,
+nested files, and missing optional inputs. Static reviewed inputs are verified
+before and after each frame; a changed dependency withholds that frame.
+Configured TotalMarker outputs, known live products, and the managed Earth
+map alias are not eligible for this static approval. Archive those inputs at
+new fixed paths or use the ordinary custom live scene, which is not changed
+by this workflow. Older receipt formats still refuse satellite approval.
+JSON drafts
 and scenes outside the checkout are not eligible for desktop Apply.
 
 If the selected receipt is stale, the desktop still refuses to start
