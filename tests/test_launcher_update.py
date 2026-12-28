@@ -235,11 +235,11 @@ sys.exit(4)
             env={**self.environment, **overrides},
             text=True, capture_output=True, timeout=10)
 
-    def prepare_managed_v2(self, formula_name="xplanet2"):
+    def prepare_managed_v2(self):
         config = self.root / "config"
         (config / "launcher.toml").write_text("# explicit v2 checkout\n")
         self.stable_prefix = self.prefix
-        self.prefix = self.base / "opt" / formula_name
+        self.prefix = self.base / "opt/xplanet2"
         self.receipt = self.prefix / "INSTALL_RECEIPT.json"
         self.environment["TM_BREW_PREFIX"] = str(self.prefix)
         (self.prefix / "libexec/bin").mkdir(parents=True)
@@ -258,18 +258,18 @@ fi
                      self.prefix / "libexec/bin/xplanet-desktop")
         (self.prefix / "bin/xplanet2").symlink_to("../libexec/bin/xplanet2")
         brew = self.fake_bin / "brew"
-        text = brew.read_text().replace("blogabe/xplanet/xplanet", f"blogabe/xplanet/{formula_name}")
-        text = text.replace('"xplanet.rb"', f'"{formula_name}.rb"').replace(
+        text = brew.read_text().replace("blogabe/xplanet/xplanet", "blogabe/xplanet/xplanet2")
+        text = text.replace('"xplanet.rb"', '"xplanet2.rb"').replace(
             'prefix / "bin/xplanet"', 'prefix / "libexec/bin/xplanet2"'
         ).replace('prefix / "bin/xplanet-desktop"', 'prefix / "libexec/bin/xplanet-desktop"')
         brew.write_text(text)
-        self.formula = self.tap / f"{formula_name}.rb"
+        self.formula = self.tap / "xplanet2.rb"
         self.formula.write_text("class Xplanet2 < Formula\nend\n")
         self.git(self.tap, "add", self.formula.name)
         self.git(self.tap, "commit", "-m", "stage opt-in formula")
         self.write_receipt(self.git(self.tap, "rev-parse", "HEAD"), options=())
         self.environment["TM_FORMULA_INFO"] = json.dumps({"formulae": [
-            {"full_name": f"blogabe/xplanet/{formula_name}", "options": []}
+            {"full_name": "blogabe/xplanet/xplanet2", "options": []}
         ]})
 
     def test_opted_in_checkout_never_falls_through_to_stable_update(self):
@@ -312,31 +312,8 @@ fi
         self.assertEqual([path.read_bytes() for path in stable_keg], stable_bytes)
         self.assertEqual((self.root / "new.txt").read_text(), "upstream\n")
 
-    def test_retired_recipe_stops_update_without_replacing_the_keg(self):
-        self.prepare_managed_v2("xplanet2-cspice")
-        binding = self.root / ".state/xplanet/renderer.path"
-        binding.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        binding.write_text(str(self.prefix / "bin/xplanet2") + "\n")
-        binding.chmod(0o600)
-        old_binding = binding.read_bytes()
-        (self.tap / "xplanet2.rb").touch()
-        (self.tap / "xplanet2-cspice.rb").unlink()
-        brew = self.fake_bin / "brew"
-        brew.write_text(brew.read_text().replace(
-            'elif args == ["--prefix", "--installed", "blogabe/xplanet/xplanet2-cspice"]:\n    print(prefix)',
-            'elif args == ["--prefix", "--installed", "blogabe/xplanet/xplanet2-cspice"]:\n    sys.exit(1)',
-        ))
-        old = self.git(self.root, "rev-parse", "HEAD")
-        self.publish("new.txt", "upstream\n")
-        result = self.update("--keep-options")
-        self.assertEqual(binding.read_bytes(), old_binding)
-        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
-        self.assertIn("xplanet2-cspice is retired", result.stderr)
-        self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), old)
-        self.assertFalse(any(call[0] in ("install", "reinstall") for call in self.brew_calls()))
-
-    def test_bare_update_uses_bound_cspice_formula(self):
-        self.prepare_managed_v2("xplanet2-cspice")
+    def test_bare_update_uses_bound_formula(self):
+        self.prepare_managed_v2()
         binding = self.root / ".state/xplanet/renderer.path"
         binding.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         binding.write_text(str(self.prefix / "bin/xplanet2") + "\n")
@@ -348,7 +325,7 @@ fi
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         installs = [args for args in self.brew_calls() if args[0] == "reinstall"]
         self.assertEqual(installs, [["reinstall", "--formula", "--build-from-source",
-                                     "blogabe/xplanet/xplanet2-cspice"]])
+                                     "blogabe/xplanet/xplanet2"]])
         self.assertEqual((self.stable_prefix / "bin/xplanet").read_bytes(), stable)
 
     def test_managed_v2_accepts_equivalent_global_bin_link_for_binding_and_policy(self):
@@ -461,8 +438,8 @@ fi
         self.assertGreaterEqual(self.brew_calls().count(prefix_query), 2)
         self.assertFalse(any("blogabe/xplanet/xplanet" in args for args in self.brew_calls()))
 
-    def test_bound_cspice_failed_reinstall_preserves_renderer_and_running_display(self):
-        self.prepare_managed_v2("xplanet2-cspice")
+    def test_bound_v2_failed_reinstall_preserves_renderer_and_running_display(self):
+        self.prepare_managed_v2()
         binding = self.root / ".state/xplanet/renderer.path"
         binding.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         binding.write_text(str(self.prefix / "bin/xplanet2") + "\n")
@@ -490,7 +467,7 @@ fi
                                  for line in launchctl_trace.read_text().splitlines()))
         self.assertEqual([call for call in self.brew_calls() if call[0] == "reinstall"],
                          [["reinstall", "--formula", "--build-from-source",
-                           "blogabe/xplanet/xplanet2-cspice"]])
+                           "blogabe/xplanet/xplanet2"]])
 
     def test_fast_forwards_configured_upstream_only(self):
         selection = self.root / "config/totalmarker.python"

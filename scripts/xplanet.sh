@@ -8,7 +8,7 @@ if [[ "${1:-}" == bootstrap ]]; then
     shift
     bootstrap_package=()
     case "${1:-}" in
-        --homebrew-v2|--homebrew-v2-cspice|--legacy-1.6)
+        --homebrew-v2|--legacy-1.6)
             bootstrap_package=("$1"); shift ;;
     esac
     if [[ "${1:-}" == --defaults ]]; then
@@ -238,10 +238,8 @@ case "$switch" in
     install)
         shift
         local_package=v1
-        local_v2_formula=xplanet2
         case "${1:-}" in
             --homebrew-v2) local_package=v2; shift ;;
-            --homebrew-v2-cspice) local_package=v2; local_v2_formula=xplanet2-cspice; shift ;;
             --legacy-1.6) shift ;;
             *) if v2_fresh_checkout; then local_package=v2; fi ;;
         esac
@@ -252,10 +250,8 @@ case "$switch" in
     update)
         shift
         local_package=v1
-        local_v2_formula=xplanet2
         case "${1:-}" in
             --homebrew-v2) local_package=v2; shift ;;
-            --homebrew-v2-cspice) local_package=v2; local_v2_formula=xplanet2-cspice; shift ;;
         esac
         build_options_arguments "$@" || exit $?
         [[ "${1:-}" != --help ]] || { build_options_help; exit 0; }

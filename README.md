@@ -45,9 +45,7 @@ Bootstrap runs the current GitHub `main` script and clones into a new
 `~/.xplanet`. If that directory already exists, use the commands in your
 existing checkout instead. The current formula is
 `xplanet2`, with CSPICE built in. Supply your own JPL SPICE kernels when a
-scene needs them. If you installed `xplanet2-cspice` with 2.2.0, follow the
-[one-time switch](docs/management.md#switch-homebrew-variants); bootstrap
-and update do not remove or replace its keg.
+scene needs them.
 
 For a fresh install without setup prompts or desktop changes, clone into a
 new directory and use `./scripts/xplanet.sh install --defaults` from that
