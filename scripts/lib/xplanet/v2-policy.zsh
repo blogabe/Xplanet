@@ -195,7 +195,8 @@ v2_load_policy() {
                 [[ "${watch_path:A}" == "$project_root/"* &&
                    ( ! -e "$watch_path" || -f "$watch_path" ) ]] ||
                     fail "launcher.toml watch path must remain inside the project"
-                V2_WATCH+="${V2_WATCH:+$'\n'}$value"
+                [[ -z "$V2_WATCH" ]] || V2_WATCH+=$'\n'
+                V2_WATCH+="$value"
                 ;;
             *) fail "unknown native launcher policy field" ;;
         esac
