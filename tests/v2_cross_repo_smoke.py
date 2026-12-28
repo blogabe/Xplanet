@@ -269,7 +269,7 @@ def check_native_dependency_pack(renderer, scratch, env):
             (project / "config").mkdir()
             (project / "config/xplanet.toml").write_bytes(source.read_bytes())
             with patch("configurator.toml_handoff.current_renderer", return_value=renderer):
-                receipt = asyncio.run(toml_handoff.build_review(project, source))
+                receipt = asyncio.run(toml_handoff.build_review(project, source, fixed_files=True))
                 value = toml_handoff.read_record(receipt)
                 require(value["schema"] == 4 and value["dependencies"]["count"] >= len(paths), "static review did not bind native dependencies")
                 toml_handoff.switch(project, receipt, "custom")

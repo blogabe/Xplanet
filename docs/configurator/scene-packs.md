@@ -192,11 +192,11 @@ orbital catalog. Nothing is activated, transferred to another system, or
 installed by these local operations.
 
 Legacy schema-1 offline replay bundles are not native-certified for satellite
-selectors. Ordinary timeline export and legacy desktop Apply preserve their
-published behavior without claiming native file certification. Native
-schema-4 desktop reviews use a separately negotiated v2 handoff protocol
-and apply only to exact static snapshot inputs, not managed mutable producer
-assets. Archive those inputs under dated paths instead, or use a custom live scene.
+selectors. Ordinary timeline export and desktop Apply preserve their
+published behavior without claiming native file certification. A desktop review
+with `--fixed-files` uses the separately negotiated v2 handoff protocol and
+accepts only exact static inputs, not managed mutable producer assets. Archive
+those inputs under dated paths for that, or use ordinary Apply.
 
 Native dependency certification does not imply support for every record grammar.
 Satellite v2 aliases, brace titles, or reordered titles/settings require
