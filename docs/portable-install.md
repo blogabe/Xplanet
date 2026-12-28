@@ -55,7 +55,7 @@ map families. Under `[maps]` in `config/xplanet.toml`, replace
 Review `config/totalmarker.toml`, then run a chosen refresh, for example
 `./bin/xp quake`. In your scene's `[layers]` section, add
 `markers = ["markers/quake"]`, or append the path to your existing
-`markers` list. Renderer 2.2.4 skips a missing marker file,
+`markers` list. Renderer 2.2.4 and later skip a missing marker file,
 so you can add the path before the first refresh. Refreshing data does
 not add it to a scene by itself. See
 [TotalMarker setup](totalmarker-standalone.md) and the

@@ -11,9 +11,11 @@ import json
 import os
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+import zlib
 
 from v2_cross_repo_smoke import HEIGHT, WIDTH, png_fixture, require, rgb_from_png, p2_status_font
 
@@ -38,6 +40,18 @@ TLE = """ISS (ZARYA)
 """
 
 
+def solid_png(red, green, blue):
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
+
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", 2, 1, 8, 2, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(b"\0" + bytes((red, green, blue)) * 2))
+        + chunk(b"IEND", b"")
+    )
+
+
 def command(args, root, env, *, ok=True):
     result = subprocess.run(
         list(map(str, args)), cwd=root, env=env, capture_output=True, timeout=90
@@ -56,7 +70,7 @@ def fixture(root, launcher, renderer):
     shutil.copytree(
         launcher / "scripts", root / "scripts", ignore=shutil.ignore_patterns("__pycache__")
     )
-    for path in ("config", "images", "satellites", "archives", ".state/xplanet/bin"):
+    for path in ("config", "images", "markers", "satellites", "archives", ".state/xplanet/bin"):
         (root / path).mkdir(parents=True, mode=0o700)
     (root / "config/xplanet.toml").write_text(BASE, encoding="utf-8")
     (root / "config/launcher.toml").write_text(
@@ -73,6 +87,13 @@ def fixture(root, launcher, renderer):
     external = root.parent / "outside.png"
     external.write_bytes(png_fixture())
     (root / "images/external.png").symlink_to(external)
+    (root / "images/november.png").write_bytes(png_fixture())
+    (root / "images/earth.png").symlink_to("november.png")
+    (root / "config/totalmarker.toml").write_text('[quake]\noutput = "markers/mine"\n')
+    for name in ("mine", "quake"):
+        (root / "markers" / name).write_text('1 2 "" color=red\n')
+    (root.parent / "outside-marker").write_text('5 6 "" color=red\n')
+    (root / "markers/outside").symlink_to(root.parent / "outside-marker")
     return {
         "flat": BASE,
         "globe": BASE.replace('"rectangular"', '"globe"'),
@@ -80,6 +101,12 @@ def fixture(root, launcher, renderer):
         "contained-link": BASE.replace("images/day.png", "images/alias.png"),
         "optional-absent": BASE.replace(
             "[output]", '[layers]\noptional_markers=["archives/absent.txt"]\n[output]'
+        ),
+        "monthly-link": BASE.replace("images/day.png", "images/earth.png"),
+        "outside-link": BASE.replace("images/day.png", "images/external.png"),
+        "totalmarker": BASE.replace(
+            "[output]",
+            '[layers]\nmarkers=["markers/mine", "markers/quake", "markers/outside"]\n[output]',
         ),
     }
 
@@ -89,7 +116,7 @@ def pair(root, launcher, renderer, *, new_launcher, new_renderer, env):
     launched = ["/bin/zsh", root / "scripts/xplanet.sh"]
     selection = "custom"
     selector = root / "config/desktop-v2.scene"
-    protocol = 4 if new_launcher and new_renderer else 3
+    can_fix_files = new_launcher and new_renderer
     png = root / "output/preview/earth-render.png"
     for name, source in scenes.items():
         path, receipt = root / f"config/{name}.toml", root / f"{name}.json"
@@ -100,12 +127,9 @@ def pair(root, launcher, renderer, *, new_launcher, new_renderer, env):
         raw = receipt.read_bytes()
         record = json.loads(raw)
         require(
-            record["schema"] == protocol,
-            f"unexpected receipt schema for {name}: {record['schema']}",
+            record["schema"] == 3, f"unexpected receipt schema for {name}: {record['schema']}"
         )
-        require(
-            ("dependencies" in record) == (protocol == 4), "receipt misrepresents native coverage"
-        )
+        require("dependencies" not in record, "receipt misrepresents native coverage")
         command(
             [*launched, "config", "--select-toml-handoff", receipt, "--expect-selected", selection],
             root,
@@ -124,48 +148,64 @@ def pair(root, launcher, renderer, *, new_launcher, new_renderer, env):
             f"{name}: launcher/direct pixels differ",
         )
 
-    # Asset changes are intentionally not certified by legacy v1. A v2
-    # selection must refuse a changed map, preserving the last good frame.
-    original = (root / "images/day.png").read_bytes()
-    before = png.read_bytes()
-    # A different valid PNG source (same dimensions are not required).
-    import struct
-    import zlib
-
-    def chunk(tag, data):
-        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
-
-    changed = (
-        b"\x89PNG\r\n\x1a\n"
-        + chunk(b"IHDR", struct.pack(">IIBBBBB", 2, 1, 8, 2, 0, 0, 0))
-        + chunk(b"IDAT", zlib.compress(b"\0\xff\0\0\xff\0\0"))
-        + chunk(b"IEND", b"")
-    )
-    (root / "images/day.png").write_bytes(changed)
-    try:
-        command([*launched, "render"], root, env, ok=protocol != 4)
-        if protocol == 4:
-            require(
-                png.read_bytes() == before, "failed v2 verification replaced the last good frame"
-            )
-    finally:
-        (root / "images/day.png").write_bytes(original)
+    # Files a selected scene uses stay live: every change reaches the next frame.
+    # The last scene in the loop, "totalmarker", is still selected.
+    changed = solid_png(255, 0, 0)
+    originals = {}
+    for path, data in (
+        (root / "images/day.png", changed),
+        (root / "markers/mine", b'40 50 "" color=0xffff00\n'),
+        (root.parent / "outside-marker", b'-40 -50 "" color=0x00ff00\n'),
+    ):
+        originals[path] = path.read_bytes()
+        before = rgb_from_png(png.read_bytes())
+        path.write_bytes(data)
+        command([*launched, "render"], root, env)
+        require(rgb_from_png(png.read_bytes()) != before, f"{path.name}: change did not appear")
+    require(selector.read_bytes() == raw, "a live file change altered the selected receipt")
+    for path, data in originals.items():
+        path.write_bytes(data)
     command([*launched, "config", "--use-custom-toml", "--expect-selected", selection], root, env)
     require(not selector.exists(), "custom selection retained a receipt")
 
-    # Baseline live external links remain usable; native certification refuses
-    # them when both updated. The existing v1 contract cannot claim their bytes.
-    external = root / "config/external.toml"
-    external.write_text(BASE.replace("images/day.png", "images/external.png"), encoding="utf-8")
-    command([renderer, "--scene", external, "--project-root", root, "--output", "-"], root, env)
-    receipt = root / "external.json"
-    command(
-        [*launched, "config", "--review-toml-handoff", external, "--receipt", receipt],
-        root,
-        env,
-        ok=protocol != 4,
-    )
-    require(receipt.exists() == (protocol != 4), "external link certification policy differs")
+    if new_launcher:
+        # A fixed-file review binds the same files instead, and only a renderer
+        # with the v2 protocol can make one. It never becomes an ordinary review.
+        fixed = {name: name in ("flat", "satellites", "contained-link") for name in scenes}
+        for name in ("flat", "satellites", "contained-link", "monthly-link", "outside-link", "totalmarker"):
+            receipt = root / f"{name}-fixed.json"
+            accepted = can_fix_files and fixed[name]
+            command(
+                [
+                    *launched, "config", "--review-toml-handoff", root / f"config/{name}.toml",
+                    "--receipt", receipt, "--fixed-files",
+                ],
+                root, env, ok=accepted,
+            )
+            require(receipt.exists() == accepted, f"{name}: fixed-file policy differs")
+        if can_fix_files:
+            raw = (root / "flat-fixed.json").read_bytes()
+            require(json.loads(raw)["schema"] == 4, "fixed-file review is not certified")
+            command(
+                [
+                    *launched, "config", "--select-toml-handoff", root / "flat-fixed.json",
+                    "--expect-selected", "custom",
+                ],
+                root, env,
+            )
+            command([*launched, "render"], root, env)
+            before = png.read_bytes()
+            (root / "images/day.png").write_bytes(changed)
+            command([*launched, "render"], root, env, ok=False)
+            require(png.read_bytes() == before, "failed verification replaced the last good frame")
+            (root / "images/day.png").write_bytes(originals[root / "images/day.png"])
+            command(
+                [
+                    *launched, "config", "--use-custom-toml",
+                    "--expect-selected", hashlib.sha256(raw).hexdigest(),
+                ],
+                root, env,
+            )
 
     if new_launcher:
         feature = root / "config/new-feature.toml"
@@ -228,7 +268,7 @@ def pair(root, launcher, renderer, *, new_launcher, new_renderer, env):
                 require(capability.encode() in result.stderr, f"missing refusal: {capability}")
                 require(not p2_receipt.exists(), "unsupported P2 setting received a review")
                 continue
-            require(json.loads(p2_receipt.read_bytes())["schema"] == 4, "P2 review not certified")
+            require(json.loads(p2_receipt.read_bytes())["schema"] == 3, "wrong P2 review protocol")
             command(
                 [*launched, "config", "--select-toml-handoff", p2_receipt, "--expect-selected", "custom"],
                 root, env,
@@ -241,7 +281,7 @@ def pair(root, launcher, renderer, *, new_launcher, new_renderer, env):
             selected = hashlib.sha256(p2_receipt.read_bytes()).hexdigest()
             command([*launched, "config", "--use-custom-toml", "--expect-selected", selected], root, env)
     print(
-        f"PASS: launcher={'new' if new_launcher else '2.2.4-era'}, renderer={'new' if new_renderer else '2.2.4'}; schema {protocol}; real review/select/render and mutation policy",
+        f"PASS: launcher={'new' if new_launcher else '2.2.4-era'}, renderer={'new' if new_renderer else '2.2.4'}; real review/select/render, live files and fixed-file policy",
         flush=True,
     )
 
@@ -256,13 +296,13 @@ def upgrade_in_place(root, old_launcher, old_renderer, new_renderer, env, *, ren
     policy = root / "config/launcher.toml"
     image = root / "output/preview/earth-render.png"
 
-    def select(schema, expected, name):
+    def select(expected, name):
         receipt = root / (name + ".json")
         command(
             [*launched, "config", "--review-toml-handoff", path, "--receipt", receipt], root, env
         )
         raw = receipt.read_bytes()
-        require(json.loads(raw)["schema"] == schema, "wrong in-place review protocol")
+        require(json.loads(raw)["schema"] == 3, "wrong in-place review protocol")
         command(
             [*launched, "config", "--select-toml-handoff", receipt, "--expect-selected", expected],
             root,
@@ -271,7 +311,7 @@ def upgrade_in_place(root, old_launcher, old_renderer, new_renderer, env, *, ren
         command([*launched, "render"], root, env)
         return hashlib.sha256(raw).hexdigest()
 
-    selection = select(3, "custom", "baseline")
+    selection = select("custom", "baseline")
     before_pixels = rgb_from_png(image.read_bytes())
 
     def launcher_upgrade():
@@ -292,7 +332,7 @@ def upgrade_in_place(root, old_launcher, old_renderer, new_renderer, env, *, ren
             "launcher-only upgrade changed the selected frame",
         )
 
-    def renderer_upgrade(schema, label):
+    def renderer_upgrade(label):
         old_image = image.read_bytes()
         policy.write_text(
             policy.read_text().replace(
@@ -304,17 +344,17 @@ def upgrade_in_place(root, old_launcher, old_renderer, new_renderer, env, *, ren
         # requires explicit re-review, not forced paired launcher upgrade.
         command([*launched, "render"], root, env, ok=False)
         require(image.read_bytes() == old_image, "stale receipt replaced the last good frame")
-        return select(schema, selection, label)
+        return select(selection, label)
 
     if renderer_first:
-        selection = renderer_upgrade(3, "new-renderer-old-launcher")
+        selection = renderer_upgrade("new-renderer-old-launcher")
         before_pixels = rgb_from_png(image.read_bytes())
         launcher_upgrade()
-        # Legacy selection still works; explicit re-review opts into v2.
-        selection = select(4, selection, "both-new")
+        # Legacy selection still works; an explicit re-review replaces it.
+        selection = select(selection, "both-new")
     else:
         launcher_upgrade()
-        selection = renderer_upgrade(4, "new-launcher-new-renderer")
+        selection = renderer_upgrade("new-launcher-new-renderer")
     require(len(selection) == 64, "upgrade did not leave a reviewed scene")
     print(
         f"PASS: in-place {'renderer-first' if renderer_first else 'launcher-first'} upgrade; legacy selection preserved and stale binary requires explicit re-review",

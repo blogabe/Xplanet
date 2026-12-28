@@ -59,7 +59,7 @@ To avoid overlapping labels, only the strongest eligible cluster is shown
 within 50 km of a cluster already on the map. Its count is not enlarged.
 In your Earth scene TOML, add `"markers/quake-clusters"` to
 `[layers].markers`. Keep the existing `"markers/quake"` entry for ordinary
-events. Renderer 2.2.4 skips a missing cluster file before the
+events. Renderer 2.2.4 and later skip a missing cluster file before the
 first refresh. Keep existing scene settings if you are still using an
 older renderer. In `[quake]`, `clusters_size_px = 24` sets the cluster circle
 diameter (8–64), and `clusters_color = "0x865E50"` sets its RGB color.
@@ -1201,6 +1201,7 @@ scene supersedes the custom or reactive desktop scene and uses its own declared
 fixed clock. For a live desktop, use the custom scene instead and enable
 `[desktop].live`. Other launcher policy is unchanged. The receipt binds the renderer and
 TOML file in this checkout; map and data files the scene references remain live.
+Add `--fixed-files` to the review to [bind those files too](configurator/declarative-scenes.md#select-a-toml-scene-for-the-desktop).
 
 Replacing the renderer—even with identical bytes—or editing the selected file
 requires a fresh review. The launcher refuses to start or restart with a stale

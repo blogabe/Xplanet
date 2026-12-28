@@ -196,7 +196,10 @@ scene retains its reviewed map. An existing unmanaged renderer prompts for
 restart rather than being adopted. Stop removes the managed job and stops current-user
 processes named `xplanet` or by the trusted configured renderer, including finite
 renders. Arbitrary historical renderer names are not discovered.
-Restart performs that same stop before starting a display. Custom manual-map
+Restart of a running v2 desktop starts the replacement first and retires the old
+desktop only after a complete first frame batch; if that fails, the old desktop is
+left running. Without a v2 desktop to hand off, restart performs that same stop before
+starting a display. Custom manual-map
 configs without `EARTH_MAP_PRE` stay manual.
 To disable future scheduled runs, unload the relevant personal LaunchAgent with
 `launchctl unload "$HOME/Library/LaunchAgents/<job>.plist"`; stopping Xplanet alone
@@ -377,9 +380,28 @@ Python source location when available. It omits exception messages, locals, raw
 tracebacks, URLs, and absolute host paths; keep the short diagnostic with a bug report.
 
 
-## Retired Santa stub
+## Santa overlay
 
-The retired `run-totalmarker santa` feed command had no live provider.
+The overlay is off by default and needs renderer 2.2.4 or later. To turn it on,
+add this to `config/totalmarker.toml`, then restart the desktop:
+
+```toml
+[santa]
+enabled = true
+```
+
+Each year, from December 24 at 10:00 UTC until just before December 25 at 10:00
+UTC (2 a.m. to 2 a.m. in Pacific Standard Time), each desktop refresh draws
+Santa's position and trail on the Earth scene. The route is bundled, so there are
+no network requests, and your scene file is not changed.
+
+It needs a live custom or stock Earth scene in an ordinary one-shot macOS
+session, or the Plasma foreground loop. Reviewed, reactive, and warm sessions,
+`xp preview`, and `xp render` do not show it. If the overlay cannot be prepared,
+that refresh shows normal Earth. If the renderer itself fails, there is no such
+fallback; it is an ordinary failed refresh.
+
+The earlier `run-totalmarker santa` feed command is retired; it had no live provider.
 Older configuration keys and saved records are still read for compatibility;
 a valid pending journal from an older install can still complete recovery.
 The upgrade does not delete saved markers, state, or settings.

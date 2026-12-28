@@ -1,6 +1,6 @@
-# Platform support in Xplanet 2.2.4
+# Platform support in Xplanet 2
 
-Xplanet 2.2.4 provides native renderer builds on all six targets. The launcher
+Xplanet 2 provides native renderer builds on all six targets. The launcher
 has three support levels: managed on macOS, portable with optional
 Plasma wallpaper on Linux, and render-only on Windows.
 
