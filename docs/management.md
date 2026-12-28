@@ -1148,6 +1148,7 @@ scene supersedes the custom or reactive desktop scene and uses its own declared
 fixed clock. For a live desktop, use the custom scene instead and enable
 `[desktop].live`. Other launcher policy is unchanged. The receipt binds the renderer and
 TOML file in this checkout; map and data files the scene references remain live.
+Add `--fixed-files` to the review to [bind those files too](configurator/declarative-scenes.md#select-a-toml-scene-for-the-desktop).
 
 Replacing the renderer—even with identical bytes—or editing the selected file
 requires a fresh review. The launcher refuses to start or restart with a stale

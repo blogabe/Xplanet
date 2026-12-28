@@ -249,20 +249,20 @@ marker files and unpublished ground records are stamped as absent and
 native diagnostics remain authoritative. This is a local race check, not a persistent
 receipt or an immutable asset snapshot.
 
-Legacy desktop review (`--toml-handoff-v1`, schema-3 receipts) and ordinary
+Desktop Apply (`--toml-handoff-v1`, schema-3 receipts) and ordinary
 sequence exports retain compatible satellite settings, including links, but
 are not dependency-certified. Ordinary sequence checks the explicit record
 selection at operation boundaries and warns about incomplete legacy validation.
 Old scene-pack formats and legacy schema-1 offline replay bundles retain their
 narrower satellite refusal. With `handoff.native_dependencies.v2` and
-`dependencies.native.v1`, `--toml-handoff-v2` creates schema-4 fixed desktop
-receipts that bind exact dependencies and verify before and after render;
-managed mutable producer paths cannot be reviewed as static inputs. v1 remains
-available to an older launcher, and old receipts continue to use v1 verification. The opt-in native-certified scene pack
+`dependencies.native.v1`, `config --review-toml-handoff ... --fixed-files` uses
+`--toml-handoff-v2` to create schema-4 receipts that bind exact dependencies and
+verify before and after render; managed mutable producer paths cannot be
+reviewed that way. Each receipt keeps using the protocol that made it. The opt-in native-certified scene pack
 versions use the separate `dependencies.native.v1` operation to exchange
 immutable project bytes with explicit approvals, not a mutable live approval.
 The separate schema 2 [native replay commands](replay-bundles.md#native-dependency-certified-replay-schema-2)
 certify and render immutable dependency snapshots. They do not change the ordinary
-Configurator sequence exporter or the static desktop approval contract.
+Configurator sequence exporter or desktop Apply.
 See [native dependency-certified packs](scene-packs.md#native-dependency-certified-immutable-packs). Existing live launcher behavior
 and the native renderer's current settings remain unchanged.
