@@ -50,6 +50,109 @@ class ProbeTests(unittest.TestCase):
         with patch("hyprland_wallpaper.command", side_effect=["ok", "pending"]), self.assertRaises(Refusal):
             omarchy_picture("omarchy-shell", self.root)
 
+# Transaction fixture coverage is separate from the native guest: these
+# model actual IPC replies, not the visible wallpaper surface.
+from contextlib import nullcontext
+from gnome_wallpaper import cache_locked
+from hyprland_wallpaper import Hyprland, HyprlandPicture
+from managed_plasma import Session
+
+
+class TransactionTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.original = self.root / "original.png"
+        self.original.touch()
+        self.display = Display("Virtual-1", 1280, 800, 1, 0)
+        self.backend = Hyprland.__new__(Hyprland)
+        self.backend.ctl = "hyprctl"
+        self.backend.shell = "omarchy-shell"
+        self.backend.signature = "instance123"
+        self.backend.fit = "contain"
+        self.backend.backend = "hyprpaper"
+        self.backend.plugin = "hyprpaper:contain"
+        self.cache = self.root / "cache"
+        self.fd = self.enterContext(cache_locked(self.cache, owner=b"test-hyprland\n"))
+        self.now = self.original
+        self.target = self.backend.target(self.display)
+        self.enterContext(patch.object(self.backend, "display", return_value=self.display))
+        self.enterContext(patch.object(self.backend, "read", side_effect=self.read))
+        self.enterContext(patch("hyprland_wallpaper.command", side_effect=self.ipc))
+        self.calls = []
+        self.failure = False
+
+    def read(self):
+        return HyprlandPicture(self.backend.signature, self.target, self.backend.plugin, self.now.as_uri())
+
+    def ipc(self, *argv):
+        self.calls.append(argv)
+        if self.backend.backend == "omarchy":
+            self.now = Path(argv[-2])
+        else:
+            self.now = Path(argv[-1].split(", ")[1])
+        if self.failure:
+            raise Refusal("simulated ambiguous apply")
+        return "ok"
+
+    def session(self):
+        return Session(self.backend, self.cache, self.fd, picture_type=HyprlandPicture,
+                       picture_plugin=self.backend.plugin, label="Hyprland", route="desktop-hyprland")
+
+    def test_hyprpaper_two_slots_restore_and_manual_change(self):
+        session = self.session()
+        original = session.open()
+        a = session.publish(original, None, b"one")
+        b = session.publish(original, a, b"two")
+        self.assertNotEqual(a, b)
+        self.assertEqual(self.calls[0][-1], f"Virtual-1, {self.cache/a}, contain")
+        self.assertTrue(session.restore())
+        self.assertEqual(self.now, self.original)
+        original = session.open()
+        a = session.publish(original, None, b"three")
+        self.now = self.root / "manual.png"
+        with self.assertRaisesRegex(Refusal, "selection changed"):
+            session.publish(original, a, b"four")
+        with self.assertRaisesRegex(Refusal, "outside Xplanet"):
+            session.restore()
+        self.assertEqual(self.now.name, "manual.png")
+
+    def test_uncertain_write_has_restore_receipt(self):
+        session = self.session()
+        original = session.open()
+        self.failure = True
+        with self.assertRaisesRegex(Refusal, "ambiguous"):
+            session.publish(original, None, b"one")
+        self.failure = False
+        self.assertTrue(session.restore())
+        self.assertEqual(self.now, self.original)
+
+    def test_omarchy_uses_native_switch_and_restores(self):
+        self.backend.backend = "omarchy"
+        self.backend.plugin = "omarchy"
+        with patch("hyprland_wallpaper.omarchy_lock", side_effect=nullcontext):
+            session = self.session()
+            original = session.open()
+            a = session.publish(original, None, b"one")
+            self.assertEqual(self.calls[-1], ("omarchy-shell", "shell", "switchBackground", str(self.cache/a), ""))
+            self.assertTrue(session.restore())
+            self.assertEqual(self.now, self.original)
+
+    def test_display_changed_before_update(self):
+        session = self.session()
+        original = session.open()
+        self.target = "Virtual-1:1920x1080:1.0:0"
+        with self.assertRaisesRegex(Refusal, "selection changed"):
+            session.publish(original, None, b"one")
+        self.assertEqual(self.calls, [])
+
+    def test_comma_in_original_refused_before_any_write(self):
+        self.original = self.root / "a,b.png"
+        self.original.touch()
+        self.now = self.original
+        with self.assertRaisesRegex(Refusal, "commas"):
+            self.session().open()
+        self.assertEqual(self.calls, [])
+
 
 if __name__ == "__main__":
     unittest.main()

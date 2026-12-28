@@ -33,7 +33,11 @@ class RenderFailure(Exception):
 
 
 class Session:
-    def __init__(self, backend: Plasma, cache: Path, fd: int):
+    def __init__(self, backend: Plasma, cache: Path, fd: int, *,
+                 picture_type=Picture, picture_plugin=PICTURE, label="Plasma",
+                 route="desktop-plasma"):
+        self.picture_type, self.picture_plugin = picture_type, picture_plugin
+        self.label, self.route = label, route
         self.backend, self.cache, self.fd = backend, cache, fd
         self.slots = {name: (cache / name).as_uri() for name in SLOTS}
 
@@ -43,7 +47,7 @@ class Session:
         except FileNotFoundError:
             return
         if not private(st, stat.S_ISREG) or st.st_nlink != 1:
-            raise Refusal(f"unsafe file in the Plasma cache: {name}")
+            raise Refusal(f"unsafe file in the {self.label} cache: {name}")
         os.unlink(name, dir_fd=self.fd)
 
     def save(self, original: Picture, current: str | None, pending: str | None) -> None:
@@ -62,25 +66,25 @@ class Session:
             state = json.loads(raw)
             if set(state) != {"original", "current", "pending"}:
                 raise ValueError
-            original = Picture.parse(json.dumps(state["original"]))
+            original = self.picture_type.parse(json.dumps(state["original"]))
             current, pending = state["current"], state["pending"]
-            if (original.plugin != PICTURE or original.image in self.slots.values()
+            if (original.plugin != self.picture_plugin or original.image in self.slots.values()
                     or current not in (None, *SLOTS) or pending not in (None, *SLOTS)
                     or (current is not None and current == pending)):
                 raise ValueError
             return original, current, pending
         except (TypeError, ValueError) as exc:
-            raise Refusal("invalid Plasma restore receipt") from exc
+            raise Refusal(f"invalid {self.label} restore receipt") from exc
 
     def state(self, original: Picture, slot: str | None) -> Picture:
-        return Picture(original.activity, original.desktop, original.plugin,
+        return self.picture_type(original.activity, original.desktop, original.plugin,
                        self.slots[slot] if slot is not None else original.image)
 
     def open(self) -> Picture:
         if self.receipt() is not None:
-            raise Refusal("a prior session needs explicit restore; use desktop-plasma restore --cache with this same cache")
+            raise Refusal(f"a prior session needs explicit restore; use {self.route} restore with this same cache")
         original = self.backend.read()
-        if original.plugin != PICTURE or original.image in self.slots.values():
+        if original.plugin != self.picture_plugin or original.image in self.slots.values():
             raise Refusal("the active wallpaper is not an unmanaged static picture")
         if self.backend.live_image() != original.image:
             raise Refusal("live and stored wallpapers disagree")
@@ -93,7 +97,7 @@ class Session:
             os.fsync(self.fd)
         else:
             if binding != target:
-                raise Refusal("this cache belongs to another Plasma activity or desktop")
+                raise Refusal(f"this cache belongs to another {self.label} activity or desktop")
         return original
 
     def publish(self, original: Picture, current: str | None, data: bytes) -> str:
@@ -127,7 +131,7 @@ class Session:
         if now in owned:
             self.backend.restore(now, original)
         elif now != original:
-            raise Refusal("wallpaper changed outside Xplanet; restore not attempted. Keep the cache and choose the wallpaper manually in Plasma Settings")
+            raise Refusal(f"wallpaper changed outside Xplanet; restore not attempted. Keep the cache and choose the wallpaper manually in {self.label} settings")
         self.remove(RECEIPT)
         os.fsync(self.fd)
         # Retain the two bounded slots. Another activity might still refer to
@@ -211,11 +215,11 @@ def run(args: argparse.Namespace, session: Session, stopped: Callable[[], bool])
             except RenderFailure as exc:
                 if current is None:
                     raise Refusal("initial render failed; wallpaper was not changed") from exc
-                print("Xplanet Plasma: render failed; retaining last good frame", file=sys.stderr, flush=True)
+                print(f"Xplanet {session.label}: render failed; retaining last good frame", file=sys.stderr, flush=True)
             else:
                 if not stopped():
                     current = session.publish(original, current, frame)
-                    print(f"Xplanet Plasma: frame ready ({current})", flush=True)
+                    print(f"Xplanet {session.label}: frame ready ({current})", flush=True)
             deadline = time.monotonic() + args.interval
             while not stopped():
                 remaining = deadline - time.monotonic()
