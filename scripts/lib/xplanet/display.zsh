@@ -388,11 +388,15 @@ desktop_map_cache() {
     [[ -n "${V2_POLICY_BIN:-}" && -z "${V2_REVIEW_ROOT:-}${V2_REACTIVE:-}${XPLANET_V2_WARM:-}" &&
        "${HOME:-}" == /* ]] || return 0
     local caches="${HOME:A}/Library/Caches" directory
+    local -a trusted
     directory="$caches/xplanet/prepared-maps"
     # Refuse links: the cache must not land in synced or shared storage.
     [[ -d "$caches" && "${directory:A}" == "$directory" ]] || return 0
-    [[ -e "$directory" ]] || mkdir -p -m 700 -- "$directory" 2>/dev/null || return 0
-    [[ -d "$directory" && -O "$directory" ]] || return 0
+    [[ -e "$directory" ]] || (umask 077; mkdir -p -- "$directory") 2>/dev/null || return 0
+    # Glob qualifiers: directories owned by this user. Others must not be able
+    # to replace the cache (parents) or open it at all (the cache itself).
+    trusted=("$caches"(N/Uf:go-w:) "${directory:h}"(N/Uf:go-w:) "$directory"(N/Uf:go-rwx:))
+    (( $#trusted == 3 )) || return 0
     export XPLANET_PREPARED_MAP_CACHE_DIR="$directory"
 }
 

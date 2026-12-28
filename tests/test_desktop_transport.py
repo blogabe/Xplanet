@@ -713,6 +713,16 @@ desktop_trial_frame 1 "$2"
         self.assertEqual(cache.stat().st_mode & 0o777, 0o700)
         self.assertEqual(launch(), str(cache))
 
+        # Existing directories are checked, never repaired.
+        for path, mode in ((cache, 0o750), (cache.parent, 0o775), (caches, 0o777)):
+            with self.subTest(path=path.name):
+                original = path.stat().st_mode & 0o777
+                path.chmod(mode)
+                self.assertIsNone(launch())
+                self.assertEqual(path.stat().st_mode & 0o777, mode)
+                path.chmod(original)
+        self.assertEqual(launch(), str(cache))
+
         # A file in its place is the documented off switch; links are refused.
         cache.rmdir()
         cache.touch()

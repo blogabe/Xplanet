@@ -524,9 +524,29 @@ picked up on the next refresh.
 
 The cache is in `~/Library/Caches/xplanet/prepared-maps`. It is usually about
 15 MB with the bundled maps. It holds four maps, at most about 85.4 MiB, and
-temporary files can briefly use the same again. Only clear it while no renderer
-is running: `stop` the desktop, delete that folder, and `start` again. To keep
-it off, also after login, put an empty file named `prepared-maps` in its place.
+temporary files can briefly use the same again. It is used only if that folder
+is private to you, and nobody else can write to it, `~/Library/Caches/xplanet`,
+or `~/Library/Caches`. Otherwise the desktop runs without it.
+
+To turn the cache off, replace the folder with an empty file. This stays in
+effect after a restart or login:
+
+```sh
+./scripts/xplanet.sh stop
+rm -rf ~/Library/Caches/xplanet/prepared-maps
+mkdir -p ~/Library/Caches/xplanet
+touch ~/Library/Caches/xplanet/prepared-maps
+./scripts/xplanet.sh start
+```
+
+To turn it back on, or to clear it, stop the desktop first so that no renderer
+is using it:
+
+```sh
+./scripts/xplanet.sh stop
+rm -rf ~/Library/Caches/xplanet/prepared-maps
+./scripts/xplanet.sh start
+```
 
 ## Renderer troubleshooting
 
