@@ -120,7 +120,9 @@ Background Task Management recognize a terminal-registered job. Public start
 selects the current map on the custom configuration path even when the job is already running;
 a selected desktop revision retains its reviewed seasonal map. Stop first removes
 the desktop job, then stops current-user processes named `xplanet` or by the
-trusted configured renderer; restart uses that same stop before start. Historical
+trusted configured renderer. Restart of a running v2 desktop starts its replacement
+in a second launchd slot and retires the old job once every selected display has a
+frame; without one to hand off, it stops and then starts. Historical
 scene revisions do not authorize arbitrary process names. Start/restart success confirms launchd accepted
 the request; rendering and wallpaper updates happen asynchronously. No
 process-identity database or native ABI is used.

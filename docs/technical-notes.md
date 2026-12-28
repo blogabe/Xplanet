@@ -377,9 +377,19 @@ Python source location when available. It omits exception messages, locals, raw
 tracebacks, URLs, and absolute host paths; keep the short diagnostic with a bug report.
 
 
-## Retired Santa stub
+## Santa overlay
 
-The retired `run-totalmarker santa` feed command had no live provider.
+Set `enabled = true` under `[santa]` in `config/totalmarker.toml`, then restart
+the desktop. From December 24 to December 25, 10:00 UTC to 10:00 UTC, each
+desktop refresh draws Santa's position and trail on the Earth scene from the
+bundled route, with no network requests and no change to your scene file.
+
+It needs a live custom or stock Earth scene in an ordinary one-shot macOS
+session, or the Plasma foreground loop. Reviewed, reactive, and warm sessions,
+`xp preview`, and `xp render` do not show it. If the overlay cannot be drawn,
+the desktop shows normal Earth.
+
+The earlier `run-totalmarker santa` feed command is retired; it had no live provider.
 Older configuration keys and saved records are still read for compatibility;
 a valid pending journal from an older install can still complete recovery.
 The upgrade does not delete saved markers, state, or settings.
