@@ -54,6 +54,8 @@ class SantaWallpaperTests(unittest.TestCase):
 
     def test_old_feed_settings_never_enable_the_overlay(self):
         for text in ("[santa]\nenabled = true\nfreshness_seconds = 3600\n",
+                     "[santa]\nenabled = true\nfuture_setting = 1\n",
+                     '"santa.enabled" = true\n',
                      "[santa_replay]\nenabled = true\n"):
             with self.subTest(text=text):
                 self.settings.write_text(text)
