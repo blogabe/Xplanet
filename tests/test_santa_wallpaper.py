@@ -6,6 +6,7 @@ import tempfile
 import unittest
 
 from totalmarker.santa_replay import ROUTE, season_window
+from totalmarker.errors import ConfigError
 from totalmarker.santa_wallpaper import enabled, frame_args
 
 PROJECT = Path(__file__).resolve().parents[1]
@@ -50,6 +51,14 @@ class SantaWallpaperTests(unittest.TestCase):
         self.settings.write_text('[santa]\nenabled = "yes"\n')
         with self.assertRaisesRegex(ValueError, "santa.enabled"):
             enabled(self.root)
+
+    def test_old_feed_settings_never_enable_the_overlay(self):
+        for text in ("[santa]\nenabled = true\nfreshness_seconds = 3600\n",
+                     "[santa_replay]\nenabled = true\n"):
+            with self.subTest(text=text):
+                self.settings.write_text(text)
+                with self.assertRaisesRegex(ConfigError, "no longer supported"):
+                    enabled(self.root)
 
     def test_existing_scene_and_motion(self):
         seen = []

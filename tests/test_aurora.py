@@ -131,7 +131,7 @@ class AuroraTests(unittest.TestCase):
         self.fetcher.fetch.assert_not_called()
 
     def test_existing_config_without_aurora_is_off(self):
-        settings = load_bytes(self.fs, b'', 'legacy.ini')
+        settings = load_bytes(self.fs, b'', 'a.toml')
         self.assertFalse(settings.aurora.enabled)
         self.assertEqual(self.refresh(settings=settings)['outcome'], 'disabled')
         self.fetcher.fetch.assert_not_called()
