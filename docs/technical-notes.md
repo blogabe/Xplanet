@@ -402,3 +402,6 @@ that refresh shows normal Earth. If the renderer itself fails, there is no such
 fallback; it is an ordinary failed refresh.
 
 The earlier `run-totalmarker santa` feed command is retired; it had no live provider.
+Older configuration keys and saved records are still read for compatibility;
+a valid pending journal from an older install can still complete recovery.
+The upgrade does not delete saved markers, state, or settings.
