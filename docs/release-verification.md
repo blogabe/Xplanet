@@ -548,6 +548,10 @@ command, not a manually copied binary.
   marker sequence above and verify it continues refreshing. Exercise the
   shipped baseline entry point; it cannot run code that only exists in the
   candidate before it updates.
+- **Applied scene:** Run `python3 tests/homebrew_scene_update.py --help` on a
+  disposable Apple-silicon Mac, then run it with the final source archive. It
+  updates the published pair with a scene applied, and covers the published
+  launcher's refusal, a failed build, a cancelled build, and rollback.
 - **Retired PNG opt-out:** Start from the 1.4.0 tap merge `ac20a2e`
   (resolve and record the full commit) and a corresponding pre-fileless
   launcher. Install with

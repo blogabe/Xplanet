@@ -905,20 +905,16 @@ other choices, and checks that the rebuilt renderer reports PNG support. Older
 renderers without the fileless interface defer map format checks to the
 rebuilt renderer before the desktop restarts or starts. Other unknown flags require manual review; the launcher never edits receipts.
 
-If a Configurator scene is selected, an update that needs a rebuild stops
-before moving the launcher or replacing the renderer. A reviewed scene binds
-the old executable path and hash; it is not silently rebound. For v2, use
-`./scripts/xplanet.sh config --show-toml-selection` to get the current ID,
-then run `./scripts/xplanet.sh config --use-custom-toml --expect-selected CURRENT_ID`.
-Run `update`, re-review, and Apply the saved scene with the new renderer,
-then explicitly restart. The saved scene is not deleted. For a leftover
-1.x selector, see [migration and rollback](launcher-config-migration.md).
+If a Configurator scene is applied, `update` keeps it. See
+[Homebrew updates with a selected scene](#homebrew-updates-with-a-selected-scene).
+For a leftover 1.x selector, see
+[migration and rollback](launcher-config-migration.md).
 
 A direct Homebrew upgrade or reinstall can remove the executable that the
 running fileless helper uses. For a custom configuration, run
 `./scripts/xplanet.sh restart` after a successful direct Homebrew change.
-For a selected Configurator scene, return to custom configuration before the
-direct change, then re-review and select it before restarting. An unchanged
+For a selected Configurator scene, use `./scripts/xplanet.sh update` instead: a
+direct change can remove the renderer the scene was reviewed with. An unchanged
 tap recipe in a subsequent launcher `update` does not itself restart the helper.
 
 If Homebrew fails to reinstall after the launcher advances, or the launcher
@@ -1105,6 +1101,50 @@ formula alone.
 Rollback uses the retained installed keg, not a fresh install of the
 retired formula. Do not run Homebrew cleanup until the switch is verified.
 
+### Homebrew updates with a selected scene
+
+An applied Configurator scene is tied to the exact renderer it was reviewed
+with. When the tap has a newer xplanet2 version, `./scripts/xplanet.sh update`
+installs it beside the old one. The scene, its receipt, and the old renderer
+stay as they were, and the running desktop is not restarted. To move to the
+new renderer:
+
+1. Run `./scripts/xplanet.sh config`, open the scene, and choose
+   **Review desktop Apply**.
+2. Run `./scripts/xplanet.sh restart`. The old desktop stays until the
+   replacement has drawn its first frame.
+
+Until step 1, a desktop that was stopped, or a new login, will not start: the
+launcher refuses the old review instead of showing another scene. To go back
+to the old renderer, add the path that `update` printed to
+`config/launcher.toml`, then restart:
+
+```toml
+[renderer]
+path = "/opt/homebrew/Cellar/xplanet2/2.2.4/bin/xplanet2"
+```
+
+Before a new Apply, the original review still works with that renderer. After
+one, review and apply the scene again. Remove the setting before the next
+`update`.
+
+If the build fails or you cancel it, the launcher, renderer, and scene return
+to what they were. `update` stops without changing anything if the old
+renderer could not be kept, such as when the formula changed but its version
+did not. In that case, return to the custom scene, update, and then review and
+apply the scene again.
+
+`update` puts a `.keepme` file in the old version's folder so that
+`brew cleanup` leaves it alone while any scene is selected. When you no longer
+need that version, delete the file and run `brew cleanup xplanet2`.
+
+Launchers from 2.2.4 and earlier refuse this update and ask you to clear the
+selection. You don't need to. Update only the launcher first, from its checkout:
+
+```sh
+git pull --ff-only && ./scripts/xplanet.sh update
+```
+
 ### Roll back a 2.x Homebrew update
 
 Before changing the renderer, keep the prior launcher commit, personal
@@ -1154,6 +1194,6 @@ requires a fresh review. The launcher refuses to start or restart with a stale
 receipt instead of displaying another scene. Bare `config` still opens a
 recovery draft, not the stale selection. Reopen and review the intended scene,
 or export a new receipt and select it against the current ID. To return to the custom settings, use
-`config --use-custom-toml --expect-selected CURRENT_ID`. Managed Homebrew
-rebuilds require clearing the selection before updating; re-review afterwards.
+`config --use-custom-toml --expect-selected CURRENT_ID`. A Homebrew version
+update keeps the selection; re-review afterwards.
 For interactive selection, use the [declarative scene editor](configurator/declarative-scenes.md#select-a-toml-scene-for-the-desktop).
