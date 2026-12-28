@@ -104,6 +104,7 @@ tested platforms and limits. Those records do not change.
 - [2.1.0, 2.1.5 and 2.2.0](https://github.com/blogabe/Xplanet/blob/8d3016d630ea62fd6d0a084244063b4283a5b438/docs/release-verification.md#published-21x-and-220)
 - [2.0.2](https://github.com/blogabe/Xplanet/blob/8d3016d630ea62fd6d0a084244063b4283a5b438/docs/release-verification.md#published-202-identity)
 - [2.0.2 rehearsal, not the published package](https://github.com/blogabe/Xplanet/blob/8d3016d630ea62fd6d0a084244063b4283a5b438/docs/release-verification.md#historical-rehearsal-not-the-published-package)
+- [2.0.1 and 1.6.2 installed pairs, timed desktop check](https://github.com/blogabe/Xplanet/blob/8d3016d630ea62fd6d0a084244063b4283a5b438/docs/release-verification.md#qualification-record)
 - [C/C++ 1.6 manual checklist, with install, refresh and upgrade cases](https://github.com/blogabe/Xplanet/blob/8d3016d630ea62fd6d0a084244063b4283a5b438/docs/release-verification.md#legacy-16-verification-reference)
 
 When adding the record of a new release, link the one it replaces here at a
