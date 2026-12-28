@@ -312,6 +312,36 @@ fi
         self.assertEqual([path.read_bytes() for path in stable_keg], stable_bytes)
         self.assertEqual((self.root / "new.txt").read_text(), "upstream\n")
 
+    def test_retired_cspice_formula_is_refused_without_changes(self):
+        # 2.2.0 also shipped as xplanet2-cspice. Its keg is no longer supported:
+        # neither a saved binding nor its old option may update anything.
+        self.prepare_managed_v2()
+        keg = self.base / "opt/xplanet2-cspice"
+        shutil.copytree(self.prefix, keg, symlinks=True)
+        receipt = keg / "INSTALL_RECEIPT.json"
+        receipt.write_text(receipt.read_text().replace("xplanet2.rb", "xplanet2-cspice.rb"))
+        binding = self.root / ".state/xplanet/renderer.path"
+        binding.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        binding.write_text(str(keg / "bin/xplanet2") + "\n")
+        binding.chmod(0o600)
+        old_binding = binding.read_bytes()
+        old_keg = {path: path.read_bytes() for path in keg.rglob("*") if path.is_file()}
+        old_head = self.git(self.root, "rev-parse", "HEAD")
+        self.publish("new.txt", "upstream\n")
+        for arguments, message in (
+            (("--keep-options",), "the saved renderer is not the installed xplanet2 formula"),
+            (("--homebrew-v2-cspice", "--keep-options"), "Expected --defaults, --keep-options"),
+        ):
+            with self.subTest(arguments=arguments):
+                result = self.update(*arguments)
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn(message, result.stderr)
+                self.assertEqual(binding.read_bytes(), old_binding)
+                self.assertEqual({path: path.read_bytes() for path in old_keg}, old_keg)
+                self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), old_head)
+                self.assertFalse(any(call[0] in ("install", "reinstall", "upgrade")
+                                     for call in self.brew_calls()))
+
     def test_bare_update_uses_bound_formula(self):
         self.prepare_managed_v2()
         binding = self.root / ".state/xplanet/renderer.path"
