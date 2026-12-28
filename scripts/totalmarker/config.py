@@ -399,6 +399,51 @@ TOML_DURATION_SCALES = {
     if "check_interval_" in key or key.startswith("labels.warning_") or key == "norad.max_age_days"
 }
 
+# Settings that older versions read. Refuse them: ignoring one would silently
+# restore a default. No value is ever interpreted or shown.
+_SANTA_REMOVED = "the Santa feed is gone; [santa] now only takes enabled, for the desktop overlay"
+REMOVED_KEYS = {
+    "cloud.url": "use cloud.custom.url_template",
+    "cloud.auth_mode": "use auth_mode under [cloud.xeric] or [cloud.custom]",
+    "cloud.local_image_name": "use cloud.local_image_name_template",
+    "santa.output": _SANTA_REMOVED,
+    "santa.journal": _SANTA_REMOVED,
+    "santa.freshness_seconds": _SANTA_REMOVED,
+    "santa_replay": "use santa.enabled",
+}
+for _key in TOML_DURATION_SCALES:
+    _name, _, _unit = _key.rpartition("_")
+    REMOVED_KEYS |= {f"{_name}_{unit}": f"use {_key}, in {_unit}"
+                     for unit in ("seconds", "minutes", "hours", "days") if unit != _unit}
+# INI-style names, which older versions also read inside TOML files.
+REMOVED_NAMES = {
+    canonical.lower(): (canonical, f"use {dotted}" + (
+        f", in {dotted.rpartition('_')[2]}" if dotted in TOML_DURATION_SCALES else ""))
+    for dotted, canonical in TOML_KEYS.items()
+} | {name.lower(): (name, text) for name, text in (
+    ("CloudURL", REMOVED_KEYS["cloud.url"]),
+    ("CloudAuthMode", REMOVED_KEYS["cloud.auth_mode"]),
+    ("CloudUsername", "use username under [cloud.xeric]"),
+    ("CloudPassword", "use password under [cloud.xeric]"),
+    ("SantaEnabled", "use santa.enabled, for the desktop overlay"),
+    ("SantaOutput", _SANTA_REMOVED),
+    ("SantaJournalFile", _SANTA_REMOVED),
+    ("SantaFreshnessSeconds", _SANTA_REMOVED),
+)}
+
+
+def refuse_removed_settings(table, prefix=""):
+    """Stop at a setting that older versions applied, and name its replacement."""
+    for key, value in table.items():
+        dotted = prefix + "." + key if prefix else key
+        name, replacement = dotted, REMOVED_KEYS.get(dotted)
+        if replacement is None:
+            name, replacement = REMOVED_NAMES.get(key.lower(), (key, None))
+        if replacement is not None:
+            raise ConfigError(f"The setting {name} is no longer supported; {replacement}")
+        if isinstance(value, dict):
+            refuse_removed_settings(value, dotted)
+
 
 def _scalar(value, canonical):
     if canonical.lower() in {"labelonoff", "volcanoenabled", "volcanonameonoff", "stormnameonoff",
@@ -417,6 +462,7 @@ def _toml_values(raw):
         document = tomllib.loads(raw.decode("utf-8-sig"))
     except (UnicodeError, tomllib.TOMLDecodeError):
         raise ConfigError("Cannot parse TOML configuration") from None
+    refuse_removed_settings(document)
     values, deferred = {}, {}
 
     def add(canonical, value, dotted):
@@ -914,9 +960,13 @@ def _validate_marker_detail_budgets(volcano, quake, storm):
 
 
 def load_bytes(fs, raw, path):
-    """Parse an already captured TOML config; path is only used for overlap checks."""
+    """Parse an already captured TOML config; path names it for checks and is not read."""
     values, deferred = {}, {}
     if path is not None:
+        if Path(path).suffix.lower() != ".toml":
+            raise ConfigError(
+                "INI settings are no longer supported; move them to config/totalmarker.toml "
+                "with the names in config/totalmarker.example.toml")
         values, deferred = _toml_values(raw)
 
     reader = _ConfigReader(values)

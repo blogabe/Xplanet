@@ -253,6 +253,32 @@ sys.exit(4)
         self.assertEqual(installs, [["reinstall", "--formula", "--build-from-source",
                                      "blogabe/xplanet/xplanet2"]])
 
+    def test_retired_cspice_formula_is_refused_without_changes(self):
+        # 2.2.0 also shipped as xplanet2-cspice. Its keg is no longer supported:
+        # neither a saved binding nor its old option may update anything.
+        keg = self.base / "opt/xplanet2-cspice"
+        shutil.copytree(self.prefix, keg, symlinks=True)
+        receipt = keg / "INSTALL_RECEIPT.json"
+        receipt.write_text(receipt.read_text().replace("xplanet2.rb", "xplanet2-cspice.rb"))
+        self.binding.write_text(str(keg / "bin/xplanet2") + "\n")
+        old_binding = self.binding.read_bytes()
+        old_keg = {path: path.read_bytes() for path in keg.rglob("*") if path.is_file()}
+        old_head = self.git(self.root, "rev-parse", "HEAD")
+        self.publish("new.txt", "upstream\n")
+        for arguments, message in (
+            (("--keep-options",), "the saved renderer is not the installed xplanet2 formula"),
+            (("--homebrew-v2-cspice", "--keep-options"), "Unexpected update option"),
+        ):
+            with self.subTest(arguments=arguments):
+                result = self.update(*arguments)
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn(message, result.stderr)
+                self.assertEqual(self.binding.read_bytes(), old_binding)
+                self.assertEqual({path: path.read_bytes() for path in old_keg}, old_keg)
+                self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), old_head)
+                self.assertFalse(any(call[0] in ("install", "reinstall", "upgrade")
+                                     for call in self.brew_calls()))
+
     def test_accepts_equivalent_global_bin_link_for_binding_and_policy(self):
         public = self.base / "merged-bin/xplanet2"
         public.parent.mkdir()
