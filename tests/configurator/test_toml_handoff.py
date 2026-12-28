@@ -630,12 +630,12 @@ if a[0] in ('--toml-handoff-v1','--toml-handoff-v2') and a[1]=='verify':
         self.call("render")
         self.assertEqual(self.width(), 96)
 
-    def test_no_v2_policy_never_executes_legacy_when_native_state_exists(self):
+    def test_selected_scene_without_configuration_is_refused(self):
         self.custom.unlink()
         (self.config / "launcher.toml").unlink()
         self.selector.symlink_to("not-present")
         for command in ("preview", "render", "start"):
-            self.assertIn("a TOML Configurator scene is selected", self.call(command, status=2))
+            self.assertIn("no Xplanet 2 configuration in this checkout", self.call(command, status=2))
 
     def test_foreground_worker_passes_reviewed_toml_to_packaged_presenter_entry(self):
         presenter = self.root / "xplanet-desktop"
