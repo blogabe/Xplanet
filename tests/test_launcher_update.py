@@ -416,25 +416,153 @@ fi
         self.assertFalse(self.events.exists())
         self.assertFalse(any(call[0] == "reinstall" for call in self.brew_calls()))
 
-    def test_managed_v2_rebuild_refuses_selected_scene_even_with_desktop_stopped(self):
+    def prepare_selected_upgrade(self, **metadata):
+        """A selected scene, a 2.2.4 keg behind opt, and a changed formula."""
         self.prepare_managed_v2()
+        rack = self.base / "Cellar/xplanet2"
+        rack.mkdir(parents=True)
+        self.old_keg, self.new_keg = rack / "2.2.4", rack / "2.2.5"
+        self.prefix.rename(self.old_keg)
+        self.prefix.symlink_to(self.old_keg)
+        self.selector = self.root / "config/desktop-v2.scene"
+        self.selector.write_text("native selection fixture")
+        self.kept = [self.selector] + [
+            self.old_keg / path for path in
+            ("INSTALL_RECEIPT.json", "libexec/bin/xplanet2", "libexec/bin/xplanet-desktop")
+        ]
+        self.kept_state = self.snapshot()
+        formula = {"full_name": "blogabe/xplanet/xplanet2", "options": [], "outdated": True,
+                   "versions": {"stable": "2.2.5"}, "revision": 0, **metadata}
+        self.environment.update(TM_FORMULA_INFO=json.dumps({"formulae": [formula]}),
+                                TM_NEW_KEG=str(self.new_keg))
+        brew = self.fake_bin / "brew"
+        brew.write_text(brew.read_text().replace("else:\n    sys.exit(4)\n", """\
+elif args == ["upgrade", "--formula", "--build-from-source", "blogabe/xplanet/xplanet2"]:
+    if os.environ.get("HOMEBREW_NO_INSTALL_CLEANUP") != "1":
+        sys.exit(5)
+    if ready := os.environ.get("TM_BREW_REBUILD_READY"):
+        import signal
+        import time
+        Path(ready).touch()
+        if resume := os.environ.get("TM_BREW_REBUILD_RESUME"):
+            while not Path(resume).exists():
+                time.sleep(0.01)
+        else:
+            signal.pause()
+            sys.exit(99)
+    if os.environ.get("TM_BREW_REINSTALL_FAIL") == "1":
+        sys.exit(1)
+    old, new = prefix.resolve(), Path(os.environ["TM_NEW_KEG"])
+    shutil.copytree(old, new, symlinks=True)
+    receipt = new / "INSTALL_RECEIPT.json"
+    data = json.loads(receipt.read_text())
+    data["source"]["tap_git_head"] = subprocess.check_output(
+        ["git", "-C", str(tap), "rev-parse", "HEAD"], text=True).strip()
+    receipt.write_text(json.dumps(data))
+    prefix.unlink()
+    prefix.symlink_to(new)
+    if os.environ.get("TM_BREW_BREAK_OLD_KEG") == "1":
+        (old / "libexec/bin/xplanet2").write_text("#!/bin/sh\\nexit 1\\n")
+    if os.environ.get("TM_BREW_FAIL_AFTER_LINK") == "1":
+        sys.exit(1)
+else:
+    sys.exit(4)
+"""))
+        pgrep = self.fake_bin / "pgrep"
+        pgrep.write_text(pgrep.read_text().replace('["xplanet"]', '["xplanet2"]'))
         self.change_formula()
         self.publish("new.txt", "upstream\n")
-        selector = self.root / "config/desktop-v2.scene"
-        selector.write_text("native selection fixture")
-        before = self.receipt.read_bytes()
-        head = self.git(self.root, "rev-parse", "HEAD")
-        for running in ([], ["101"]):
-            with self.subTest(running=running):
-                self.running.write_text(json.dumps(running))
-                result = self.update("--homebrew-v2", "--keep-options")
+        self.running.write_text(json.dumps(["101"]))
+        self.head = self.git(self.root, "rev-parse", "HEAD")
+        self.target = self.git(self.publisher, "rev-parse", "HEAD")
+
+    def snapshot(self):
+        # The native receipt binds file identity too, not only the bytes.
+        return [(path.read_bytes(), path.lstat()[:2], path.lstat().st_ctime_ns) for path in self.kept]
+
+    def assert_scene_and_desktop_kept(self):
+        self.assertEqual(self.snapshot(), self.kept_state)
+        self.assertEqual(json.loads(self.running.read_text()), ["101"])
+        self.assertFalse(self.events.exists())
+        self.assertFalse(any(call[0] == "reinstall" for call in self.brew_calls()))
+
+    def test_selected_scene_upgrade_keeps_old_keg_receipt_and_desktop(self):
+        self.prepare_selected_upgrade()
+        result = self.update("--homebrew-v2", "--keep-options")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assert_scene_and_desktop_kept()
+        self.assertEqual(self.prefix.resolve(), self.new_keg)
+        self.assertEqual((self.old_keg / ".keepme").read_text(), f"{self.selector}\n")
+        self.assertFalse((self.new_keg / ".keepme").exists())
+        self.assertIn(f"kept at {self.old_keg}", result.stdout)
+        self.assertIn("Review desktop Apply", result.stdout)
+        self.assertIn("The desktop was not restarted", result.stdout)
+        self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), self.target)
+        self.assertFalse((self.root / ".git/xplanet-update-recovery").exists())
+
+    def test_selected_scene_failed_or_cancelled_upgrade_restores_launcher(self):
+        self.prepare_selected_upgrade()
+        result = self.update("--homebrew-v2", "--keep-options", TM_BREW_REINSTALL_FAIL="1")
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("restored the previous launcher", result.stderr)
+        for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            with self.subTest(signal=signum):
+                (self.base / "rebuilding").unlink(missing_ok=True)
+                status, _, error = self.interrupt_rebuild(
+                    signum, arguments=("--homebrew-v2", "--keep-options"))
+                self.assertEqual(status, 128 + signum, error)
+                self.assertIn("restored the previous launcher", error)
+        self.assert_scene_and_desktop_kept()
+        self.assertEqual(self.prefix.resolve(), self.old_keg)
+        self.assertFalse((self.old_keg / ".keepme").exists())
+        self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), self.head)
+
+    def test_selected_scene_upgrade_failing_after_link_still_keeps_old_keg(self):
+        self.prepare_selected_upgrade()
+        result = self.update("--homebrew-v2", "--keep-options", TM_BREW_FAIL_AFTER_LINK="1")
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn(f"The previous renderer is at {self.old_keg}", result.stderr)
+        self.assert_scene_and_desktop_kept()
+        self.assertTrue((self.old_keg / ".keepme").is_file())
+
+    def test_selected_scene_interrupted_after_verified_upgrade_asks_for_review(self):
+        self.prepare_selected_upgrade()
+        status, _, error = self.interrupt_rebuild(
+            signal.SIGTERM, launcher_only=True, arguments=("--homebrew-v2", "--keep-options"))
+        self.assertEqual(status, 143, error)
+        self.assertIn("Review and apply the selected scene again", error)
+        self.assert_scene_and_desktop_kept()
+        self.assertTrue((self.old_keg / ".keepme").is_file())
+
+    def test_selected_scene_upgrade_reports_a_damaged_old_keg(self):
+        self.prepare_selected_upgrade()
+        result = self.update("--homebrew-v2", "--keep-options", TM_BREW_BREAK_OLD_KEG="1")
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("changed or no longer runs", result.stderr)
+        self.assertEqual(json.loads(self.running.read_text()), ["101"])
+        self.assertFalse(self.events.exists())
+
+    def test_selected_scene_refuses_a_rebuild_that_would_replace_its_keg(self):
+        self.prepare_selected_upgrade()
+        base = json.loads(self.environment["TM_FORMULA_INFO"])["formulae"][0]
+        for changes, reason in (
+            ({"versions": {"stable": "2.2.4"}, "outdated": False}, "without a newer version"),
+            ({"versions": {"stable": "2.2.3"}, "outdated": False}, "without a newer version"),
+            ({"versions": {}}, "did not report the available version"),
+            ({"versions": {"stable": "../2.2.5"}}, "did not report the available version"),
+            (None, "already in the Homebrew Cellar"),
+        ):
+            with self.subTest(changes=changes):
+                if changes is None:
+                    self.new_keg.mkdir()
+                info = json.dumps({"formulae": [{**base, **(changes or {})}]})
+                result = self.update("--homebrew-v2", "--keep-options", TM_FORMULA_INFO=info)
                 self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
                 self.assertIn("a TOML Configurator scene is selected", result.stderr)
-                self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), head)
-                self.assertEqual(self.receipt.read_bytes(), before)
-                self.assertEqual(selector.read_text(), "native selection fixture")
-                self.assertFalse(self.events.exists())
-                self.assertFalse(any(call[0] == "reinstall" for call in self.brew_calls()))
+                self.assertIn(reason, result.stderr)
+                self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), self.head)
+                self.assert_scene_and_desktop_kept()
+                self.assertFalse(any(call[0] == "upgrade" for call in self.brew_calls()))
 
     def test_managed_v2_interrupted_reinstall_recovers_only_selected_keg(self):
         self.prepare_managed_v2()
