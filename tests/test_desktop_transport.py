@@ -682,7 +682,7 @@ desktop_trial_frame 1 "$2"
     def test_map_cache_is_private_and_only_for_one_shot_toml_frames(self):
         inherited = {"XPLANET_PREPARED_MAP_CACHE_DIR": str(self.root)}
         caches = self.fixture.base / "Library/Caches"
-        cache = caches / "xplanet/prepared-maps"
+        cache = caches.resolve() / "xplanet/prepared-maps"
 
         def launch(rows=None):
             self.log.unlink(missing_ok=True)
@@ -722,6 +722,13 @@ desktop_trial_frame 1 "$2"
         self.assertIsNone(launch())
         cache.unlink()
         cache.parent.rmdir()
+        cache.parent.symlink_to(self.root, target_is_directory=True)
+        self.assertIsNone(launch())
+        self.assertFalse((self.root / "prepared-maps").exists())
+        cache.parent.unlink()
+        cache.parent.touch()  # The cache directory cannot be created.
+        self.assertIsNone(launch())
+        cache.parent.unlink()
         caches.rmdir()
         self.assertIsNone(launch())
         self.assertFalse(caches.exists())

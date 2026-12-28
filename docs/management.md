@@ -523,9 +523,10 @@ the original map each time, so pixels do not change and an edited map is
 picked up on the next refresh.
 
 The cache is in `~/Library/Caches/xplanet/prepared-maps`. It is usually about
-15 MB with the bundled maps and at most about 85 MB, plus temporary files. To
-clear it, `stop` the desktop, delete that folder, and `start` again. To keep it
-off, put an empty file named `prepared-maps` in its place.
+15 MB with the bundled maps. It holds four maps, at most about 85.4 MiB, and
+temporary files can briefly use the same again. Only clear it while no renderer
+is running: `stop` the desktop, delete that folder, and `start` again. To keep
+it off, also after login, put an empty file named `prepared-maps` in its place.
 
 ## Renderer troubleshooting
 

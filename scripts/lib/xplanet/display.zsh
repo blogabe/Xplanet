@@ -161,6 +161,7 @@ prepare_preview_output() {
 # completed preview in place.
 v2_render_preview() (
     local filename="$1" at='' temporary=''
+    unset XPLANET_PREPARED_MAP_CACHE_DIR
     local -a desktop_args
     shift
     if (( $# )); then
@@ -381,14 +382,17 @@ desktop_configure_helper_transport() {
 # Let ordinary one-shot TOML frames reuse exact reduced relief maps (renderer
 # 2.2.5+; older renderers ignore this). The renderer verifies every entry and
 # falls back to the original map, so an unusable directory only costs speed.
-# A file in its place keeps the cache off.
+# A file in its place keeps the cache off, also for the launchd job.
 desktop_map_cache() {
     unset XPLANET_PREPARED_MAP_CACHE_DIR
     [[ -n "${V2_POLICY_BIN:-}" && -z "${V2_REVIEW_ROOT:-}${V2_REACTIVE:-}${XPLANET_V2_WARM:-}" &&
-       "${HOME:-}" == /* && -d "$HOME/Library/Caches" ]] || return 0
-    local directory="$HOME/Library/Caches/xplanet/prepared-maps"
-    [[ -e "$directory" || -L "$directory" ]] || mkdir -p -m 700 -- "$directory" 2>/dev/null || return 0
-    [[ -d "$directory" && ! -L "$directory" && -O "$directory" ]] || return 0
+       "${HOME:-}" == /* ]] || return 0
+    local caches="${HOME:A}/Library/Caches" directory
+    directory="$caches/xplanet/prepared-maps"
+    # Refuse links: the cache must not land in synced or shared storage.
+    [[ -d "$caches" && "${directory:A}" == "$directory" ]] || return 0
+    [[ -e "$directory" ]] || mkdir -p -m 700 -- "$directory" 2>/dev/null || return 0
+    [[ -d "$directory" && -O "$directory" ]] || return 0
     export XPLANET_PREPARED_MAP_CACHE_DIR="$directory"
 }
 
