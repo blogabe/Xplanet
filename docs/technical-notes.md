@@ -117,8 +117,6 @@ may be incomplete and does not establish provider conventions by itself.
 
 ## First-install bootstrap
 
-Bootstrap defaults to `xplanet2`. Use a separate legacy checkout for 1.6.2.
-
 `xplanet.sh bootstrap` downloads `xp-bootstrap.sh`, which requires Homebrew and
 Git, reserves `~/.xplanet`, clones the repository, and invokes the checkout's
 `xplanet.sh install`. Existing destinations, including empty directories and
@@ -138,12 +136,10 @@ stdin, exit status, and real Git clone mechanics with a local repository. They d
 not perform a live first install. A tag checkout is intentionally detached and cannot
 use branch fast-forward update; select a branch for installations that use `update`.
 
-`install` installs Xplanet and offers an interactive Python choice (Homebrew is
-recommended; uv is an alternative). Renderer features are reviewed first; see
-[build choices](management.md#xplanet-build-choices). Noninteractive installation
-requires explicit renderer defaults/options and retains Homebrew
-provisioning. It offers a one-frame Xplanet launch for macOS security approval,
-then continues into interactive setup. See [Python runtime](python-runtime.md). Setup creates
+`install` installs `xplanet2` and offers an interactive Python choice (Homebrew is
+recommended; uv is an alternative), then continues into setup. Noninteractive
+installation requires `--defaults` or `--keep-options` and retains Homebrew
+provisioning; see [install and update](management.md#install-and-update). See [Python runtime](python-runtime.md). Setup creates
 missing personal files from examples and preserves existing files. The example
 cloud URL ends in `.invalid` and must be replaced before enabling cloud refreshes.
 Setup offers product refreshes and launchd automation separately. A failed first
@@ -159,8 +155,7 @@ plist (and any source template you maintain), preserving its schedule, then reru
 Paths such as `./Users/...` are relative to `WorkingDirectory`, not `/Users/...`.
 Setup deliberately does not guess repairs or replace personal plists.
 
-To rerun setup, use `./scripts/xplanet.sh setup`. With an existing `config/xp.def`,
-`XPLANET_BIN` must point to the installed Xplanet executable. Set
+To rerun setup, use `./scripts/xplanet.sh setup`. Set
 `TOTALMARKER_PYTHON` to an absolute Python 3.11+ executable only to override the
 launcher's interpreter selection. No global `PATH` change is required.
 

@@ -244,8 +244,6 @@ async def scene_status(report, args):
     if args.scene is None:
         if args.mode == "reactive":
             return None, "not checked; reactive scenes need a desktop preflight"
-        if args.mode == "legacy":
-            return None, "not checked; this is a legacy desktop configuration"
         return None, "not checked; no next-start scene was resolved"
     if not report.toml_runtime:
         return None, "unknown; the version probe did not identify a TOML renderer"
@@ -441,7 +439,7 @@ def main():
         "--selection", choices=("configured", "explicit", "path"), default="explicit"
     )
     parser.add_argument("--path-choice", default="")
-    parser.add_argument("--mode", choices=("authored", "reactive", "legacy"))
+    parser.add_argument("--mode", choices=("authored", "reactive"))
     parser.add_argument("--scene")
     parser.add_argument("--scene-root")
     parser.add_argument(

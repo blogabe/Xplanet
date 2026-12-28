@@ -11,8 +11,7 @@ schema_version = 1
 # live = false
 # macOS only: place the scene at its authored size, using display pixels.
 # Positive X/Y measure from the left/top; negative offsets anchor right/bottom.
-# Leave both placement and fit unset to fill the screen, as the legacy
-# fileless presenter did even when xp.def supplied offsets.
+# Leave both placement and fit unset to fill the screen.
 # placement = "+300+0"
 # macOS only: center the authored aspect ratio on each display without
 # cropping or stretching. Scales desktop labels for the display; file

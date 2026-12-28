@@ -4,13 +4,13 @@ import shlex
 import subprocess
 import sys
 
-from .support import PROJECT, Sandbox, copy_launcher
+from .support import PROJECT, Sandbox, copy_launcher, write_presenter, write_renderer
 
 
 class MonthlyMapTests(Sandbox):
     def test_stock_package_maps_need_no_monthly_link(self):
         original = self.link.readlink()
-        self.write_definition("stock")
+        self.select("stock")
         result = self.run_earth()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Stock Xplanet maps", result.stdout)
@@ -43,16 +43,20 @@ class MonthlyMapTests(Sandbox):
         self.old.write_bytes(b"old map fixture")
         self.link = self.root / "images/earth.png"
         self.link.symlink_to("../maps/world/world.200401.3x5400x2700.png")
-        self.definition = self.root / "config/xp.def"
-        self.write_definition("world/world")
+        self.renderer = self.bin / "xplanet2"
+        write_renderer(self.renderer)
+        write_presenter(self.bin / "xplanet-desktop")
+        (self.root / "config/xplanet.toml").write_text("# fixture\n")
+        self.select("world")
 
-    def write_definition(self, prefix):
-        self.definition.write_text("XPLANET_HOME=" + shlex.quote(str(self.root)) +
-                                   "\nEARTH_MAP_PRE=" + shlex.quote(prefix) + "\n")
+    def select(self, monthly_set):
+        (self.root / "config/launcher.toml").write_text(
+            f'[maps]\nmonthly_set = "{monthly_set}"\n')
 
     def run_earth(self, *, month=None, timezone="UTC", epoch=""):
         return subprocess.run([str(self.root / "scripts/xplanet.sh"), "earth"],
                               cwd=PROJECT, env={"PATH": f"{self.bin}:/usr/bin:/bin", "TZ": timezone,
+                                   "XPLANET_V2_MANAGED_BIN": str(self.renderer),
                                    "TEST_MONTH": f"{month or self.current:02d}",
                                    "TEST_DATE_EPOCH": str(epoch)},
                               capture_output=True, text=True, check=False)
@@ -99,6 +103,7 @@ class MonthlyMapTests(Sandbox):
         try:
             result = subprocess.run(['/bin/zsh', '-f', '-c', command],
                                     env={'PATH': f'{self.bin}:/usr/bin:/bin',
+                                         'XPLANET_V2_MANAGED_BIN': str(self.renderer),
                                          'TEST_MONTH': f'{self.current:02d}'},
                                     capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -133,12 +138,10 @@ class MonthlyMapTests(Sandbox):
         selected.mkdir()
         image = selected / f"world.topo.bathy.2004{self.current:02d}.3x5400x2700.png"
         image.write_bytes(b"bathy fixture")
-        for selector in ("world.topo.bathy", "world.topo.bathy/world.topo.bathy"):
-            with self.subTest(selector=selector):
-                self.write_definition(selector)
-                done = self.run_earth()
-                self.assertEqual(done.returncode, 0, done.stderr)
-                self.assertEqual(self.link.readlink(), Path("../maps/world.topo.bathy/" + image.name))
+        self.select("world.topo.bathy")
+        done = self.run_earth()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.link.readlink(), Path("../maps/world.topo.bathy/" + image.name))
         image.unlink()
         missing = self.run_earth()
         self.assertEqual(missing.returncode, 2)
@@ -147,12 +150,12 @@ class MonthlyMapTests(Sandbox):
 
     def test_invalid_prefix_and_custom_destination_are_preserved(self):
         original = self.link.readlink()
-        for prefix in ("../world", "world/../world", "/world/world", "world/world/extra"):
+        for prefix in ("../world", "world/world", "/world", "world/"):
             with self.subTest(prefix=prefix):
-                self.write_definition(prefix)
+                self.select(prefix)
                 self.assertEqual(self.run_earth().returncode, 2)
                 self.assertEqual(self.link.readlink(), original)
-        self.write_definition("world/world")
+        self.select("world")
         self.link.unlink()
         self.link.write_bytes(b"personal map")
         result = self.run_earth()
@@ -203,17 +206,6 @@ class MonthlyMapTests(Sandbox):
     def test_unchanged_map_restart_refuses_unwritable_state_before_service_or_signal(self):
         self.link.unlink()
         self.link.symlink_to('../maps/world/' + self.filename)
-        definition = self.definition.read_text()
-        renderer = self.bin / 'xplanet'
-        renderer.write_text('#!/bin/sh\necho "Frame pipe: 1"\n')
-        renderer.chmod(0o700)
-        helper = self.bin / 'xplanet-desktop'
-        helper.write_text('#!/bin/sh\nexit 99\n')
-        helper.chmod(0o700)
-        self.definition.write_text(definition + 'XPLANET_BIN=' + shlex.quote(str(renderer)) + '\n' +
-            'XPLANET_CONFIG=' + shlex.quote(str(self.root / 'config')) +
-            '\nXPLANET_PROJECTION=rectangular\nXPLANET_LONGITUDE=0\n')
-        (self.root / 'config/xp.conf').write_text('[earth]\n')
         # Keep even the lifecycle lock private to this fixture.
         runtime = self.base / 'runtime'
         runtime.mkdir(mode=0o700)
@@ -233,7 +225,8 @@ class MonthlyMapTests(Sandbox):
             directory.chmod(0o500)
             try:
                 result = subprocess.run([str(self.root / 'scripts/xplanet.sh'), 'restart'],
-                    env={'PATH': f'{self.bin}:/usr/bin:/bin', 'TEST_MONTH': f'{self.current:02d}'},
+                    env={'PATH': f'{self.bin}:/usr/bin:/bin', 'TEST_MONTH': f'{self.current:02d}',
+                         'XPLANET_V2_MANAGED_BIN': str(self.renderer)},
                     capture_output=True, text=True, timeout=10)
                 self.assertEqual(result.returncode, 2, result.stderr)
                 self.assertIn('state directory must be writable', result.stderr)

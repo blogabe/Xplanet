@@ -1,7 +1,7 @@
 """Deterministic overlap with fake launchctl; never host services or renderer."""
 import fcntl,json,os,plistlib,shlex,signal,subprocess,sys,time
 from pathlib import Path
-from .support import Sandbox,copy_launcher
+from .support import Sandbox,copy_launcher,write_presenter,write_renderer
 
 class LifecycleRaceTests(Sandbox):
     def setUp(self):
@@ -24,7 +24,7 @@ def log(step):
  with trace.open('a') as out:out.write(json.dumps([actor,args[0],step])+'\\n')
 log('begin')
 if args[0] in ('list','print'):
- # This legacy fixture owns only the primary slot.
+ # This fixture owns only the primary slot.
  if args[0]=='print' and args[1].endswith('/local.xplanet.desktop.alt'):raise SystemExit(113)
  if jobs.exists():print_job(jobs)
  raise SystemExit(0 if jobs.exists() else 3)
@@ -47,7 +47,7 @@ log('end')
         self.script(self.bin/'launchctl',code,python=True)
         self.entry=self.checkout(self.root)
         self.seed_job()
-        self.env={**os.environ,'HOME':str(self.base),'ZDOTDIR':str(self.base),'PATH':str(self.bin)+':/usr/bin:/bin','JOBS':str(self.jobs),'TRACE':str(self.trace),'MARKER':str(self.marker),'RELEASE':str(self.release),'PYTHONDONTWRITEBYTECODE':'1'}
+        self.env={**os.environ,'HOME':str(self.base),'ZDOTDIR':str(self.base),'PATH':str(self.bin)+':/usr/bin:/bin','XPLANET_V2_MANAGED_BIN':str(self.root/'scripts/xplanet2'),'JOBS':str(self.jobs),'TRACE':str(self.trace),'MARKER':str(self.marker),'RELEASE':str(self.release),'PYTHONDONTWRITEBYTECODE':'1'}
     def seed_job(self):
         self.plist=self.base/'Library/LaunchAgents/local.xplanet.desktop.plist'
         self.plist.parent.mkdir(parents=True)
@@ -78,12 +78,11 @@ def save_job(job,path,actor='A'):
         copy_launcher(entry, desktop=True)
         config=root/'config'
         config.mkdir()
-        (config/'xp.conf').write_text('[earth]\n')
-        renderer = scripts / 'fixture-renderer'
-        self.script(renderer, '[ "$1" != -version ] || echo "Frame pipe: 1"\n')
-        self.script(scripts / 'xplanet-desktop', 'exit 0\n')
-        (config/'xp.def').write_text('XPLANET_BIN='+shlex.quote(str(renderer))+'\nXPLANET_HOME='+shlex.quote(str(root))+'\nXPLANET_CONFIG='+shlex.quote(str(config))+'\nXPLANET_PROJECTION=rectangular\nXPLANET_LONGITUDE=0\n')
+        (config/'xplanet.toml').write_text('# fixture\n')
+        write_renderer(scripts/'xplanet2')
+        write_presenter(scripts/'xplanet-desktop')
         return entry
+    def policy(self,text):(self.root/'config/launcher.toml').write_text(text)
     def invoke(self,entry,command,actor):return subprocess.Popen([str(entry),command],env={**self.env,'ACTOR':actor},stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
     def overlap(self,second_entry,second_command='restart'):
         self.env['HOLD']='1'
@@ -125,23 +124,17 @@ def save_job(job,path,actor='A'):
     def test_overlapping_stop_waits_for_start_then_leaves_stopped(self):self.overlap(self.entry,'stop')
 
     def test_restart_invalid_command_preserves_existing_job_without_service_calls(self):
-        definition=self.root/'config/xp.def'
-        original_definition=definition.read_text()
-        installed = 'XPLANET_BIN=' + shlex.quote(str(self.root / 'scripts/fixture-renderer'))
-        self.assertEqual(original_definition.count(installed), 1)
-        definition.write_text(original_definition.replace(installed, 'XPLANET_BIN=/missing/renderer'))
+        self.policy('[renderer]\npath = "/missing/renderer"\n')
         original=self.jobs.read_bytes()
         child=self.invoke(self.entry,'restart','A')
         out,err=child.communicate(timeout=10)
         self.assertEqual(child.returncode,2,(out,err))
         self.assertEqual(self.jobs.read_bytes(),original)
-        self.assertIn('xp.def XPLANET_BIN must be executable',err)
+        self.assertIn('the renderer configured in launcher.toml is not executable',err)
         self.assertFalse(self.trace.exists(),'invalid preflight must not call launchctl')
 
     def test_restart_invalid_monthly_map_preserves_job_and_files(self):
-        definition=self.root/'config/xp.def'
-        with definition.open('a') as stream:
-            stream.write('EARTH_MAP_PRE=world/world\n')
+        self.policy('[maps]\nmonthly_set = "world"\n')
         maps=self.root/'maps/world'
         maps.mkdir(parents=True)
         images=self.root/'images'
@@ -193,8 +186,7 @@ def save_job(job,path,actor='A'):
                 self.assertEqual(after,before)
 
     def test_start_does_not_kickstart_a_job_from_another_checkout(self):
-        with (self.root/'config/xp.def').open('a') as definition:
-            definition.write('EARTH_MAP_PRE=absent/map\n')
+        self.policy('[maps]\nmonthly_set = "absent"\n')
         self.script(self.bin/'launchctl','[ "$2" != "gui/$(id -u)/local.xplanet.desktop.alt" ] || exit 113\n[ "$1" = print ] && { printf "%s\\n" "program = /bin/zsh" "working directory = /another checkout" "arguments = {" "/bin/zsh" "/another checkout/scripts/lib/xplanet/desktop.zsh" "}"; exit 0; }; printf unexpected > "$TRACE"; exit 9\n')
         child=self.invoke(self.entry,'start','A')
         out,err=child.communicate(timeout=5)
@@ -219,16 +211,14 @@ def save_job(job,path,actor='A'):
             self.assertEqual(result.returncode,expected,(text,result.stderr))
 
     def test_failed_command_releases_lock_and_lock_inode_is_retained(self):
-        config=self.root/'config/xp.def'
-        original=config.read_bytes()
-        config.write_text('invalid assignment\n')
+        self.policy('[renderer]\npath = "/missing/renderer"\n')
         failed=self.invoke(self.entry,'start','A')
         out,err=failed.communicate(timeout=10)
         self.assertEqual(failed.returncode,2,(out,err))
         lock=self.runtime/'local.xplanet.desktop.lock'
         self.assertTrue(lock.is_file())
         inode=lock.stat().st_ino
-        config.write_bytes(original)
+        self.policy('')
         self.jobs.unlink(missing_ok=True)
         ok=self.invoke(self.entry,'start','A')
         out,err=ok.communicate(timeout=10)
@@ -370,8 +360,7 @@ raise SystemExit(4)
 
     def test_running_earth_selection_refuses_restart_before_any_service_change(self):
         self.env.update(HOME=str(self.base),ZDOTDIR=str(self.base))
-        with (self.root/'config/xp.def').open('a') as definition:
-            definition.write('EARTH_MAP_PRE=world/world\n')
+        self.policy('[maps]\nmonthly_set = "world"\n')
         maps=self.root/'maps/world'
         maps.mkdir(parents=True)
         for month in range(1,13):

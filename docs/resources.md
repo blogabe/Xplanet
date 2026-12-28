@@ -11,7 +11,7 @@ usable data, and a scene that selects that data. An installed folder, a successf
 | Installed Xplanet package | Stock `images/earth.jpg` and `night.jpg`, font, star catalogue, marker/arc data, and example configurations | Package-managed data, normally below its `share/xplanet` directory. Inspect it, but put custom changes in your own configuration/resources rather than editing the package. Reinstallation can replace package files. |
 | Tracked project assets | Seasonal Earth maps, night/bump/specular textures, planetary, and Celestia textures under `maps/` | Shipped with this checkout. Inclusion does not imply an editor control, scientific validation, or common redistribution license. |
 | Generated project inputs | Cloud images in `images/`, marker files in `markers/`, storm tracks in `arcs/`, NORAD files in `satellites/` | Produced only by configured, successful refreshes. A failed refresh can leave older last-good data. See [freshness and provenance](technical-notes.md). |
-| Personal scene/configuration inputs | Ignored `config/xp.conf`, `config/xp.def`, `config/scenes/`, local resources, and explicit frozen captures | User-owned. Setup preserves existing personal files. A saved capture is a snapshot, not a live provider connection. |
+| Personal scene/configuration inputs | Ignored `config/xplanet.toml`, `config/launcher.toml`, `config/scenes/`, local resources, and explicit frozen captures | User-owned. Setup preserves existing personal files. A saved capture is a snapshot, not a live provider connection. |
 
 The renderer executable is separate from all these data files. This repository's
 scripts manage scenes and data; the [Homebrew tap](https://github.com/blogabe/homebrew-xplanet)
@@ -91,13 +91,9 @@ every map folder. The build's platform support and compiled data location matter
 Repeated search directories and unusual builds should be checked from actual
 lookup evidence rather than guessed from this overview.
 
-The project's native launcher explicitly supplies its project root as a search
-directory and its `config/xp.conf` as the configuration. Thus `map=earth.jpg` can
-fall through to the installed stock image, while a selected monthly map uses
-`images/earth.png`, linked to a tracked `maps/` file. A local file of the same name
-can take precedence over package data. Setup also prepares `images/solarsystem`
-for existing native image references. Finite launcher preview/render commands use the selected checkout as their working
-directory, so the caller's directory cannot shadow its resources. The Xplanet 2 editor uses scene-relative paths unless an explicit project
+The launcher runs the renderer from its checkout root and resolves scene paths
+from there, so the caller's directory cannot shadow its resources. A selected
+monthly map uses `images/earth.png`, linked to a tracked `maps/` file. The Xplanet 2 editor uses scene-relative paths unless an explicit project
 root is configured. Use **Validate** to inspect scene inputs, then **Preview**
 to check the actual render. See [diagnostic evidence and limits](configurator/diagnostics.md).
 

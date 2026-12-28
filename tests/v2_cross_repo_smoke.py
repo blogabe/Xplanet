@@ -826,26 +826,8 @@ def check(launcher, renderer, zsh, reference=None, require_toml_runtime=False, r
             "PYTHONDONTWRITEBYTECODE": "1",
         }
 
-        # Use a recording legacy stand-in to prove which interface the launcher
-        # selects, even when both executables are present. Do not run launchd.
-        legacy = scratch / "legacy-renderer"
-        legacy_called = scratch / "legacy-called"
-        legacy.write_text(f"#!/bin/sh\n: > {shlex.quote(str(legacy_called))}\n", encoding="utf-8")
-        legacy.chmod(0o700)
-        definition = config / "xp.def"
-        definition.write_text(
-            f"XPLANET_BIN={shlex.quote(str(legacy))}\n"
-            f"XPLANET_HOME={shlex.quote(str(project))}\n"
-            f"XPLANET_CONFIG={shlex.quote(str(config))}\n"
-            "XPLANET_PROJECTION=orthographic\nXPLANET_LONGITUDE=0\n",
-            encoding="utf-8",
-        )
         launch = [zsh, project / "scripts/xplanet.sh"]
         legacy_conf = project / "old.conf"
-        config.joinpath("xp.conf").write_text("[earth]\n", encoding="utf-8")
-        run([*launch, "preview"], project, env | {"PATH": f"{bins}{os.pathsep}{os.defpath}"})
-        require(legacy_called.exists(), "PATH alone selected v2 in a legacy checkout")
-        legacy_called.unlink()
 
         # Use an actual imported scene with a redistributable synthetic texture.
         directory = project / "images"
@@ -897,9 +879,7 @@ def check(launcher, renderer, zsh, reference=None, require_toml_runtime=False, r
                     and b"--import-legacy" in refused.stderr,
                     f"legacy runtime did not refuse with migration guidance: {command}",
                 )
-        # Pin an absolute renderer outside PATH and a fixed clock. Opening the
-        # workspace in v2 must not read the legacy definition.
-        definition.write_text("return 74\n", encoding="utf-8")
+        # Pin an absolute renderer outside PATH and a fixed clock.
         managed = config / "xplanet.toml"
         shutil.copy2(scene, managed)
         config.joinpath("launcher.toml").write_text(
@@ -941,7 +921,6 @@ def check(launcher, renderer, zsh, reference=None, require_toml_runtime=False, r
             rgb_from_png((project / "output/preview/earth-render.png").read_bytes()) == baseline,
             "launcher render differs from the imported TOML in a minimal PATH",
         )
-        require(not legacy_called.exists(), "TOML path ran the legacy renderer")
 
         selected = config / "desktop-v2.scene"
         selected.write_bytes(

@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 from configurator import binary_diagnostics as diagnostic
 from configurator.resources import safe
-from tests.support import copy_launcher
+from tests.support import copy_launcher, write_renderer
 
 REPORT = "Xplanet 1.3.1\nCompiled with support for:\n\tPNG\n\tJPEG\n"
 
@@ -336,13 +336,17 @@ class BinaryDiagnosticTests(unittest.IsolatedAsyncioTestCase):
         entry = scripts / "xplanet.sh"
         copy_launcher(entry)
         (self.root / "config").mkdir()
+        (self.root / "config/xplanet.toml").write_text("schema_version = 1\n")
         (self.root / "config/desktop-v2.scene").write_text("invalid selector\n")
-        # A valid fallback executable must never be tried for an invalid selection.
+        # The usable renderer on PATH must not be reported for an invalid selection.
+        (self.root / "bin").mkdir()
+        write_renderer(self.root / "bin/xplanet2")
+        env = os.environ | {"PATH": f"{self.root / 'bin'}{os.pathsep}{os.defpath}"}
         result = subprocess.run(
-            [str(entry), "diagnostics"], capture_output=True, text=True, timeout=5
+            [str(entry), "diagnostics"], env=env, capture_output=True, text=True, timeout=5
         )
-        self.assertEqual(result.returncode, 2)
-        self.assertIn("a TOML Configurator scene is selected", result.stderr)
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("TOML selection could not be verified", result.stderr)
         self.assertFalse((self.root / diagnostic.CACHE).exists())
 
     @unittest.skipUnless(shutil.which("zsh"), "dependency-free zsh help")

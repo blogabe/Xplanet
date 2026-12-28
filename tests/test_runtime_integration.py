@@ -50,8 +50,6 @@ class RuntimeFixture(Sandbox):
             '# User-selected cities and optional dates\n'
             '# 12 34 "A commented city"\n'
             '56 78 "A selected city" # 2020-06-23\n')
-        (self.root / "config/xp.conf").write_text("cloud_map=clouds-4096.jpg\n")
-        (self.root / "config/xp.def").write_text("XPLANET_HOME=fixture\n")
         (self.root / "maps/earth.jpg").write_bytes(b"synthetic static map")
         (self.root / "images/earth.jpg").symlink_to("../maps/earth.jpg")
         (self.root / "markers/earth").symlink_to("../config/earth")

@@ -17,34 +17,20 @@ source "$script_dir/lib/xplanet/v2-policy.zsh" || return 2
 select_earth_map() (
     local checking=false
     [[ "${1:-}" != --check ]] || checking=true
-    if v2_desktop_requested; then
-        v2_load_policy
-    else
-        [[ -f "$project_root/config/xp.def" && ! -L "$project_root/config/xp.def" ]] ||
-            fail "missing real config/xp.def"
-        XPLANET_HOME=''
-        EARTH_MAP_PRE=''
-        source "$project_root/config/xp.def"
-        [[ "$XPLANET_HOME" == "$project_root" ]] || fail "xp.def XPLANET_HOME must match this project root"
-    fi
+    v2_require_configuration
+    v2_load_policy
     if [[ "$EARTH_MAP_PRE" == stock ]]; then
         print -- "Stock Xplanet maps selected; no monthly Earth link to change."
         exit 0
     fi
-    local folder stem month source target previous='' lockdir temporary
-    if [[ "$EARTH_MAP_PRE" =~ '^[A-Za-z0-9][A-Za-z0-9_.-]*$' ]]; then
-        folder="$EARTH_MAP_PRE" stem="$EARTH_MAP_PRE"
-    elif [[ "$EARTH_MAP_PRE" =~ '^([A-Za-z0-9][A-Za-z0-9_.-]*)/([A-Za-z0-9][A-Za-z0-9_.-]*)$' ]]; then
-        # Preserve existing custom folder/stem pairs in legacy configurations.
-        folder="$match[1]" stem="$match[2]"
-    else
-        fail "EARTH_MAP_PRE must be stock, a map set name, or a safe legacy folder/name"
-    fi
+    local month source target previous='' lockdir temporary
+    [[ "$EARTH_MAP_PRE" =~ '^[A-Za-z0-9][A-Za-z0-9_.-]*$' ]] ||
+        fail "maps.monthly_set in launcher.toml must be a map set name"
     month=$(date +%m)
     [[ "$month" == <-> && "$month" -ge 1 && "$month" -le 12 ]] || fail "Cannot determine Earth map month"
-    source="maps/$folder/$stem.2004${month}.3x5400x2700.png"
+    source="maps/$EARTH_MAP_PRE/$EARTH_MAP_PRE.2004${month}.3x5400x2700.png"
     target="../$source"
-    for directory in maps "maps/$folder" images; do
+    for directory in maps "maps/$EARTH_MAP_PRE" images; do
         [[ -d "$project_root/$directory" && ! -L "$project_root/$directory" ]] ||
             fail "$directory must be a real directory"
     done
@@ -86,7 +72,7 @@ select_earth_map() (
         if [[ "$previous" == ../assets/maps/* ]]; then
             local old_month managed=false
             for old_month in {01..12}; do
-                [[ "$previous" == "../assets/maps/$folder/$stem.2004${old_month}.3x5400x2700.png" ]] && managed=true
+                [[ "$previous" == "../assets/maps/$EARTH_MAP_PRE/$EARTH_MAP_PRE.2004${old_month}.3x5400x2700.png" ]] && managed=true
             done
             [[ "$managed" == true ]] || fail "images/earth.png uses an unrecognized old map link; review it before starting"
         else
@@ -115,30 +101,6 @@ select_earth_map() (
     mv -f -- "$temporary" earth.png || fail "Contained Earth map link update failed"
     print -- "Earth map changed: $source"
 )
-
-load_render_config() {
-    [[ -f "$project_root/config/xp.def" ]] || fail "missing config/xp.def"
-    # Clear inherited values so xp.def must supply each render setting.
-    XPLANET_BIN=''
-    XPLANET_HOME=''
-    XPLANET_CONFIG=''
-    XPLANET_PROJECTION=''
-    XPLANET_LONGITUDE=''
-    XPLANET_LATITUDE=''
-    XPLANET_GEOMETRY=''
-    XPLANET_LABEL_COLOR=''
-    EARTH_MAP_PRE=''
-    source "$project_root/config/xp.def"
-    [[ "$XPLANET_HOME" == "$project_root" ]] || fail "xp.def XPLANET_HOME must match this project root"
-    [[ -x "$XPLANET_BIN" ]] || fail "xp.def XPLANET_BIN must be executable"
-    [[ -n "$XPLANET_PROJECTION" ]] || fail "xp.def XPLANET_PROJECTION is required"
-    [[ -n "$XPLANET_LONGITUDE" ]] || fail "xp.def XPLANET_LONGITUDE is required"
-    [[ -f "$project_root/config/xp.conf" ]] || fail "missing config/xp.conf"
-    latitude_args=()
-    if [[ -n "$XPLANET_LATITUDE" ]]; then
-        latitude_args=(-latitude "$XPLANET_LATITUDE")
-    fi
-}
 
 prepare_preview_output() {
     local directory output="$project_root/output/preview/$1"
@@ -198,101 +160,19 @@ v2_render_preview() (
     /bin/mv -f -- "$temporary" "$output" || fail "could not publish the new preview"
 )
 
-render_frame() (
-    local renderer="${XPLANET_BIN:a}" geometry="$1" output="$2" temporary="$3"
-    # Xplanet checks cwd before -searchdir. Use the same checkout cwd as the
-    # custom desktop job, regardless of where preview/render was invoked.
-    cd -- "$project_root" || fail "cannot enter project root for rendering"
-    renderer_numeric_locale
-    "$renderer" -body earth \
-        -searchdir "$project_root" \
-        -config "$project_root/config/xp.conf" \
-        -projection "$XPLANET_PROJECTION" \
-        "${latitude_args[@]}" \
-        -longitude "$XPLANET_LONGITUDE" \
-        -labelpos +10-45 \
-        -date_format "%D at %r" \
-        -color "${XPLANET_LABEL_COLOR:-green2}" \
-        -geometry "$geometry" \
-        -output "$output" \
-        -tmpdir "$temporary" \
-        -num_times 1
-)
-
-desktop_private_definition() {
-    local feature=$1 definition="$project_root/config/xp.def" mode
-    [[ -f "$definition" && ! -L "$definition" && -O "$definition" &&
-        "${definition:A}" == "$definition" ]] ||
-        fail "$feature requires an owned local config/xp.def without symlinks"
-    mode=$(/usr/bin/stat -f %Lp "$definition") ||
-        fail "cannot inspect $feature config/xp.def permissions"
-    [[ "$mode" == <-> && "$mode" != *[89]* ]] && (( (8#$mode & 8#22) == 0 )) ||
-        fail "$feature requires config/xp.def not writable by group or other users"
-}
-
-desktop_watch_config() {
-    [[ -n "$XPLANET_DESKTOP_REFRESH_WATCH" ]] || return 0
-    desktop_private_definition "change-driven refresh"
-    local -a entries
-    local path full
-    entries=("${(@f)XPLANET_DESKTOP_REFRESH_WATCH}")
-    (( ${#entries} <= 64 )) || fail "watch at most 64 desktop refresh paths"
-    for path in "${entries[@]}"; do
-        [[ ${#path} -le 1024 && "$path" =~ '^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$' &&
-            "/$path/" != *'/../'* && "/$path/" != *'/./'* ]] ||
-            fail "XPLANET_DESKTOP_REFRESH_WATCH requires project-relative paths without spaces or dot segments, one per line"
-        full="$project_root/$path"
-        [[ "${full:A}" == "$project_root/"* ]] ||
-            fail "XPLANET_DESKTOP_REFRESH_WATCH must stay inside the project directory"
-        [[ ! -e "$full" || -f "$full" ]] ||
-            fail "XPLANET_DESKTOP_REFRESH_WATCH requires regular files or absent paths"
-    done
-}
-
 desktop_command() {
-    # Never take an experimental transport mode from launchd or a caller.
-    # Reviewed scene revisions do not source personal shell definitions.
-    unset XPLANET_V2_WARM XPLANET_DESKTOP_TRANSPORT XPLANET_DESKTOP_REFRESH_WATCH
-    unset XPLANET_V2_REFRESH_WATCH XPLANET_V2_REFRESH_MOTION XPLANET_V2_PLACEMENT
+    # Never take presenter settings from launchd or a caller.
+    unset XPLANET_V2_WARM XPLANET_V2_REFRESH_WATCH XPLANET_V2_REFRESH_MOTION XPLANET_V2_PLACEMENT
     unset XPLANET_V2_CENTER_FIT XPLANET_V2_STATUS_PATH XPLANET_V2_REVIEW_ROOT XPLANET_V2_HANDOFF_TOKEN
     V2_PLACEMENT='' V2_PLACEMENT_CANVAS=''
     V2_FIT='' V2_FIT_CANVAS=''
-    XPLANET_DESKTOP_TRANSPORT=one-shot
-    XPLANET_DESKTOP_REFRESH_WATCH=''
     V2_WATCH=''
     V2_REVIEW_ROOT=''
     V2_SCENE=''
     V2_REACTIVE=''
     V2_POLICY_BIN=''
-    if v2_desktop_requested; then
-        v2_desktop_command
-        XPLANET_DESKTOP_TRANSPORT="$V2_TRANSPORT"
-        return 0
-    fi
-    [[ ! -e "$project_root/config/desktop-v2.scene" && ! -L "$project_root/config/desktop-v2.scene" ]] ||
-        fail "a TOML Configurator scene is selected; restore the v2 configuration or explicitly clear the selection"
-    load_render_config
-    unset XPLANET_V2_WARM XPLANET_V2_REFRESH_WATCH XPLANET_V2_REFRESH_MOTION XPLANET_V2_PLACEMENT XPLANET_V2_CENTER_FIT
-    desktop_watch_config
-    case "$XPLANET_DESKTOP_TRANSPORT" in
-        one-shot|'') XPLANET_DESKTOP_TRANSPORT=one-shot ;;
-        warm-png|warm-rgbx)
-            desktop_private_definition "warm transport"
-            ;;
-        *) fail "xp.def XPLANET_DESKTOP_TRANSPORT must be one-shot, warm-png, or warm-rgbx" ;;
-    esac
-    # Resolve configured symlinks once; execute the real binary rather than
-    # introducing an arbitrary alias into the OS process name.
-    XPLANET_BIN=${XPLANET_BIN:A}
-    [[ "$XPLANET_CONFIG" == "$project_root/config" ]] ||
-        fail "xp.def XPLANET_CONFIG must match this project's config directory"
-    desktop_args=("-searchdir=$XPLANET_HOME" "-config=$XPLANET_CONFIG/xp.conf"
-                  "-projection=$XPLANET_PROJECTION" "${latitude_args[@]}"
-                  "-longitude=$XPLANET_LONGITUDE" -labelpos=+10-45
-                  '-date_format=%D at %r' "-color=${XPLANET_LABEL_COLOR:-green2}")
-    if [[ -n "$XPLANET_GEOMETRY" ]]; then
-        desktop_args+=("-geometry=$XPLANET_GEOMETRY")
-    fi
+    v2_require_configuration
+    v2_desktop_command
 }
 
 desktop_bind_layer() {
@@ -300,9 +180,7 @@ desktop_bind_layer() {
         fail "$REPLY; ${1:-the desktop job was left unchanged}"
     XPLANET_BIN=${XPLANET_BIN:A}
     XPLANET_DESKTOP_HELPER="$REPLY"
-    if [[ -n "${V2_POLICY_BIN:-}" ]]; then
-        v2_check_accent_renderer_version "$desktop_renderer_report" "$XPLANET_BIN"
-    fi
+    v2_check_accent_renderer_version "$desktop_renderer_report" "$XPLANET_BIN"
     if [[ -n "${V2_PLACEMENT:-}" ]]; then
         local capabilities
         capabilities=$(desktop_helper_capabilities "$XPLANET_DESKTOP_HELPER") &&
@@ -330,12 +208,11 @@ desktop_bind_layer() {
 
 desktop_configure_helper_transport() {
     local warm_transport=''
-    case "$XPLANET_DESKTOP_TRANSPORT" in
+    case "$V2_TRANSPORT" in
         warm-png) warm_transport=1 ;;
         warm-rgbx) warm_transport=raw ;;
     esac
-    local refresh_watch="${V2_WATCH:-$XPLANET_DESKTOP_REFRESH_WATCH}" capabilities=''
-    unset XPLANET_DESKTOP_TRANSPORT XPLANET_DESKTOP_REFRESH_WATCH
+    local refresh_watch="$V2_WATCH" capabilities=''
     if [[ -n "${V2_FIT:-}" && -n "$warm_transport" ]]; then
         print -u2 -- "xplanet desktop: centered fit currently uses one-shot PNG"
         warm_transport=''
@@ -347,8 +224,7 @@ desktop_configure_helper_transport() {
         if [[ -n "${V2_REACTIVE:-}" ]]; then
             print -u2 -- "xplanet desktop: reactive scenes currently use one-shot PNG"
         elif desktop_helper_supports "$capabilities" "Warm frame transport: 1" &&
-             { [[ -z "${V2_POLICY_BIN:-}" ]] ||
-               desktop_helper_supports "$desktop_renderer_report" "Authored frame worker: 1"; }; then
+             desktop_helper_supports "$desktop_renderer_report" "Authored frame worker: 1"; then
             export XPLANET_V2_WARM="$warm_transport"
         else
             print -u2 -- "xplanet desktop: the packaged renderer or helper does not advertise the required warm transport; using one-shot PNG"
@@ -474,9 +350,6 @@ require_desktop_layer() {
             fi
             fail "the $scene_kind scene did not render during preflight; $consequence"
         fi
-    elif desktop_needs_map_codec_check; then
-        desktop_map_codec_check "$XPLANET_BIN" "$project_root" "${desktop_args[@]}" ||
-            fail "$REPLY; $consequence"
     fi
 }
 
@@ -491,7 +364,7 @@ _start_xplanet() {
     local -a desktop_args
     local map_note attempt job_info registered=false desktop_label
     desktop_command
-    if [[ "${2:-}" == native-checked && -n "${V2_POLICY_BIN:-}" ]]; then
+    if [[ "${2:-}" == native-checked ]]; then
         desktop_bind_layer "the scene could not be rebound after desktop preflight"
     else
         require_desktop_layer
@@ -652,43 +525,16 @@ desktop_status() {
 }
 
 xplanet_pids() {
-    local listing result pid name pattern character
-    local -a names=(xplanet)
-    if v2_desktop_requested; then
-        names=(xplanet2)
-    elif [[ -f "$project_root/config/xp.def" ]]; then
-        # Personal shell configuration is intentionally executable. Stop still
-        # works without it; normal and configured binary names are sufficient.
-        local XPLANET_BIN=''
-        source "$project_root/config/xp.def"
-        if [[ -n "$XPLANET_BIN" ]]; then
-            names+=("${XPLANET_BIN:t}" "${XPLANET_BIN:A:t}")
-        fi
-    fi
-    # Immutable scene metadata is data, not authority to signal arbitrary
-    # process names. launchd stops its own selected renderer during bootout.
-    local -A seen
-    for name in ${(u)names}; do
-        # pgrep takes an ERE even with -x; configured names are literal.
-        pattern=''
-        for character in ${(s::)name}; do
-            case "$character" in
-                ('.'|'['|']'|'('|')'|'{'|'}'|'*'|'+'|'?'|'^'|'$'|'|'|'\')
-                    pattern+="\\$character" ;;
-                (*) pattern+="$character" ;;
-            esac
-        done
-        listing=$(pgrep -u "$EUID" -x "$pattern")
-        result=$?
-        (( result == 1 )) && continue
-        (( result == 0 )) || return 2
-        for pid in ${(f)listing}; do
-            [[ "$pid" == <-> ]] || return 2
-            if [[ -z "${seen[$pid]:-}" ]]; then
-                print -- "$pid"
-                seen[$pid]=1
-            fi
-        done
+    local listing result pid
+    # A scene or policy is data, not authority to signal arbitrary process
+    # names. launchd stops its own selected renderer during bootout.
+    listing=$(pgrep -u "$EUID" -x xplanet2)
+    result=$?
+    (( result == 1 )) && return 0
+    (( result == 0 )) || return 2
+    for pid in ${(uf)listing}; do
+        [[ "$pid" == <-> ]] || return 2
+        print -- "$pid"
     done
 }
 
@@ -901,7 +747,7 @@ _restart_xplanet() {
         fi
         desktop_job_owned "$job_info" || fail "desktop job is foreign or unverified; refusing restart before stop"
         incumbent_root=$REPLY
-        if v2_desktop_requested && desktop_job_reports_running "$job_info"; then
+        if desktop_job_reports_running "$job_info"; then
             local -a desktop_args
             desktop_command
             desktop_bind_layer "the current desktop was left running"

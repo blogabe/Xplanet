@@ -28,11 +28,6 @@ def main():
         type=Path,
         help="With --scene, resolve assets from this project instead of beside the scene.",
     )
-    # Name the migration path even when this module is run directly.
-    if {"--legacy-1.6", "--view"}.intersection(sys.argv[1:]):
-        parser.error(
-            "The 1.x Studio was removed. Import a legacy .conf with xplanet2 --import-legacy."
-        )
     args = parser.parse_args()
     if args.project_root is not None and args.scene is None:
         parser.error("--project-root is only available with --scene.")

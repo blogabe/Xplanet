@@ -159,6 +159,70 @@ def prepare_fixture(owner, fixture_class):
     return fixture
 
 
+def write_renderer(path):
+    """Write a fixture xplanet2 that reads the checkout's real launcher.toml.
+
+    MOCK_CAPABILITIES replaces the version report's capability lines,
+    MOCK_CAPTURE receives the arguments of each rendered frame, MOCK_EXIT its
+    exit status and MOCK_CALLS every invocation.
+    """
+    path.write_text("#!" + sys.executable + "\n" + r"""import json, os, sys, tomllib
+from pathlib import Path
+args = sys.argv[1:]
+if os.environ.get("MOCK_CALLS"):
+    with open(os.environ["MOCK_CALLS"], "a") as stream:
+        stream.write(json.dumps(args) + "\n")
+if args == ["-version"]:
+    print("Xplanet 2.2.4 (Rust renderer; TOML runtime)")
+    print(os.environ.get("MOCK_CAPABILITIES", "Frame pipe: 1"))
+elif args[0] == "--launcher-policy-v1":
+    config = Path(args[1]) / "config/launcher.toml"
+    policy = tomllib.loads(config.read_text()) if config.exists() else {}
+    desktop = policy.get("desktop", {})
+    print("policy\t1")
+    if "reactive_policy" in desktop:
+        print("reactive\t" + desktop["reactive_policy"])
+    print("scene\t" + desktop.get("scene", "config/xplanet.toml"))
+    print("live\t" + str(desktop.get("live", True)).lower())
+    print("transport\t" + desktop.get("transport", "one-shot"))
+    if "monthly_set" in policy.get("maps", {}):
+        print("monthly_set\t" + policy["maps"]["monthly_set"])
+    if "path" in policy.get("renderer", {}):
+        print("renderer\t" + policy["renderer"]["path"])
+    for item in desktop.get("watch", []):
+        print("watch\t" + item)
+elif args[0] == "--validate":
+    print('{"valid": true}')
+elif args[0] == "--frame-pipe":
+    capture = os.environ.get("MOCK_CAPTURE")
+    if capture and args[1] != "64x64":
+        Path(capture).write_text(json.dumps({
+            "args": args, "tmp": os.environ.get("TMPDIR"),
+            "cache": os.environ.get("XDG_CACHE_HOME"), "cwd": os.getcwd()}))
+    print("frame")
+    sys.exit(int(os.environ.get("MOCK_EXIT", "0")))
+else:
+    sys.exit(1)
+""")
+    path.chmod(0o700)
+
+
+def write_presenter(path):
+    """Write a fixture xplanet-desktop that asks the renderer for one frame."""
+    path.write_text("""#!/bin/sh
+case "$1" in
+    --capabilities)
+        printf '%s\\n' 'Desktop native preflight: 1' 'Desktop ready generation: 1'
+        exit 0 ;;
+    --check-desktop) exit "${MOCK_NATIVE_PREFLIGHT_EXIT:-0}" ;;
+esac
+renderer=$1
+shift 6
+exec "$renderer" --frame-pipe 1600x900 "$@" >/dev/null
+""")
+    path.chmod(0o700)
+
+
 class Sandbox(SandboxFixture, unittest.TestCase):
     pass
 

@@ -1,4 +1,4 @@
-# Native, data-only v2 launcher policy. Leave shell evaluations to v1 only.
+# Native, data-only launcher policy.
 v2_executable_path() {
     [[ "$1" == /* && "$1" != *[[:cntrl:]]* && -f "$1" && -x "$1" ]]
 }
@@ -92,12 +92,17 @@ v2_desktop_requested() {
     return 1
 }
 
-# Existing or ambiguous configuration always requires an explicit migration.
+v2_require_configuration() {
+    v2_desktop_requested ||
+        fail "no Xplanet 2 configuration in this checkout; run scripts/xplanet.sh install, or copy config/xplanet.example.toml to config/xplanet.toml and run setup"
+}
+
+# Existing or ambiguous configuration is never replaced.
 v2_fresh_checkout() {
     local name
     [[ -d "$project_root/config" && ! -L "$project_root/config" &&
        "${project_root:A}" == "$project_root" ]] || return 1
-    for name in xp.conf xp.def xplanet.toml launcher.toml desktop-v2.scene; do
+    for name in xplanet.toml launcher.toml desktop-v2.scene; do
         [[ ! -e "$project_root/config/$name" && ! -L "$project_root/config/$name" ]] || return 1
     done
     [[ ! -e "$project_root/.state/xplanet/renderer.path" &&

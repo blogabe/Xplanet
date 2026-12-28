@@ -15,23 +15,17 @@ if (( $# )); then
 fi
 local -a desktop_args
 desktop_command
-if [[ -n "${V2_POLICY_BIN:-}" ]]; then
-    # Start/replace preflight runs before launchd is touched. Do not decode
-    # the maps again in this process; the first complete frame is readiness.
-    desktop_bind_layer "no desktop frame was published"
-else
-    require_desktop_layer
-fi
+# Start/replace preflight runs before launchd is touched. Do not decode
+# the maps again in this process; the first complete frame is readiness.
+desktop_bind_layer "no desktop frame was published"
 if [[ -n "${EARTH_MAP_PRE:-}" ]]; then
     select_earth_map || exit $?
 fi
 desktop_configure_helper_transport
-if [[ -n "${V2_POLICY_BIN:-}" ]]; then
-    desktop_status_file "$launched_slot"
-    export XPLANET_V2_STATUS_PATH="$REPLY"
-    if [[ -n "$launched_token" ]]; then
-        export XPLANET_V2_HANDOFF_TOKEN="$launched_token"
-    fi
+desktop_status_file "$launched_slot"
+export XPLANET_V2_STATUS_PATH="$REPLY"
+if [[ -n "$launched_token" ]]; then
+    export XPLANET_V2_HANDOFF_TOKEN="$launched_token"
 fi
 renderer_numeric_locale
 # This is the actual foreground session, not a start request or frame preflight.

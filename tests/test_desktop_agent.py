@@ -20,13 +20,18 @@ class DesktopAgentTests(unittest.TestCase):
         self.bin = self.fixture.desktop_bin
         self.plist = self.base / 'Library/LaunchAgents/local.xplanet.desktop.plist'
         self.state = self.bin / 'launchctl.json'
+        # Restarting a running desktop hands over to the other slot.
+        self.alt_plist = self.plist.with_name('local.xplanet.desktop.alt.plist')
+        self.alt_state = self.bin / 'launchctl.alt.json'
         self.trace = self.base / 'launchctl.trace'
         self.renders = self.base / 'renders'
         self.fixture.environment.update(HOME=str(self.base),
                                         MOCK_LAUNCHCTL_TRACE=str(self.trace),
                                         MOCK_RENDER_TRACE=str(self.renders))
         # The renderer and every process-control command are fixture-only.
-        self.fixture.mock.write_text('#!/bin/sh\nif [ "$1" = -version ]; then echo "Frame pipe: 1"; exit 0; fi\nprintf "render\\n" >> "$MOCK_RENDER_TRACE"\n')
+        presenter = self.fixture.mock.with_name('xplanet-desktop')
+        presenter.write_text(presenter.read_text().replace(
+            'renderer=$1\n', 'printf "render\\n" >> "$MOCK_RENDER_TRACE"\nrenderer=$1\n'))
         kill = self.bin / 'kill'
         kill.write_text('#!/bin/sh\nexit 99\n')
         kill.chmod(0o700)
@@ -274,7 +279,8 @@ class DesktopAgentTests(unittest.TestCase):
         self.assertFalse(self.plist.exists())
         self.assert_not_started_or_stopped()
         self.success('restart')
-        self.assertEqual(json.loads(self.state.read_text())['_path'], str(self.plist))
+        self.assertFalse(self.state.exists())
+        self.assertEqual(json.loads(self.alt_state.read_text())['_path'], str(self.alt_plist))
         self.assertEqual(self.snapshot(legacy), original)
         self.assertEqual(self.renders.read_text().splitlines(), ['render'])
 
@@ -287,8 +293,8 @@ class DesktopAgentTests(unittest.TestCase):
         modes = [stat.S_IMODE(p.stat().st_mode) for p in
                  (self.base, self.plist.parent.parent, self.plist.parent)]
         self.success('start')
-        self.success('restart')
         self.assertEqual(self.snapshot(self.plist), original)
+        self.success('restart')
         self.assertEqual([stat.S_IMODE(p.stat().st_mode) for p in
                           (self.base, self.plist.parent.parent, self.plist.parent)], modes)
 
@@ -368,8 +374,10 @@ class DesktopAgentTests(unittest.TestCase):
         self.assertEqual(self.state.read_bytes(), job)
         self.assert_not_started_or_stopped()
         self.success('restart')
-        self.assertEqual(plistlib.loads(self.plist.read_bytes()), self.document())
-        self.assertEqual(stat.S_IMODE(self.plist.stat().st_mode), 0o640)
+        self.assertFalse(self.plist.exists())
+        alternate = plistlib.loads(self.alt_plist.read_bytes())
+        self.assertEqual(alternate['WorkingDirectory'], str(self.root))
+        self.assertEqual(stat.S_IMODE(self.alt_plist.stat().st_mode), 0o600)
 
     def test_foreign_or_modified_plist_is_never_overwritten(self):
         for modification in ({'Label': 'unrelated'}, {'RunAtLoad': True},
@@ -489,7 +497,7 @@ if False:""")
         selector.write_text('v1 ' + 'a' * 64 + '\n')
         result = self.invoke('restart')
         self.assertEqual(result.returncode, 2, result.stderr)
-        self.assertIn('a TOML Configurator scene is selected', result.stderr)
+        self.assertIn('TOML selection could not be verified', result.stderr)
         self.assertEqual(self.state.read_bytes(), job)
         self.assertEqual(self.snapshot(self.plist), original)
         self.assert_not_started_or_stopped()
@@ -510,8 +518,8 @@ if False:""")
         (self.root / 'config/launcher.toml').write_text('[desktop]\nscene = "stock"\n')
 
         # Even a usable xplanet2 on PATH must not replace the binding.
-        fallback = self.bin / 'xplanet2'
-        shutil.copy2(self.fixture.mock, fallback)
+        shutil.copy2(self.fixture.mock, self.bin / 'xplanet2')
+        self.fixture.environment['XPLANET_V2_MANAGED_BIN'] = ''
         result = self.invoke('restart')
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertIn('the bound v2 executable is unavailable', result.stderr)

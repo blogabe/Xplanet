@@ -7,7 +7,8 @@ import sys
 import shutil
 import subprocess
 
-from .support import copy_launcher, Sandbox, stub_desktop_launchctl
+from .support import (
+    copy_launcher, Sandbox, stub_desktop_launchctl, write_presenter, write_renderer)
 from .support_terminal import run_with_terminal_stdout
 
 
@@ -25,30 +26,17 @@ class LauncherRenderTests(Sandbox):
         pgrep.write_text('#!/bin/sh\nexit 1\n')
         pgrep.chmod(0o700)
         self.capture = self.root / "output/preview/capture.json"
-        self.mock = scripts / "mock-xplanet"
-        self.mock.write_text(
-            "#!/usr/bin/env python3\n"
-            "import json, os, sys\n"
-            "if sys.argv[1:] == ['-version']:\n"
-            "    print('Frame pipe: 1'); sys.exit(0)\n"
-            "with open(os.environ['MOCK_CAPTURE'], 'w') as output:\n"
-            "    json.dump({'args': sys.argv[1:], 'tmp': os.environ.get('TMPDIR'), "
-            "'cache': os.environ.get('XDG_CACHE_HOME'), 'cwd': os.getcwd()}, output)\n"
-            "sys.exit(int(os.environ.get('MOCK_EXIT', '0')))\n")
-        self.mock.chmod(0o700)
-        helper = self.mock.with_name("xplanet-desktop")
-        helper.write_text('#!/bin/sh\nrenderer="$1"; shift 6; exec "$renderer" "$@"\n')
-        helper.chmod(0o700)
+        self.mock = scripts / "xplanet2"
+        write_renderer(self.mock)
+        write_presenter(scripts / "xplanet-desktop")
         (self.root / "config").mkdir()
-        (self.root / "config/xp.conf").write_text('[earth]\n"Earth"\n')
-        (self.root / "config/xp.def").write_text(
-            "XPLANET_BIN=" + shlex.quote(str(self.mock)) + "\n"
-            "XPLANET_HOME=" + shlex.quote(str(self.root)) + "\n"
-            "XPLANET_CONFIG=" + shlex.quote(str(self.root / "config")) + "\n"
-            "XPLANET_PROJECTION=lambert\nXPLANET_LONGITUDE=-118.3989\n"
-            "XPLANET_GEOMETRY=1600x900\n")
+        self.scene = self.root / "config/xplanet.toml"
+        self.scene.write_text("schema_version = 1\n")
+        self.policy = self.root / "config/launcher.toml"
         self.environment = {"HOME": str(self.base), "ZDOTDIR": str(self.base), "PATH": f"{self.desktop_bin}:" + os.environ.get("PATH", "/usr/bin:/bin"),
                             "MOCK_CAPTURE": str(self.capture),
+                            # Never discover a real package on the test host.
+                            "XPLANET_V2_MANAGED_BIN": str(self.mock),
                             "PYTHONDONTWRITEBYTECODE": "1"}
 
     def invoke(self, command, extra_environment=None):
@@ -57,100 +45,50 @@ class LauncherRenderTests(Sandbox):
                               env=environment, capture_output=True, text=True,
                               check=False)
 
-    def test_render_is_one_frame_and_all_declared_writes_are_under_output(self):
-        result = self.invoke("render")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        recorded = json.loads(self.capture.read_text())
-        args = recorded["args"]
-        self.assertEqual(args[args.index("-geometry") + 1], "1600x900")
-        self.assertEqual(args[args.index("-projection") + 1], "lambert")
-        self.assertEqual(args[args.index("-longitude") + 1], "-118.3989")
-        self.assertEqual(args[args.index("-searchdir") + 1], str(self.root))
-        self.assertEqual(args[args.index("-config") + 1], str(self.root / "config/xp.conf"))
-        self.assertEqual(args[args.index("-output") + 1],
-                         str(self.root / "output/preview/earth-render.png"))
-        self.assertEqual(args[args.index("-tmpdir") + 1],
-                         str(self.root / "output/preview/tmp"))
-        self.assertEqual(args[args.index("-num_times") + 1], "1")
-        self.assertEqual(recorded["tmp"], str(self.root / "output/preview/tmp"))
-        self.assertEqual(recorded["cache"], str(self.root / "output/preview/cache"))
-        self.assertNotIn("-fork", args)
-
-    def test_preview_uses_xp_def_coordinates_projection_and_fixed_geometry(self):
-        config = self.root / "config/xp.def"
-        config.write_text(config.read_text()
-                          .replace("XPLANET_LONGITUDE=-118.3989", "XPLANET_LONGITUDE=-21.91")
-                          .replace("XPLANET_PROJECTION=lambert",
-                                   "XPLANET_PROJECTION=orthographic\nXPLANET_LATITUDE=12.5"))
-        result = self.invoke("preview")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        recorded = json.loads(self.capture.read_text())
-        args = recorded["args"]
-        self.assertEqual(args[args.index("-tmpdir") + 1], str(self.root / "output/preview/tmp"))
-        self.assertEqual(recorded["tmp"], str(self.root / "output/preview/tmp"))
-        self.assertEqual(recorded["cache"], str(self.root / "output/preview/cache"))
-        self.assertFalse((self.root / ".state").exists())
-        self.assertEqual(args[args.index("-longitude") + 1], "-21.91")
-        self.assertEqual(args[args.index("-latitude") + 1], "12.5")
-        self.assertEqual(args[args.index("-projection") + 1], "orthographic")
-        self.assertEqual(args[args.index("-geometry") + 1], "1920x1080")
-        self.assertEqual(args[args.index("-output") + 1],
-                         str(self.root / "output/preview/earth-manual.png"))
-        self.assertEqual(args[args.index("-num_times") + 1], "1")
-        self.assertNotIn("-fork", args)
-
-    def test_finite_render_resource_lookup_uses_checkout_not_caller_directory(self):
-        # Native Xplanet checks cwd before -searchdir. Match that behavior in this
-        # fixture so a colliding caller resource cannot pass an argv-only check.
-        chosen = self.root / "images/collision-map.png"
-        chosen.parent.mkdir()
-        chosen.write_bytes(b"selected checkout map")
-        colliding = self.base / "collision-map.png"
-        colliding.write_bytes(b"other checkout map")
-        self.mock.write_text(
-            "#!" + sys.executable + "\n"
-            "import json, os, sys\nfrom pathlib import Path\n"
-            "args = sys.argv[1:]\n"
-            "root = Path(args[args.index('-searchdir') + 1])\n"
-            "candidates = [Path('collision-map.png'), root / 'images/collision-map.png']\n"
-            "selected = next(path for path in candidates if path.is_file())\n"
-            "Path(os.environ['MOCK_CAPTURE']).write_text(json.dumps({'cwd': os.getcwd(), "
-            "'map': selected.read_text()}))\n")
-        for command in ("preview", "render"):
+    def test_finite_render_uses_the_checkout_and_writes_only_under_output(self):
+        for command, name in (("preview", "earth-manual.png"), ("render", "earth-render.png")):
             with self.subTest(command=command):
                 result = self.invoke(command)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 recorded = json.loads(self.capture.read_text())
+                self.assertEqual(recorded["args"], [
+                    "--frame-pipe", "scene", "--scene", str(self.scene),
+                    "--project-root", str(self.root), "--live"])
                 self.assertEqual(recorded["cwd"], str(self.root))
-                self.assertEqual(recorded["map"], "selected checkout map")
-                self.assertEqual(colliding.read_bytes(), b"other checkout map")
-                self.assertEqual(chosen.read_bytes(), b"selected checkout map")
+                self.assertEqual(recorded["tmp"], str(self.root / "output/preview/tmp"))
+                self.assertEqual(recorded["cache"], str(self.root / "output/preview/cache"))
+                self.assertEqual((self.root / "output/preview" / name).read_text(), "frame\n")
+        self.assertFalse((self.root / ".state").exists())
 
-    def test_relative_renderer_path_is_resolved_before_changing_directory(self):
-        config = self.root / "config/xp.def"
-        config.write_text(config.read_text().replace(
-            "XPLANET_BIN=" + shlex.quote(str(self.mock)),
-            "XPLANET_BIN=" + shlex.quote(str(self.mock.relative_to(self.base)))))
-        for command in ("preview", "render"):
+    def test_commands_without_a_configuration_refuse_and_never_read_xp_def(self):
+        self.scene.unlink()
+        # A file left from 1.6.2 was a shell script. It must not run.
+        marker = self.base / "sourced"
+        (self.root / "config/xp.def").write_text("touch " + shlex.quote(str(marker)) + "\n")
+        trace = self.base / "launchctl.txt"
+        for command in ("preview", "render", "start", "restart", "earth", "update"):
             with self.subTest(command=command):
-                result = self.invoke(command)
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(json.loads(self.capture.read_text())["cwd"], str(self.root))
+                result = self.invoke(command, {"MOCK_LAUNCHCTL_TRACE": str(trace)})
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn("no Xplanet 2 configuration in this checkout", result.stderr)
+        self.assertFalse(marker.exists())
+        self.assertFalse(self.capture.exists())
+        self.assertFalse(trace.exists())
 
-    def test_render_preserves_legacy_preview_exports_and_native_scenes(self):
-        legacy=self.root/'dev/preview/old.png'
-        legacy.parent.mkdir(parents=True)
-        legacy.write_bytes(b'old preview')
+    def test_render_preserves_other_previews_exports_and_scenes(self):
+        older=self.root/'dev/preview/old.png'
+        older.parent.mkdir(parents=True)
+        older.write_bytes(b'old preview')
         export=self.root/'output/exports/keep/preview.png'
         export.parent.mkdir(parents=True)
         export.write_bytes(b'user export')
-        scene=self.root/'config/scenes/keep.conf'
+        scene=self.root/'config/scenes/keep.toml'
         scene.parent.mkdir()
         scene.write_bytes(b'user scene')
         for command in ('preview','render'):
             result=self.invoke(command)
             self.assertEqual(result.returncode,0,result.stderr)
-        self.assertEqual(legacy.read_bytes(),b'old preview')
+        self.assertEqual(older.read_bytes(),b'old preview')
         self.assertEqual(export.read_bytes(),b'user export')
         self.assertEqual(scene.read_bytes(),b'user scene')
 
@@ -182,101 +120,6 @@ class LauncherRenderTests(Sandbox):
         self.assertEqual(target.read_bytes(),b'user file')
         self.assertFalse(self.capture.exists())
 
-    def test_preview_requires_longitude_from_xp_def_before_launch(self):
-        config = self.root / "config/xp.def"
-        config.write_text(config.read_text().replace(
-            "XPLANET_LONGITUDE=-118.3989\n", ""))
-        result = self.invoke("preview")
-        self.assertEqual(result.returncode, 2)
-        self.assertIn("xp.def XPLANET_LONGITUDE is required", result.stderr)
-        self.assertFalse(self.capture.exists())
-
-    def test_preview_requires_projection_and_omits_unconfigured_latitude(self):
-        config = self.root / "config/xp.def"
-        config.write_text(config.read_text().replace("XPLANET_PROJECTION=lambert\n", ""))
-        result = self.invoke("preview")
-        self.assertEqual(result.returncode, 2)
-        self.assertIn("xp.def XPLANET_PROJECTION is required", result.stderr)
-        self.assertFalse(self.capture.exists())
-        config.write_text(config.read_text() + "XPLANET_PROJECTION=lambert\n")
-        result = self.invoke("preview")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        args = json.loads(self.capture.read_text())["args"]
-        self.assertNotIn("-latitude", args)
-
-    def test_preview_requires_project_home_and_executable_from_xp_def(self):
-        config = self.root / "config/xp.def"
-        original = config.read_text()
-        for name, message in (("XPLANET_HOME", "must match this project root"),
-                              ("XPLANET_BIN", "must be executable")):
-            with self.subTest(name=name):
-                config.write_text("\n".join(line for line in original.splitlines()
-                                             if not line.startswith(name + "=")) + "\n")
-                result = self.invoke("preview")
-                self.assertEqual(result.returncode, 2)
-                self.assertIn(message, result.stderr)
-                self.assertFalse(self.capture.exists())
-
-    def test_render_and_preview_use_configured_position_with_distinct_geometry(self):
-        config = self.root / "config/xp.def"
-        config.write_text(config.read_text()
-                          .replace("XPLANET_PROJECTION=lambert", "XPLANET_PROJECTION=orthographic")
-                          .replace("XPLANET_LONGITUDE=-118.3989", "XPLANET_LONGITUDE=-21.91")
-                          .replace("XPLANET_GEOMETRY=1600x900",
-                                   "XPLANET_LATITUDE=12.5\nXPLANET_GEOMETRY=1600x900"))
-        for command, geometry in (("preview", "1920x1080"), ("render", "1600x900")):
-            with self.subTest(command=command):
-                self.capture.unlink(missing_ok=True)
-                result = self.invoke(command)
-                self.assertEqual(result.returncode, 0, result.stderr)
-                args = json.loads(self.capture.read_text())["args"]
-                for option, expected in (("-projection", "orthographic"),
-                                         ("-longitude", "-21.91"),
-                                         ("-latitude", "12.5"),
-                                         ("-geometry", geometry)):
-                    self.assertEqual(args[args.index(option) + 1], expected)
-                self.assertEqual(args[args.index("-num_times") + 1], "1")
-
-    def test_inherited_position_and_geometry_do_not_override_xp_def(self):
-        inherited = {"XPLANET_PROJECTION": "mercator", "XPLANET_LONGITUDE": "99",
-                     "XPLANET_LATITUDE": "44", "XPLANET_GEOMETRY": "999x999"}
-        for command, geometry in (("preview", "1920x1080"), ("render", "1600x900")):
-            with self.subTest(command=command):
-                self.capture.unlink(missing_ok=True)
-                result = self.invoke(command, inherited)
-                self.assertEqual(result.returncode, 0, result.stderr)
-                args = json.loads(self.capture.read_text())["args"]
-                self.assertEqual(args[args.index("-projection") + 1], "lambert")
-                self.assertEqual(args[args.index("-longitude") + 1], "-118.3989")
-                self.assertEqual(args[args.index("-geometry") + 1], geometry)
-                self.assertNotIn("-latitude", args)
-
-    def test_missing_or_blank_position_fails_before_launch_despite_environment(self):
-        config = self.root / "config/xp.def"
-        original = config.read_text()
-        for command in ("preview", "render"):
-            for name, value in (("XPLANET_PROJECTION", "lambert"),
-                                ("XPLANET_LONGITUDE", "-118.3989")):
-                for replacement in ("", name + "=\n"):
-                    with self.subTest(command=command, name=name,
-                                      blank=bool(replacement)):
-                        config.write_text(original.replace(name + "=" + value + "\n",
-                                                           replacement))
-                        self.capture.unlink(missing_ok=True)
-                        result = self.invoke(command, {name: "inherited-value"})
-                        self.assertEqual(result.returncode, 2)
-                        self.assertIn("xp.def " + name + " is required", result.stderr)
-                        self.assertFalse(self.capture.exists())
-        config.write_text(original)
-
-    def test_render_requires_geometry_from_xp_def_not_environment(self):
-        config = self.root / "config/xp.def"
-        config.write_text(config.read_text().replace("XPLANET_GEOMETRY=1600x900\n", ""))
-        result = self.invoke("render", {"XPLANET_GEOMETRY": "999x999"})
-        self.assertEqual(result.returncode, 2)
-        self.assertIn("xp.def XPLANET_GEOMETRY is required", result.stderr)
-        self.assertFalse(self.capture.exists())
-
     def test_preview_and_render_propagate_executable_exit_status(self):
         for command in ("preview", "render"):
             with self.subTest(command=command):
@@ -289,19 +132,9 @@ class LauncherRenderTests(Sandbox):
         spaced = self.base / "project with spaces"
         self.root.rename(spaced)
         wrapper = spaced / "scripts/xplanet.sh"
-        mock = spaced / "scripts/mock-xplanet"
-        mock.write_text(mock.read_text().replace(
-            "print('Frame pipe: 1')",
-            "print('Xplanet 2.2.2 (Rust renderer; TOML runtime)'); print('Frame pipe: 1')",
-        ))
         capture = self.base / "start-capture.json"
-        (spaced / "config/xp.def").write_text(
-            "XPLANET_BIN=" + shlex.quote(str(mock)) + "\n"
-            "XPLANET_HOME=" + shlex.quote(str(spaced)) + "\n"
-            "XPLANET_CONFIG=" + shlex.quote(str(spaced / "config")) + "\n"
-            "XPLANET_PROJECTION=lambert\nXPLANET_LONGITUDE=-21.91\n"
-            "XPLANET_LATITUDE=12.5\nXPLANET_GEOMETRY=1600x900+12-34\n")
-        environment = {**self.environment, "MOCK_CAPTURE": str(capture)}
+        environment = {**self.environment, "MOCK_CAPTURE": str(capture),
+                       "XPLANET_V2_MANAGED_BIN": str(spaced / "scripts/xplanet2")}
         result = subprocess.run([str(wrapper), "start"], cwd=self.base,
                                 env=environment, capture_output=True, text=True,
                                 check=False)
@@ -309,28 +142,18 @@ class LauncherRenderTests(Sandbox):
         self.assertEqual(result.stdout, "")
         self.assertEqual(
             (spaced / "logs/xplanet.log").read_text().splitlines(),
-            ["Xplanet desktop session: launcher_commit=unknown renderer_version=2.2.2 renderer_commit=unknown"],
+            ["Stock Xplanet maps selected; no monthly Earth link to change.",
+             "Xplanet desktop session: launcher_commit=unknown renderer_version=2.2.4 renderer_commit=unknown"],
         )
         self.assertEqual(json.loads(capture.read_text())["args"], [
-            "-searchdir=" + str(spaced),
-            "-config=" + str(spaced / "config/xp.conf"),
-            "-projection=lambert", "-latitude", "12.5", "-longitude=-21.91",
-            "-labelpos=+10-45",
-            "-date_format=%D at %r", "-color=green2",
-            "-geometry=1600x900+12-34",
+            "--frame-pipe", "1600x900", "--scene", str(spaced / "config/xplanet.toml"),
+            "--project-root", str(spaced), "--live",
         ])
         self.assertFalse((spaced / "output/preview").exists())
-        failed = subprocess.run([str(wrapper), "restart"], cwd=self.base,
-                                env={**environment, "MOCK_EXIT": "37"},
-                                capture_output=True, text=True, check=False)
-        self.assertEqual(failed.returncode, 0, failed.stderr)  # launchd accepted the request
 
-    def test_default_start_uses_paired_helper_and_ignores_retired_setter_preference(self):
+    def test_start_runs_the_helper_beside_the_resolved_renderer(self):
         alias = self.base / "linked renderer"
         alias.symlink_to(self.mock)
-        config = self.root / "config/xp.def"
-        custom = config.read_text().replace(shlex.quote(str(self.mock)), shlex.quote(str(alias)))
-        config.write_text(custom)
         helper = self.mock.with_name("xplanet-desktop")
         helper.write_text(
             "#!" + sys.executable + "\n"
@@ -340,45 +163,26 @@ class LauncherRenderTests(Sandbox):
         )
         helper.chmod(0o700)
         capture = self.base / "helper-capture.json"
-        renderer_capture = self.base / "set-wallpaper-capture.json"
         environment = {**self.environment, "MOCK_HELPER_CAPTURE": str(capture),
-                       "MOCK_CAPTURE": str(renderer_capture)}
+                       "XPLANET_V2_MANAGED_BIN": str(alias)}
         result = self.invoke("start", environment)
         self.assertEqual(result.returncode, 0, result.stderr)
-        argv = json.loads(capture.read_text())
-        self.assertEqual(argv[:7], [str(helper), str(self.mock), str(self.root),
-                                   "300", "120", "0", "--"])
-        self.assertEqual(argv[7:], [
-            f"-searchdir={self.root}", f"-config={self.root}/config/xp.conf",
-            "-projection=lambert", "-longitude=-118.3989", "-labelpos=+10-45",
-            "-date_format=%D at %r", "-color=green2", "-geometry=1600x900",
-        ])
-        self.assertFalse(renderer_capture.exists())
+        self.assertEqual(json.loads(capture.read_text()), [
+            str(helper), str(self.mock), str(self.root), "300", "120", "0", "--",
+            "--scene", str(self.scene), "--project-root", str(self.root), "--live"])
+        self.assertFalse(self.capture.exists())
         status_command = (
             'project_root="$1"; script_dir="$project_root/scripts"; '
             'source "$script_dir/lib/xplanet/display.zsh"; desktop_status'
         )
-        status = subprocess.run(
-            ["/bin/zsh", "-f", "-c", status_command, "desktop status", str(self.root)],
-            env=environment, capture_output=True, text=True, check=False,
-        )
-        self.assertEqual(status.stdout.strip(), "local.xplanet.desktop", status.stderr)
-        self.assertEqual(self.invoke("stop", environment).returncode, 0)
-        stopped = subprocess.run(
-            ["/bin/zsh", "-f", "-c", status_command, "desktop status", str(self.root)],
-            env=environment, capture_output=True, text=True, check=False,
-        )
-        self.assertEqual(stopped.returncode, 0, stopped.stderr)
-        self.assertEqual(stopped.stdout, "")
-
-        capture.unlink()
-        config.write_text(custom.replace("XPLANET_GEOMETRY=1600x900", "XPLANET_GEOMETRY=")
-                          + "XPLANET_WALLPAPER_BACKEND=finder\n")
-        restarted = self.invoke("restart", environment)
-        self.assertEqual(restarted.returncode, 0, restarted.stderr)
-        argv = json.loads(capture.read_text())
-        self.assertFalse(any(arg.startswith("-geometry") for arg in argv))
-        self.assertFalse(renderer_capture.exists())
+        for expected in ("local.xplanet.desktop", ""):
+            status = subprocess.run(
+                ["/bin/zsh", "-f", "-c", status_command, "desktop status", str(self.root)],
+                env=environment, capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(status.returncode, 0, status.stderr)
+            self.assertEqual(status.stdout.strip(), expected)
+            self.assertEqual(self.invoke("stop", environment).returncode, 0)
 
     def test_fileless_preflight_requires_exact_capability_and_adjacent_real_helper(self):
         helper = self.mock.with_name("xplanet-desktop")
@@ -396,53 +200,12 @@ class LauncherRenderTests(Sandbox):
             with self.subTest(capability=capability, helper_link=link):
                 if link:
                     helper.symlink_to(elsewhere)
-                report = f"Xplanet 1.6.0\n{capability}"
-                self.mock.write_text("#!/bin/sh\nprintf '%s\\n' " + shlex.quote(report) + "\n")
                 for action in ("start", "restart"):
-                    result = self.invoke(action, {"MOCK_LAUNCHCTL_TRACE": str(trace)})
+                    result = self.invoke(action, {
+                        "MOCK_LAUNCHCTL_TRACE": str(trace), "MOCK_CAPABILITIES": capability})
                     self.assertEqual(result.returncode, 2, result.stderr)
                     self.assertIn(message, result.stderr)
                     self.assertFalse(trace.exists())
-
-    def test_reduced_codec_start_and_restart_check_real_format_before_launchd(self):
-        env, _, _, capture = self.lifecycle_env()
-        trace = self.base / "launchctl.txt"
-        env["MOCK_LAUNCHCTL_TRACE"] = str(trace)
-        disguised_jpeg = self.root / "earth.png"
-        disguised_jpeg.write_bytes(bytes.fromhex("ffd8ffe0"))
-        report = {
-            "schema_version": 1, "valid": False, "diagnostics": [
-                {"code": "invalid_image", "field": "earth.map", "path": str(disguised_jpeg)},
-                {"code": "missing_file", "field": "earth.marker_file", "path": "optional"},
-            ],
-        }
-        script = self.mock.read_text().replace(
-            "    print('Frame pipe: 1'); sys.exit(0)",
-            "    print(" + repr("Compiled with support for:\n\tGIF\n\tPNG\n\tTIFF\nFrame pipe: 1") + "); sys.exit(0)",
-        ).replace(
-            "with open(os.environ['MOCK_CAPTURE'], 'w') as output:",
-            "if sys.argv[1] == '-validate':\n"
-            "    print(os.environ['MOCK_CODEC_VALIDATION']); sys.exit(1)\n"
-            "with open(os.environ['MOCK_CAPTURE'], 'w') as output:",
-        )
-        self.mock.write_text(script)
-        env["MOCK_CODEC_VALIDATION"] = json.dumps(report)
-        for action in ("start", "restart"):
-            result = self.invoke(action, env)
-            self.assertEqual(result.returncode, 2, result.stderr)
-            self.assertIn("lacks JPEG support required by earth.map (earth.png)", result.stderr)
-            self.assertNotIn("optional", result.stderr)
-            self.assertFalse(trace.exists())
-            self.assertFalse(capture.exists())
-
-        # Errors for marker data or a texture of an unrelated body do not
-        # make an Earth PNG scene require JPEG.
-        report["diagnostics"][0]["field"] = "mars.map"
-        env["MOCK_CODEC_VALIDATION"] = json.dumps(report)
-        result = self.invoke("start", env)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertTrue(trace.exists())
-        self.assertTrue(capture.exists())
 
     def test_start_catches_up_monthly_map_even_when_display_already_running(self):
         env, table, trace, capture = self.lifecycle_env()
@@ -453,8 +216,7 @@ class LauncherRenderTests(Sandbox):
             (maps / f"world.2004{month:02d}.3x5400x2700.png").write_bytes(b"map")
         link = self.root / "images/earth.png"
         link.symlink_to("../maps/world/world.200401.3x5400x2700.png")
-        definition = self.root / "config/xp.def"
-        definition.write_text(definition.read_text() + "EARTH_MAP_PRE=world/world\n")
+        self.policy.write_text('[maps]\nmonthly_set = "world"\n')
         date = Path(env["PATH"].split(":")[0]) / "date"
         for month in (6, 7):
             date.write_text(f'#!/bin/sh\nprintf "%s\\n" "{month:02d}"\n')
@@ -463,35 +225,6 @@ class LauncherRenderTests(Sandbox):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(link.readlink(), Path(f"../maps/world/world.2004{month:02d}.3x5400x2700.png"))
         self.assertFalse(trace.exists())
-
-    def test_start_without_geometry_leaves_size_to_xplanet(self):
-        config = self.root / "config/xp.def"
-        original = config.read_text()
-        capture = self.base / "start-capture.json"
-        for replacement in ("", "XPLANET_GEOMETRY=\n"):
-            with self.subTest(replacement=replacement):
-                config.write_text(original.replace("XPLANET_GEOMETRY=1600x900\n",
-                                                   replacement))
-                result = self.invoke("start", {"XPLANET_GEOMETRY": "999x999",
-                                               "MOCK_CAPTURE": str(capture)})
-                self.assertEqual(result.returncode, 0, result.stderr)
-                args = json.loads(capture.read_text())["args"]
-                self.assertFalse(any(arg.startswith("-geometry") for arg in args))
-                self.assertNotIn("-latitude", args)
-                self.assertNotIn("-fork", args)
-
-    def test_start_rejects_missing_or_other_project_config(self):
-        config = self.root / "config/xp.def"
-        original = config.read_text()
-        for replacement in ("", "XPLANET_CONFIG=" + str(self.base) + "\n"):
-            with self.subTest(replacement=replacement):
-                config.write_text(original.replace(
-                    "XPLANET_CONFIG=" + str(self.root / "config") + "\n",
-                    replacement))
-                result = self.invoke("start")
-                self.assertEqual(result.returncode, 2)
-                self.assertIn("XPLANET_CONFIG must match", result.stderr)
-                self.assertFalse(self.capture.exists())
 
     def lifecycle_env(self):
         safe_bin = self.base / "lifecycle-bin"
@@ -512,7 +245,7 @@ if name == "pgrep":
         sys.exit(2)
     if args[:3] != ["-u", str(os.geteuid()), "-x"] :
         sys.exit(4)
-    if args[3:] != ["xplanet"]: sys.exit(1)
+    if args[3:] != ["xplanet2"]: sys.exit(1)
     for pid in sorted(table):
         print(pid)
     sys.exit(0 if table else 1)
@@ -641,9 +374,9 @@ sys.exit(4)
         self.assertEqual(doc['ProgramArguments'], ['/bin/zsh', str(self.root / 'scripts/lib/xplanet/desktop.zsh')])
         self.assertNotIn('-fork', json.loads(capture.read_text())['args'])
 
-    def test_unmanaged_migration_requires_explicit_restart(self):
+    def test_unmanaged_display_requires_explicit_restart(self):
         env, table, trace, capture = self.lifecycle_env()
-        table.write_text(json.dumps({'101':'legacy', '202':'finite'}))
+        table.write_text(json.dumps({'101':'unmanaged', '202':'finite'}))
         result = self.invoke('start', env)
         self.assertEqual(result.returncode, 2)
         self.assertIn('use restart', result.stderr)
@@ -668,43 +401,11 @@ sys.exit(4)
         self.assertEqual(calls.read_text().count('kickstart '), 1)
         self.assertEqual(json.loads(table.read_text()), {})
 
-    def test_failed_bootout_still_stops_all_processes_and_prevents_restart(self):
+    def test_failed_bootout_still_stops_all_processes(self):
         env, table, trace, capture = self.lifecycle_env()
         self.assertEqual(self.invoke('start', env).returncode, 0)
-        result = self.invoke('restart', {**env, 'MOCK_BOOTOUT_FAIL':'1'})
+        result = self.invoke('stop', {**env, 'MOCK_BOOTOUT_FAIL':'1'})
         self.assertEqual(result.returncode, 2)
         self.assertIn('desktop job removal failed', result.stderr)
         self.assertEqual(trace.read_text(), '-TERM 909\n')
         self.assertEqual(json.loads(table.read_text()), {})
-
-    def test_configured_names_are_literal_and_symlink_execution_resolves(self):
-        env, table, trace, capture = self.lifecycle_env()
-        alias = self.root / 'a-long-symlink.with+regex-characters'
-        alias.symlink_to(self.mock)
-        definition = self.root / 'config/xp.def'
-        definition.write_text(definition.read_text().replace(str(self.mock), str(alias)))
-        probes = self.base / 'name-probes'
-        env['MOCK_PGREP_TRACE'] = str(probes)
-        result = self.invoke('start', env)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.invoke('stop', env).returncode, 0)
-        patterns = [json.loads(line)[-1] for line in probes.read_text().splitlines()]
-        self.assertIn('a-long-symlink\\.with\\+regex-characters', patterns)
-        self.assertTrue(capture.exists())
-        self.assertNotIn('-fork', json.loads(capture.read_text())['args'])
-
-    def test_wrong_home_or_missing_geometry_fails_before_executable(self):
-        config = self.root / "config/xp.def"
-        config.write_text(config.read_text().replace(str(self.root), str(self.base)))
-        result = self.invoke("render")
-        self.assertEqual(result.returncode, 2)
-        self.assertIn("must match", result.stderr)
-        self.assertFalse(self.capture.exists())
-        config.write_text("XPLANET_BIN=" + shlex.quote(str(self.mock)) + "\n"
-                          "XPLANET_HOME=" + shlex.quote(str(self.root)) + "\n"
-                          "XPLANET_PROJECTION=lambert\n"
-                          "XPLANET_LONGITUDE=-118.3989\n")
-        result = self.invoke("render")
-        self.assertEqual(result.returncode, 2)
-        self.assertIn("XPLANET_GEOMETRY", result.stderr)
-        self.assertFalse(self.capture.exists())

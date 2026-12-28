@@ -52,18 +52,6 @@ class LauncherTests(unittest.TestCase):
                         unexpected.exists(), "help/non-TTY entry must not invoke a runtime"
                     )
             self.assertIn("interactive terminal", done.stderr)
-            for retired in (["config", "--legacy-1.6"], ["config", "--view", "/sample.conf"]):
-                with self.subTest(retired=retired):
-                    done = subprocess.run(
-                        [str(scripts / "xplanet.sh"), *retired],
-                        cwd=root,
-                        env=environment,
-                        capture_output=True,
-                        text=True,
-                    )
-                    self.assertEqual(done.returncode, 2)
-                    self.assertIn("xplanet2 --import-legacy", done.stderr)
-                    self.assertFalse(unexpected.exists())
 
     def test_configurator_helper_propagates_result_without_parsing_output(self):
         root = ROOT

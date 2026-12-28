@@ -18,10 +18,20 @@ from totalmarker.config import load
 from totalmarker.features import eclipse, norad
 from totalmarker.http import Fetcher, Response
 from totalmarker.paths import RootFS
-from .native_renderer_cwd import solid_png
 from .support import ScriptedTransport
 from .test_norad import SAMPLE, EPOCH
 from .test_eclipse_nasa_capture import ANNULAR_URL, FIXTURES
+
+
+def solid_png(color):
+    def chunk(kind, data):
+        return (struct.pack(">I", len(data)) + kind + data
+                + struct.pack(">I", zlib.crc32(kind + data)))
+    width, height = 16, 8
+    return (b"\x89PNG\r\n\x1a\n"
+            + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress((b"\0" + bytes(color) * width) * height))
+            + chunk(b"IEND", b""))
 
 
 def pixels(path):

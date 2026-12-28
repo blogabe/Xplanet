@@ -225,20 +225,12 @@ esac
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(outside.read_text(), 'untouched')
 
-    def test_interactive_install_uses_same_selector_before_setup(self):
-        setup = self.scripts / 'xp-setup.sh'
-        setup.write_text('#!/bin/sh\nprintf "setup\\n" >> "$TRACE"\n')
-        setup.chmod(0o755)
-        renderer = self.brew_prefix / 'bin/xplanet'
-        renderer.write_text('#!/bin/sh\nexit 0\n')
-        renderer.chmod(0o755)
-        brew = self.bin / 'brew'
-        brew.write_text(brew.read_text().replace(" '--prefix uv')", " '--prefix blogabe/xplanet/xplanet') printf '%s\\n' \"$BREW_PREFIX\";;\n '--prefix uv')"))
+    def test_interactive_install_uses_same_selector(self):
         master, slave = pty.openpty()
         process = subprocess.Popen(['/bin/zsh', '-c',
             'script_dir=$1; project_root=${script_dir:h}; runtime_helper=$3; source "$2"; '
             'load_helpers() { source "$runtime_helper"; }; '
-            'install_renderer() { print renderer >> "$TRACE"; }; install_xplanet',
+            'install_defaults=false; install_select_python',
             'fixture', str(self.scripts), str(PROJECT / 'scripts/lib/xplanet/install.zsh'),
             str(PROJECT / 'scripts/lib/xplanet/python-runtime.zsh')],
             stdin=slave, stdout=slave, stderr=slave, env=self.env)
@@ -254,7 +246,6 @@ esac
                     sent = True
             self.assertEqual(process.poll(), 0, output.decode())
             self.assertIn('brew install python', self.calls())
-            self.assertEqual(self.calls()[-1], 'setup')
             self.assertEqual((self.root / 'config/totalmarker.python').read_text(),
                              str(self.brew_prefix / 'bin/python3') + '\n')
         finally:

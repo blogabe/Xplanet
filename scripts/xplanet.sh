@@ -6,21 +6,11 @@ set -u
 # A downloaded entry point has no checkout-local dependencies yet.
 if [[ "${1:-}" == bootstrap ]]; then
     shift
-    bootstrap_package=()
-    case "${1:-}" in
-        --homebrew-v2|--legacy-1.6)
-            bootstrap_package=("$1"); shift ;;
-    esac
-    if [[ "${1:-}" == --defaults ]]; then
-        (( $# == 1 )) || { print -u2 -- 'xplanet.sh: --defaults cannot be combined with build flags'; exit 2; }
-    else
-        for bootstrap_option in "$@"; do
-            [[ "$bootstrap_option" =~ '^--(with|without)-[A-Za-z0-9-]+$' ]] || {
-                print -u2 -- 'xplanet.sh: bootstrap accepts an optional package selector, then --defaults or exact formula build flags'
-                exit 2
-            }
-        done
-    fi
+    [[ "${1:-}" != --homebrew-v2 ]] || shift
+    [[ $# == 0 || ( $# == 1 && "$1" == --defaults ) ]] || {
+        print -u2 -- 'xplanet.sh: bootstrap accepts only --defaults'
+        exit 2
+    }
     bootstrap_ref=${XPLANET_BOOTSTRAP_REF:-main}
     if [[ ! "$bootstrap_ref" =~ '^[A-Za-z0-9][A-Za-z0-9._/-]*$' ]]; then
         print -u2 -- "xplanet.sh: invalid XPLANET_BOOTSTRAP_REF"
@@ -41,7 +31,7 @@ if [[ "${1:-}" == bootstrap ]]; then
     curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
         --output "$bootstrap_tmp/xp-bootstrap.sh" \
         "https://raw.githubusercontent.com/blogabe/Xplanet/$bootstrap_ref/scripts/xp-bootstrap.sh" || exit 1
-    /bin/zsh "$bootstrap_tmp/xp-bootstrap.sh" "$bootstrap_ref" "${bootstrap_package[@]}" "$@"
+    /bin/zsh "$bootstrap_tmp/xp-bootstrap.sh" "$bootstrap_ref" "$@"
     exit $?
 fi
 script_dir=$(CDPATH= cd -- "$(dirname -- "${0:A}")" && pwd -P)
@@ -67,24 +57,21 @@ Redirected input or output prints usage instead.
 
 Explore and configure
   config       Edit and preview an Xplanet 2 scene
-  preview      Render one custom Earth frame or the active v2 scene
-               Legacy preview size: 1920x1080
-               Output: output/preview/earth-manual.png
-  render       Render the current scene at its configured size
-               Output: output/preview/earth-render.png
-               TOML only: either command accepts --at YYYY-MM-DDTHH:MM:SSZ
+  preview      Render the current scene to output/preview/earth-manual.png
+  render       Render the current scene to output/preview/earth-render.png
+               Either command accepts --at YYYY-MM-DDTHH:MM:SSZ
 
 Install and maintain
   bootstrap    Clone into ~/.xplanet, then run install (Homebrew required)
-  install      Review build choices, install Xplanet/Python, then setup
+  install      Install Xplanet and Python, then setup
   setup        Prepare files, refresh markers and register optional automation
   update       Fast-forward Git, then check the blogabe Xplanet tap formula
 
 Control the desktop
   start        Start the launchd-owned foreground display
-  stop         Remove desktop job; stop normal/configured Xplanet processes
+  stop         Remove desktop job; stop this user's xplanet2 processes
                Includes matching finite renders
-  restart      Replace the desktop; a managed v2 restart waits for new frames
+  restart      Replace the desktop once the new frames are ready
                --cleanup previews and confirms manual wallpaper cleanup first
   earth        Select the current month's configured Earth map link
   desktop-plasma  Run or restore an opt-in Plasma Wayland wallpaper
@@ -133,24 +120,21 @@ Workflow notes (macOS)
   file preparation, live marker refresh and launchd activation.
   setup --dry-run and setup --check inspect directory preparation only.
   setup --defaults prepares files without prompts, refreshes or launchd.
-  Xplanet 2 install --defaults also uses that preparation mode.
+  install --defaults also uses that preparation mode.
 
   Update uses only the current branch's upstream. It refuses tracked changes
   and untracked/ignored collisions, then updates Homebrew tap metadata. It
-  rebuilds only when this tap's formula recipe changes. Installed build
-  choices are preserved; no setup runs. A
+  rebuilds only when this tap's formula recipe changes; no setup runs. A
   formula reinstall restarts the display only if Xplanet was already
   running.
 
-  Without a selector, start uses custom configuration. An invalid selected
+  Without a selector, start uses the TOML configuration. An invalid selected
   revision fails instead of falling back. Apply never restarts; start uses
   one job from ~/Library/LaunchAgents with no automatic respawn or RunAtLoad.
   An old .state registration requires explicit restart to migrate.
-  Stop removes that job and stops this
-  user's processes named xplanet or by the trusted xp.def renderer, including
-  matching finite renders. Historical scene names are not signal targets.
-  A managed v2 restart waits for a complete replacement frame batch before
-  stopping the old display; a legacy restart stops before it starts.
+  Stop removes that job and stops this user's processes named xplanet2,
+  including finite renders. A restart waits for a complete replacement frame
+  batch before stopping the old display.
 USAGE
 }
 
@@ -237,25 +221,17 @@ case "$switch" in
         ;;
     install)
         shift
-        local_package=v1
-        case "${1:-}" in
-            --homebrew-v2) local_package=v2; shift ;;
-            --legacy-1.6) shift ;;
-            *) if v2_fresh_checkout; then local_package=v2; fi ;;
-        esac
-        build_options_arguments "$@" || exit $?
+        [[ "${1:-}" != --homebrew-v2 ]] || shift
+        build_options_arguments install "$@" || exit $?
         [[ "${1:-}" != --help ]] || { build_options_help; exit 0; }
         install_xplanet "$@"
         ;;
     update)
         shift
-        local_package=v1
-        case "${1:-}" in
-            --homebrew-v2) local_package=v2; shift ;;
-        esac
-        build_options_arguments "$@" || exit $?
+        explicit_package=false
+        [[ "${1:-}" != --homebrew-v2 ]] || { explicit_package=true; shift; }
+        build_options_arguments update "$@" || exit $?
         [[ "${1:-}" != --help ]] || { build_options_help; exit 0; }
-        [[ $# == 0 || ( $# == 1 && "$1" == --keep-options ) ]] || fail "update preserves installed options; use --keep-options to skip review"
         update_xplanet "$@"
         ;;
     test)
@@ -263,13 +239,13 @@ case "$switch" in
         ;;
     --v2-renderer-path)
         [[ $# == 1 ]] || fail "--v2-renderer-path takes no arguments"
-        v2_desktop_requested || fail "this checkout has not opted into v2 TOML scenes"
+        v2_require_configuration
         v2_load_policy
         print -r -- "${XPLANET_BIN:A}"
         ;;
     --v2-configurator-context)
         [[ $# == 1 ]] || fail "--v2-configurator-context takes no arguments"
-        v2_desktop_requested || fail "this checkout has not opted into v2 TOML scenes"
+        v2_require_configuration
         v2_desktop_command "" configurator
         # A stock scene is in the installed keg, not an editable project file.
         if [[ "$V2_CONFIGURATOR_RECOVERY" == true ]]; then
@@ -286,36 +262,13 @@ case "$switch" in
         ;;
     preview)
         shift
-        if v2_desktop_requested; then
-            v2_render_preview earth-manual.png "$@"
-            exit $?
-        fi
-        [[ ! -e "$project_root/config/desktop-v2.scene" && ! -L "$project_root/config/desktop-v2.scene" ]] ||
-            fail "a TOML Configurator scene is selected; restore the v2 configuration or explicitly clear the selection"
-        (( $# == 0 )) || fail "legacy preview does not accept arguments"
-        load_render_config
-        prepare_preview_output earth-manual.png
-        TMPDIR="$project_root/output/preview/tmp" \
-        XDG_CACHE_HOME="$project_root/output/preview/cache" \
-        render_frame 1920x1080 "$project_root/output/preview/earth-manual.png" \
-            "$project_root/output/preview/tmp"
+        v2_require_configuration
+        v2_render_preview earth-manual.png "$@"
         ;;
     render)
         shift
-        if v2_desktop_requested; then
-            v2_render_preview earth-render.png "$@"
-            exit $?
-        fi
-        [[ ! -e "$project_root/config/desktop-v2.scene" && ! -L "$project_root/config/desktop-v2.scene" ]] ||
-            fail "a TOML Configurator scene is selected; restore the v2 configuration or explicitly clear the selection"
-        (( $# == 0 )) || fail "legacy render does not accept arguments"
-        load_render_config
-        [[ -n "$XPLANET_GEOMETRY" ]] || fail "xp.def XPLANET_GEOMETRY is required for render"
-        prepare_preview_output earth-render.png
-        TMPDIR="$project_root/output/preview/tmp" \
-        XDG_CACHE_HOME="$project_root/output/preview/cache" \
-        render_frame "$XPLANET_GEOMETRY" "$project_root/output/preview/earth-render.png" \
-            "$project_root/output/preview/tmp"
+        v2_require_configuration
+        v2_render_preview earth-render.png "$@"
         ;;
     start)
         start_xplanet

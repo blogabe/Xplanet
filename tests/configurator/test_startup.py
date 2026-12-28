@@ -111,12 +111,3 @@ class StartupTests(unittest.TestCase):
         editor.assert_called_once()
         self.assertEqual(editor.call_args.args[:2], (self.starter, str(self.renderer)))
         self.assertEqual(editor.call_args.kwargs["project_root"], self.root)
-
-    def test_retired_mode_is_refused_before_loading_editor(self):
-        with (
-            patch.object(sys, "argv", ["configurator", "--legacy-1.6", "--scene", "test.toml"]),
-            patch("sys.stderr"),
-            self.assertRaises(SystemExit) as stopped,
-        ):
-            main()
-        self.assertEqual(stopped.exception.code, 2)

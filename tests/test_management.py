@@ -13,7 +13,6 @@ import struct
 
 from pathlib import Path
 
-from .build_options_support import INSTALL_BREW_FIXTURE
 from .support import PROJECT, Sandbox, copy_launcher
 from .support_terminal import open_terminal
 
@@ -25,6 +24,7 @@ class ManagementTests(Sandbox):
         super().setUp()
         self.scripts = self.root / 'scripts'
         self.scripts.mkdir()
+        (self.root / 'config').mkdir()
         self.entry = self.scripts / 'xplanet.sh'
         copy_launcher(self.entry)
         self.write_script(self.scripts / 'run-configurator', 'exit 3\n')
@@ -65,6 +65,10 @@ class ManagementTests(Sandbox):
     def write_script(self, path, body):
         path.write_text('#!/bin/sh\n' + body)
         path.chmod(0o755)
+
+    def configure(self):
+        for name in ('xplanet.toml', 'earth', 'totalmarker.toml'):
+            (self.root / 'config' / name).write_text('')
 
     def calls(self):
         return self.trace.read_text().splitlines() if self.trace.exists() else []
@@ -212,9 +216,8 @@ class ManagementTests(Sandbox):
 
     def test_detection_new_partial_existing_is_read_only(self):
         config = self.root / 'config'
-        config.mkdir()
-        for expected, names in [('new', []), ('partial', ['xp.def']),
-                                ('existing', ['xp.conf', 'earth', 'totalmarker.toml'])]:
+        for expected, names in [('new', []), ('partial', ['xplanet.toml']),
+                                ('existing', ['earth', 'totalmarker.toml'])]:
             for name in names:
                 (config / name).write_text('')
             before = self.snapshot()
@@ -235,36 +238,6 @@ class ManagementTests(Sandbox):
             self.assertEqual(result.returncode, 0)
         self.assertEqual(self.calls(), ['start', 'stop', 'restart'] * 2)
 
-    def test_existing_legacy_checkout_skips_install_and_start_is_optional(self):
-        config = self.root / 'config'
-        config.mkdir(exist_ok=True)
-        legacy = config / 'xp.conf'
-        legacy.write_bytes(b'# keep this legacy config\n')
-        code, output = self.terminal('1\nn\n q\n')
-        self.assertEqual(code, 0, output)
-        self.assertEqual(self.calls(), ['setup'])
-        self.assertNotIn('Continue with Xplanet 2', output)
-        self.assertEqual(legacy.read_bytes(), b'# keep this legacy config\n')
-        self.assertFalse((config / 'launcher.toml').exists())
-
-    def test_missing_dependencies_require_review_and_can_cancel(self):
-        (self.bin / 'xplanet').unlink()
-        self.env['PYTHON_RESULT'] = '2'
-        before = self.snapshot()
-        code, output = self.terminal('1\nn\nq\n')
-        self.assertEqual(code, 0)
-        self.assertIn('Proposed changes', output)
-        self.assertLess(
-            output.index('Add the blogabe/xplanet tap if needed.'),
-            output.index('Trust only the blogabe/xplanet/xplanet formula and build it.'),
-        )
-        self.assertLess(
-            output.index('Trust only the blogabe/xplanet/xplanet formula and build it.'),
-            output.index('Install these missing dependencies?'),
-        )
-        self.assertEqual(self.calls(), [])
-        self.assertEqual(before, self.snapshot())
-
     def test_invalid_python_override_is_not_replaced_by_install(self):
         self.env.update(PYTHON_RESULT='2', TOTALMARKER_PYTHON='/missing')
         code, output = self.terminal('1\n q\n')
@@ -278,49 +251,13 @@ class ManagementTests(Sandbox):
         self.assertIn('correct it before continuing', output)
         self.assertEqual(self.calls(), [])
 
-    def test_shell_definition_is_preserved_for_setup_validation(self):
-        config = self.root / 'config'
-        config.mkdir()
-        (config / 'xp.def').write_text(' export XPLANET_BIN="$CUSTOM/bin/xplanet"\n')
-        (self.bin / 'xplanet').unlink()
-        self.write_script(self.scripts / 'xp-setup.sh',
-                          '[ "${XPLANET_INSTALLED_BIN+x}" != x ] || exit 17\n'
-                          'echo setup >> "$TRACE"\n')
-        _, output = self.terminal('1\nn\n ')
-        self.assertIn('setup will validate', output)
-        self.assertEqual(self.calls(), ['setup'])
-
     def test_missing_homebrew_does_not_install_it(self):
         (self.bin / 'brew').unlink()
-        (self.bin / 'xplanet').unlink()
         _, output = self.terminal('1\nq\n')
         self.assertIn('Install it separately', output)
         self.assertEqual(self.calls(), [])
 
-    def test_missing_dependencies_install_only_after_review_then_setup_and_exit(self):
-        (self.bin / 'xplanet').unlink()
-        self.env.update(PYTHON_RESULT='2', FIXTURE_BIN=str(self.bin), TM_PREFIX=str(self.bin.parent))
-        self.write_script(self.bin / 'brew',
-                          INSTALL_BREW_FIXTURE +
-                          'if [ "$1" = --prefix ]; then echo "$FIXTURE_BIN/.."; exit 0; fi\n'
-                          'echo "brew $*" >> "$TRACE"\n'
-                          'if [ "$1" = install ] && [ "$2" = --formula ]; then\n'
-                          ' printf "#!/bin/sh\\nexit 0\\n" > "$FIXTURE_BIN/xplanet"; chmod +x "$FIXTURE_BIN/xplanet"; fi\n'
-                          'if [ "$1 $2" = "install python" ]; then touch "$FIXTURE_BIN/python-ready"; fi\n')
-        self.write_script(self.scripts / 'run-totalmarker',
-                          '[ -f "$FIXTURE_BIN/python-ready" ] || exit 2\necho /fixture/python\n')
-        (self.scripts / 'lib/xplanet/python-runtime.zsh').write_bytes(
-            (PROJECT / 'scripts/lib/xplanet/python-runtime.zsh').read_bytes())
-        code, output = self.terminal('1\ny\n\n1\ny\ny\nn\n ')
-        self.assertEqual(code, 0, output)
-        self.assertEqual(self.calls(), [
-            'brew tap blogabe/xplanet', 'brew trust --formula blogabe/xplanet/xplanet',
-            'brew install --formula --build-from-source blogabe/xplanet/xplanet',
-            'brew install python', 'setup'])
-        self.assertEqual(output.count('Xplanet management'), 1)
-
     def test_fresh_guided_setup_can_decline_xp2_without_writes(self):
-        (self.root / 'config').mkdir(exist_ok=True)
         before = self.snapshot()
         code, output = self.terminal('1\nn\nq\n')
         self.assertEqual(code, 0, output)
@@ -328,9 +265,8 @@ class ManagementTests(Sandbox):
         self.assertEqual(self.calls(), [])
         self.assertEqual(self.snapshot(), before)
 
-    def test_fresh_guided_setup_uses_standard_xp2_even_with_legacy_on_path(self):
+    def test_fresh_guided_setup_uses_standard_xp2_even_with_another_renderer_on_path(self):
         config = self.root / 'config'
-        config.mkdir(exist_ok=True)
         keg = self.base / 'xp2-keg'
         (keg / 'bin').mkdir(parents=True)
         (keg / 'libexec/bin').mkdir(parents=True)
@@ -362,11 +298,11 @@ class ManagementTests(Sandbox):
                           '  [ "$XPLANET_V2_MANAGED_BIN" = "$FIXTURE_KEG/bin/xplanet2" ] || exit 17\n'
                           '  echo setup-defaults >> "$TRACE"\n'
                           'else echo setup >> "$TRACE"; fi\n')
-        legacy = (self.bin / 'xplanet').read_bytes()
+        other = (self.bin / 'xplanet').read_bytes()
         code, output = self.terminal('1\ny\nn\n ')
         self.assertEqual(code, 0, output)
         self.assertIn('Setup completed; desktop start skipped.', output)
-        self.assertEqual((self.bin / 'xplanet').read_bytes(), legacy)
+        self.assertEqual((self.bin / 'xplanet').read_bytes(), other)
         self.assertEqual(self.calls(), [
             'brew tap blogabe/xplanet', 'brew trust --formula blogabe/xplanet/xplanet2',
             'brew --prefix --installed blogabe/xplanet/xplanet2',
@@ -375,12 +311,9 @@ class ManagementTests(Sandbox):
             'renderer-preflight', 'brew install python',
             'setup-defaults', 'setup'])
         self.assertIn('scene = "stock"', (config / 'launcher.toml').read_text())
-        for name in ('xp.def', 'xp.conf'):
-            self.assertFalse((config / name).exists())
 
     def test_guided_toml_setup_reuses_configuration_without_brew(self):
         config = self.root / 'config'
-        config.mkdir(exist_ok=True)
         policy = config / 'launcher.toml'
         policy.write_text('schema_version = 1\n[desktop]\nscene = "stock"\n')
         original = policy.read_bytes()
@@ -391,6 +324,7 @@ class ManagementTests(Sandbox):
         self.assertEqual(policy.read_bytes(), original)
 
     def test_failed_setup_does_not_offer_start(self):
+        (self.root / 'config/xplanet.toml').write_text('')
         self.write_script(self.scripts / 'xp-setup.sh', 'exit 17\n')
         code, output = self.terminal('1\n q\n')
         self.assertEqual(code, 0)
@@ -440,7 +374,6 @@ class ManagementTests(Sandbox):
 
     def test_saved_health_source_issues_are_not_inspection_failures(self):
         config = self.root / 'config'
-        config.mkdir()
         (config / 'totalmarker.toml').write_text('')
         for status, expected in [(0, 'Done - Saved health completed.'),
                                  (1, 'Issues - Health check completed; source issues reported.'),
@@ -465,12 +398,12 @@ class ManagementTests(Sandbox):
 
     def test_saved_health_with_config_delegates(self):
         config = self.root / 'config'
-        config.mkdir()
         (config / 'totalmarker.toml').write_text('')
         self.terminal('7\n q\n')
         self.assertEqual(self.calls(), ['health --dashboard', 'health --dashboard'])
 
     def test_cancelled_setup_returns_to_menu_without_start_offer(self):
+        (self.root / 'config/xplanet.toml').write_text('')
         self.write_script(self.scripts / 'xp-setup.sh', 'exit 3\n')
         code, output = self.terminal('1\nq\n')
         self.assertEqual(code, 0)
@@ -480,6 +413,7 @@ class ManagementTests(Sandbox):
         self.assertEqual(self.calls(), [])
 
     def test_first_run_exits_after_optional_start(self):
+        (self.root / 'config/xplanet.toml').write_text('')
         code, output = self.terminal('1\ny\n ')
         self.assertEqual(code, 0)
         self.assertEqual(self.calls(), ['setup', 'start'])
@@ -532,8 +466,7 @@ class ManagementTests(Sandbox):
 
     def test_opening_never_executes_configuration_or_python(self):
         config = self.root / 'config'
-        config.mkdir()
-        (config / 'xp.def').write_text('print forbidden > "$TRACE"\n')
+        (config / 'xplanet.toml').write_text('print forbidden > "$TRACE"\n')
         self.write_script(self.scripts / 'run-totalmarker', 'echo forbidden > "$TRACE"\nexit 2\n')
         before = self.snapshot()
         self.terminal('q\n')
@@ -543,12 +476,10 @@ class ManagementTests(Sandbox):
     def test_setup_is_recommended_for_new_or_partial_configuration(self):
         for state in ('new', 'partial', 'existing'):
             config = self.root / 'config'
-            config.mkdir(exist_ok=True)
             if state == 'partial':
-                (config / 'xp.def').write_text('')
+                (config / 'xplanet.toml').write_text('')
             if state == 'existing':
-                for name in ('xp.conf', 'earth', 'totalmarker.toml'):
-                    (config / name).write_text('')
+                self.configure()
             _, output = self.terminal('q\n')
             self.assertEqual('Guided setup [recommended]' in output, state != 'existing')
 
@@ -660,8 +591,6 @@ class ManagementTests(Sandbox):
         self.assertEqual(direct.stderr, 'fixture stderr\n')
 
     def test_guided_installer_failure_returns_to_menu_with_error(self):
-        (self.bin / 'xplanet').unlink()
-        self.env['PYTHON_RESULT'] = '2'
         self.write_script(self.bin / 'brew',
                           '[ "$1" = --prefix ] && exit 1\n'
                           'echo "brew $*" >> "$TRACE"\nexit 17\n')
@@ -673,10 +602,7 @@ class ManagementTests(Sandbox):
         self.assertEqual(self.calls(), ['brew tap blogabe/xplanet'])
 
     def test_guided_sections_and_completion_summary_keep_real_decisions(self):
-        config = self.root / 'config'
-        config.mkdir()
-        for name in ('xp.def', 'xp.conf', 'earth', 'totalmarker.toml'):
-            (config / name).write_text('')
+        self.configure()
         code, output = self.terminal('1\nn\n q\n')
         self.assertEqual(code, 0)
         for heading in ('Guided setup', 'Prerequisites', 'Configuration, data and schedules', 'Desktop'):
@@ -865,7 +791,6 @@ class ManagementTests(Sandbox):
         self.assertEqual(self.calls(),[])
 
     def test_health_snapshot_is_explicit_cached_and_never_claims_live_or_running_scene(self):
-        (self.root/'config').mkdir()
         (self.root/'config/totalmarker.toml').write_text('')
         code,output=self.terminal('7\n',pause_key=b'x',after_pause='q\n')
         self.assertEqual(code,0,output)
@@ -876,7 +801,6 @@ class ManagementTests(Sandbox):
         self.assertNotIn('Dashboard pending',output)
 
     def test_malformed_health_records_never_become_successful_snapshot(self):
-        (self.root/'config').mkdir()
         (self.root/'config/totalmarker.toml').write_text('')
         for status in (0,1,2):
             self.write_script(self.scripts/'run-totalmarker',f'echo malformed-result; exit {status}\n')
@@ -887,7 +811,6 @@ class ManagementTests(Sandbox):
             self.assertNotIn('Saved health completed',output)
 
     def test_saved_health_global_warning_is_visible_and_cached_as_a_caveat(self):
-        (self.root/'config').mkdir()
         (self.root/'config/totalmarker.toml').write_text('')
         self.write_script(self.scripts/'run-totalmarker',"cat <<'DASHBOARD'\n"+DASHBOARD+"\nnote\tRecorded error log unavailable\nDASHBOARD\n")
         code,output=self.terminal('7\n',pause_key=b'x',after_pause='q\n')
@@ -1311,7 +1234,6 @@ class ManagementTests(Sandbox):
 
     def test_initial_saved_health_runs_once_before_first_dashboard_and_not_navigation(self):
         self.enhanced_terminal()
-        (self.root/'config').mkdir()
         (self.root/'config/totalmarker.toml').write_text('')
         before=self.snapshot()
         code,output=self.terminal('\x1b[B\x1b[Bq')
@@ -1325,7 +1247,6 @@ class ManagementTests(Sandbox):
         self.assertEqual(before,self.snapshot())
 
     def test_initial_failed_health_keeps_menu_usable_and_unknown(self):
-        (self.root/'config').mkdir()
         (self.root/'config/totalmarker.toml').write_text('')
         self.write_script(self.scripts/'run-totalmarker','echo fixture-error; exit 2\n')
         code,output=self.terminal('q\n')
@@ -1335,7 +1256,6 @@ class ManagementTests(Sandbox):
         self.assertNotIn('fixture-error',output)
 
     def test_initial_health_timeout_cleans_only_owned_worker_group(self):
-        (self.root/'config').mkdir()
         (self.root/'config/totalmarker.toml').write_text('')
         helper=self.scripts/'lib/xplanet/management-dashboard.zsh'
         original=helper.read_text()
@@ -1382,7 +1302,6 @@ class ManagementTests(Sandbox):
 
     def test_startup_ctrl_c_restores_screen_and_cleans_owned_health_group(self):
         self.enhanced_terminal()
-        (self.root/'config').mkdir()
         (self.root/'config/totalmarker.toml').write_text('')
         self.write_script(self.scripts/'run-totalmarker',
             'echo $$ > "$TRACE.worker"; sleep 20 & echo $! > "$TRACE.child"; wait\n')
@@ -1395,7 +1314,6 @@ class ManagementTests(Sandbox):
                 os.kill(pid,0)
 
     def test_non_tty_with_configuration_does_not_run_automatic_health(self):
-        (self.root/'config').mkdir()
         (self.root/'config/totalmarker.toml').write_text('')
         result=subprocess.run([str(self.entry)],env=self.env,input='',capture_output=True,text=True,timeout=3)
         self.assertEqual(result.returncode,0,result.stderr)
@@ -1403,7 +1321,6 @@ class ManagementTests(Sandbox):
         self.assertEqual(self.calls(),[])
 
     def test_health_capture_budget_refuses_excess_output_without_hiding_menu(self):
-        (self.root/'config').mkdir()
         (self.root/'config/totalmarker.toml').write_text('')
         self.write_script(self.scripts/'run-totalmarker',
             '/usr/bin/yes excessive-health-output\n')
@@ -1413,7 +1330,6 @@ class ManagementTests(Sandbox):
         self.assertLess(len(output),10000)
 
     def test_action_return_reuses_snapshot_and_new_entry_reassesses_once(self):
-        (self.root/'config').mkdir()
         (self.root/'config/totalmarker.toml').write_text('')
         code,output=self.terminal('2\nq\n')
         self.assertEqual(code,0,output)
@@ -1433,7 +1349,6 @@ class ManagementTests(Sandbox):
 
     def test_dashboard_rejects_missing_and_duplicate_product_rows(self):
         cfg = self.root / 'config'
-        cfg.mkdir()
         (cfg / 'totalmarker.toml').write_text('')
         rows = DASHBOARD.splitlines()
         for malformed in (rows[:-1], rows[:-1] + [rows[1]]):
@@ -1446,7 +1361,6 @@ class ManagementTests(Sandbox):
 
     def test_actual_saved_health_cli_records_populate_shell_dashboard(self):
         config=self.root/'config'
-        config.mkdir()
         example=(PROJECT/'config/totalmarker.example.toml').read_bytes()
         working=config/'totalmarker.toml'
         self.env['PYTHONPATH']=str(PROJECT/'scripts')

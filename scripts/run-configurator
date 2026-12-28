@@ -23,9 +23,6 @@ case "${1:-}" in
             'Keys: F5 previews, F6 validates, and Ctrl-Q exits.' \
             'Import a legacy .conf with xplanet2 --import-legacy before opening it here.'
         exit 0 ;;
-    --legacy-1.6|--view)
-        printf '%s\n' 'The 1.x Studio was removed. Import a legacy .conf with xplanet2 --import-legacy; open the resulting TOML with config --scene.' >&2
-        exit 2 ;;
     --guide)
         [ "$#" -eq 1 ] || { printf '%s\n' '--guide takes no other options' >&2; exit 2; }
         guide="$project_root/docs/configurator/user-guide.md"

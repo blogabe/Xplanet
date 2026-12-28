@@ -5,7 +5,7 @@ TotalMarker needs Python 3.11+ and only the standard library. The separate
 environment; it does not add dependencies to TotalMarker or this interpreter.
 
 The launcher still runs desktop lifecycle and management in zsh. One scoped
-exception is [protected update rollback](management.md#xplanet-build-choices):
+exception is [protected update rollback](management.md#install-and-update):
 when an update would advance the launcher and rebuild the renderer, it checks
 for a usable Python 3 before changing either installation. Python starts the
 rollback worker outside the terminal's process group, so a second interrupt
