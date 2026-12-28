@@ -34,7 +34,7 @@ class AstronomyCaptureFixture(SandboxFixture):
         return settings, path
 
     def capture(self, product, now):
-        return capture_existing(self.root.resolve(), product, "config.ini", now=now)
+        return capture_existing(self.root.resolve(), product, "config.toml", now=now)
 
     def inventory(self):
         return {

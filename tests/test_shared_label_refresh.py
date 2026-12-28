@@ -1,5 +1,6 @@
 """Cross-product label aging uses verified saved product times."""
 from contextlib import contextmanager
+from dataclasses import replace
 import json
 from pathlib import Path
 import threading
@@ -158,8 +159,10 @@ class SharedLabelRefreshTests(Sandbox):
         self.assertEqual(self.fs.read(settings.labels).decode(), expected)
 
     def test_cloud_label_only_ages_every_existing_marker_row_at_exact_boundaries(self):
-        settings = self.config("LabelWarningQuake=100\nLabelWarningVolcano=200\n"
-                               "LabelWarningStorm=300\nLabelWarningCloud=400\n")
+        settings = self.config()
+        settings = replace(settings, warning=400, quake=replace(settings.quake, warning=100),
+                           volcano=replace(settings.volcano, warning=200),
+                           storm=replace(settings.storm, warning=300))
         self.fs.write(settings.image, jpeg())
         old = ('# retain header\n'
                f'-108 -13 "Volcano Information Last Updated {legacy_time(NOW)}" '

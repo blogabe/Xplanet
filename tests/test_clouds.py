@@ -205,11 +205,11 @@ class CloudTests(Sandbox):
         self.fs.write(settings.labels, b"unchanged other marker\n")
         self.fs.write(settings.state, json.dumps({"schema": 1, "products": {
             "quakes": {"installed_at": NOW - 10, "unknown_future_setting": True}}}).encode())
-        before_config = (self.root / "config.ini").read_bytes()
+        before_config = (self.root / "config.toml").read_bytes()
         self.run_with(settings, image_response())
         self.assertEqual(self.fs.read(settings.labels), b"unchanged other marker\n")
         self.assertEqual(self.read_state(settings)["products"]["quakes"]["installed_at"], NOW - 10)
-        self.assertEqual((self.root / "config.ini").read_bytes(), before_config)
+        self.assertEqual((self.root / "config.toml").read_bytes(), before_config)
 
     def test_url_change_does_not_send_previous_validators(self):
         settings = self.config()
@@ -305,7 +305,7 @@ class CloudTests(Sandbox):
     def test_cli_label_only_is_offline(self):
         self.config()
         with patch("sys.stdout", new_callable=io.StringIO) as output:
-            code = main(["--root", str(self.root), "--config", "config.ini", "labels"])
+            code = main(["--root", str(self.root), "--config", "config.toml", "labels"])
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(output.getvalue())["outcome"], "unchanged")
 
@@ -358,7 +358,7 @@ class CloudTests(Sandbox):
         import base64
         settings = self.config(
             "CloudProvider=custom\nCloudResolution=2048\n"
-            "CloudURL=https://secure.xericdesign.com/xplanet/clouds/2048/clouds-2048.jpg\n"
+            "CustomURLTemplate=https://secure.xericdesign.com/xplanet/clouds/2048/clouds-2048.jpg\n"
             "CustomUsername=DUMMY_CUSTOM_USER\nCustomPassword=DUMMY_CUSTOM_PASSWORD\n",
             custom=False)
         body = jpeg(width=2048, height=1)

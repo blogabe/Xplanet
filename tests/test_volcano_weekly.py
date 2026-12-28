@@ -237,7 +237,7 @@ class WeeklyVolcanoTests(Sandbox):
                          'weekly_html')
         (self.root / 'weekly.toml').write_text(
             '[cloud]\nprovider = "custom"\n'
-            'url = "https://cloud.example.invalid/map.jpg"\n'
+            'custom.url_template = "https://cloud.example.invalid/map.jpg"\n'
             '[volcano]\nprovider = "weekly_html"\n'
             'url = "https://volcano.example.invalid/retained-cap.xml"\n')
         from totalmarker.config import load

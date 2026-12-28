@@ -102,9 +102,10 @@ class CapFreshnessTests(Sandbox):
                 root = self.base / f'boundary-{index}'
                 root.mkdir()
                 fs = RootFS(root)
-                (root / 'config.ini').write_text(
-                    'CloudProvider=custom\nCloudURL=https://cloud.example.invalid/map.jpg\n')
-                settings = load(fs, 'config.ini')
+                (root / 'config.toml').write_text(
+                    '[cloud]\nprovider = "custom"\n'
+                    'custom.url_template = "https://cloud.example.invalid/map.jpg"\n')
+                settings = load(fs, 'config.toml')
                 result = run(fs, settings, fetcher=Fetcher(ScriptedTransport(cap_response())),
                              now=now)
                 self.assertEqual(result.outcome, expected)

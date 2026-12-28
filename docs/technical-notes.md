@@ -314,11 +314,8 @@ uses Xplanet's RGB color-key syntax, `transparent={R,G,B}`, with each channel
 0–255. This selects a transparent color; it is not numeric opacity. Bare digits
 such as `transparent=30` are unsupported because the renderer drops those markers.
 
-To migrate an older scalar `image_transparent` setting (INI:
-`QuakeImageTransparent`, `VolcanoImageTransparent`, or `StormImageTransparent`),
-leave it empty to disable color-key transparency, or explicitly choose the RGB
-color in the image to hide, for example `"{0,0,0}"` for black in TOML. There is no
-safe opacity-to-color conversion, and existing configuration is not rewritten.
+Leave `image_transparent` empty to disable color-key transparency, or choose the
+RGB color in the image to hide, for example `"{0,0,0}"` for black.
 Invalid scalar values fail configuration loading with exit 2, including saved
 and live `health` and other commands that load the shared configuration. Fix the
 setting even if that layer is disabled. `log-view` reads without loading it.

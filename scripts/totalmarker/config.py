@@ -1,5 +1,4 @@
-"""Normalize INI and TOML without rewriting files; keep provider secrets separate."""
-import configparser
+"""Read TOML settings without rewriting files; keep provider secrets separate."""
 from dataclasses import dataclass, field
 import os
 from pathlib import Path
@@ -292,17 +291,16 @@ class MeteorOptions:
     state: str = ".state/totalmarker/meteor.state.json"
 
 
-# TOML names normalize to the same flat keys used by the existing INI loader.
+# Each TOML name maps to the canonical key used in checks and error messages.
 TOML_KEYS = {
-    "cloud.provider": "CloudProvider", "cloud.url": "CloudURL",
-    "cloud.resolution": "CloudResolution", "cloud.auth_mode": "CloudAuthMode",
-    "cloud.local_image_name": "CloudLocalImageName",
+    "cloud.provider": "CloudProvider",
+    "cloud.resolution": "CloudResolution",
     "cloud.local_image_name_template": "CloudLocalImageName",
     "cloud.xeric.url_template": "XericURLTemplate",
     "cloud.xeric.auth_mode": "XericAuthMode",
     "cloud.custom.url_template": "CustomURLTemplate",
     "cloud.custom.auth_mode": "CustomAuthMode",
-    "cloud.check_interval_seconds": "CloudCheckIntervalSeconds",
+    "cloud.check_interval_minutes": "CloudCheckIntervalSeconds",
     "cloud.timeout_seconds": "CloudTimeoutSeconds", "cloud.max_bytes": "CloudMaxBytes",
     "cloud.xeric.username": "XericUsername", "cloud.xeric.password": "XericPassword",
     "cloud.xeric.username_env": "XericUsernameEnv",
@@ -314,14 +312,14 @@ TOML_KEYS = {
     "labels.compact_output": "LabelCompactOutput",
     "paths.state": "StateFile", "paths.journal": "JournalFile",
     "paths.lock": "LockFile", "paths.log": "LogFile",
-    "labels.enabled": "LabelOnOff", "labels.warning_cloud_seconds": "LabelWarningCloud",
+    "labels.enabled": "LabelOnOff", "labels.warning_cloud_hours": "LabelWarningCloud",
     "labels.colors.ok": "LabelColorOk", "labels.colors.warning": "LabelColorWarn",
     "labels.colors.error": "LabelColorError",
     "volcano.url": "VolcanoURL", "volcano.output": "VolcanoOutput",
     "volcano.enabled": "VolcanoEnabled",
     "volcano.provider": "VolcanoProvider",
     "volcano.journal": "VolcanoJournalFile",
-    "volcano.check_interval_seconds": "VolcanoCheckIntervalSeconds",
+    "volcano.check_interval_hours": "VolcanoCheckIntervalSeconds",
     "volcano.timeout_seconds": "VolcanoTimeoutSeconds",
     "volcano.max_bytes": "VolcanoMaxBytes",
     "volcano.circle_size_inner": "VolcanoCircleSizeInner",
@@ -338,7 +336,7 @@ TOML_KEYS = {
     "volcano.detail": "VolcanoDetailList",
     "volcano.detail_align": "VolcanoDetailAlign",
     "volcano.detail_color": "VolcanoDetailColor",
-    "labels.warning_volcano_seconds": "LabelWarningVolcano",
+    "labels.warning_volcano_days": "LabelWarningVolcano",
     "quake.reporting_duration": "QuakeReportingDuration",
     "quake.reporting_size": "QuakeReportingSize",
     "quake.minimum_magnitude": "QuakeMinimumSize",
@@ -346,7 +344,7 @@ TOML_KEYS = {
     "quake.clusters_size_px": "QuakeClustersSizePx",
     "quake.clusters_color": "QuakeClustersColor",
     "quake.output": "QuakeOutput", "quake.journal": "QuakeJournalFile",
-    "quake.check_interval_seconds": "QuakeCheckIntervalSeconds",
+    "quake.check_interval_minutes": "QuakeCheckIntervalSeconds",
     "quake.timeout_seconds": "QuakeTimeoutSeconds",
     "quake.max_bytes": "QuakeMaxBytes",
     "quake.circle_color": "QuakeCircleColor",
@@ -359,10 +357,10 @@ TOML_KEYS = {
     "quake.detail_color_int": "QuakeDetailColorInt",
     "quake.detail_color_max": "QuakeDetailColorMax",
     "quake.detail_align": "QuakeDetailAlign",
-    "labels.warning_quake_seconds": "LabelWarningQuake",
+    "labels.warning_quake_hours": "LabelWarningQuake",
     "storm.output": "StormOutput", "storm.arc_output": "StormArcOutput",
     "storm.journal": "StormJournalFile",
-    "storm.check_interval_seconds": "StormCheckIntervalSeconds",
+    "storm.check_interval_minutes": "StormCheckIntervalSeconds",
     "storm.timeout_seconds": "StormTimeoutSeconds",
     "storm.max_bytes": "StormMaxBytes",
     "storm.track_real_color": "StormColorTrackReal",
@@ -376,18 +374,18 @@ TOML_KEYS = {
     "storm.image": "StormImageList",
     "storm.image_transparent": "StormImageTransparent",
     "storm.track_enabled": "StormTrackOnOff",
-    "labels.warning_storm_seconds": "LabelWarningStorm",
+    "labels.warning_storm_hours": "LabelWarningStorm",
     "norad.enabled": "NoradEnabled",
     "norad.catalog_ids": "NoradCatalogIds",
     "norad.output": "NoradOutput",
     "norad.journal": "NoradJournalFile",
-    "norad.check_interval_seconds": "NoradCheckIntervalSeconds",
+    "norad.check_interval_hours": "NoradCheckIntervalSeconds",
     "norad.timeout_seconds": "NoradTimeoutSeconds",
     "norad.max_bytes": "NoradMaxBytes",
-    "norad.max_age_seconds": "NoradMaxAgeSeconds",
+    "norad.max_age_days": "NoradMaxAgeSeconds",
     "norad.color": "NoradColor",
     "norad.group_max_bytes": "NoradGroupMaxBytes",
-    "labels.warning_norad_seconds": "LabelWarningNorad",
+    "labels.warning_norad_days": "LabelWarningNorad",
     "aurora.enabled": "AuroraEnabled",
     "aurora.base_night_map": "AuroraBaseNightMap",
     "meteor_showers.enabled": "MeteorShowersEnabled",
@@ -396,7 +394,7 @@ TOML_KEYS = {
     "eclipse.marker_output": "EclipseMarkerOutput",
     "eclipse.arc_output": "EclipseArcOutput",
     "eclipse.journal": "EclipseJournalFile",
-    "eclipse.check_interval_seconds": "EclipseCheckIntervalSeconds",
+    "eclipse.check_interval_hours": "EclipseCheckIntervalSeconds",
     "eclipse.timeout_seconds": "EclipseTimeoutSeconds",
     "eclipse.max_bytes": "EclipseMaxBytes",
     "eclipse.notify_hours": "EclipseNotifyHours",
@@ -409,42 +407,11 @@ TOML_KEYS = {
     "santa.journal": "SantaJournalFile",
     "santa.freshness_seconds": "SantaFreshnessSeconds",
 }
-# Only the TOML spelling changes. Normalize aliases to the same legacy
-# canonical keys so ranges, INI readers and duplicate detection stay shared.
-TOML_DURATION_UNITS = {
-    # Canonical seconds key: preferred unit first, then older non-second units.
-    "cloud.check_interval_seconds": ("minutes",),
-    "quake.check_interval_seconds": ("minutes",),
-    "storm.check_interval_seconds": ("minutes",),
-    "volcano.check_interval_seconds": ("hours", "minutes"),
-    "norad.check_interval_seconds": ("hours", "minutes"),
-    "eclipse.check_interval_seconds": ("hours", "days", "minutes"),
-    "labels.warning_cloud_seconds": ("hours", "minutes"),
-    "labels.warning_quake_seconds": ("hours", "minutes"),
-    "labels.warning_storm_seconds": ("hours", "minutes"),
-    "labels.warning_volcano_seconds": ("days", "minutes"),
-    "labels.warning_norad_seconds": ("days", "minutes"),
-    "norad.max_age_seconds": ("days",),
-}
-_SECONDS_PER_UNIT = {"minutes": 60, "hours": 3600, "days": 86400}
-TOML_DURATION_SCALES = {}
-TOML_LEGACY_DURATION_KEYS = set(TOML_DURATION_UNITS)
-for _seconds_key, _units in TOML_DURATION_UNITS.items():
-    for _index, _unit in enumerate(_units):
-        _alias = _seconds_key.removesuffix("_seconds") + "_" + _unit
-        TOML_KEYS[_alias] = TOML_KEYS[_seconds_key]
-        TOML_DURATION_SCALES[_alias] = _SECONDS_PER_UNIT[_unit]
-        if _index:
-            TOML_LEGACY_DURATION_KEYS.add(_alias)
-
-for _storm_key in ("StormColorTrackReal", "StormColorTrackPrediction",
-                   "StormNameOnOff", "StormColorName", "StormAlignName",
-                   "StormAlignDetail", "StormDetailList", "StormColorDetail",
-                   "StormImageList", "StormImageTransparent", "StormTrackOnOff",
-                   "LabelWarningStorm"):
-    TOML_KEYS["storm." + _storm_key] = _storm_key
-SUPPORTED_KEYS = {value.lower() for value in TOML_KEYS.values()} | {
-    "cloudusername", "cloudpassword",
+# Durations are written in the unit their name ends with and kept in seconds.
+TOML_DURATION_SCALES = {
+    key: {"minutes": 60, "hours": 3600, "days": 86400}[key.rsplit("_", 1)[-1]]
+    for key in TOML_KEYS
+    if "check_interval_" in key or key.startswith("labels.warning_") or key == "norad.max_age_days"
 }
 
 
@@ -477,8 +444,6 @@ def _toml_values(raw):
         if key in values:
             raise ConfigError("A setting is supplied through more than one configuration name")
         values[key] = _scalar(value, canonical)
-        if key not in SUPPORTED_KEYS:
-            deferred[dotted] = value
 
     def visit(table, prefix=""):
         for key, value in table.items():
@@ -493,9 +458,7 @@ def _toml_values(raw):
                 # The desktop reads this switch; it is not the legacy feed.
             elif dotted in TOML_KEYS:
                 canonical = TOML_KEYS[dotted]
-                if dotted.startswith("storm.") and dotted.rsplit(".", 1)[-1][:1].isupper():
-                    valid_type = isinstance(value, str)  # Existing quoted legacy TOML keys.
-                elif dotted in {"labels.enabled", "volcano.enabled", "volcano.name_enabled",
+                if dotted in {"labels.enabled", "volcano.enabled", "volcano.name_enabled",
                               "storm.name_enabled", "storm.track_enabled",
                               "norad.enabled", "eclipse.enabled", "santa.enabled",
                               "eclipse.notice_enabled", "aurora.enabled",
@@ -529,14 +492,6 @@ def _toml_values(raw):
                     raise ConfigError("Native TOML setting " + dotted + " has the wrong type")
                 add(canonical, value * TOML_DURATION_SCALES[dotted]
                     if dotted in TOML_DURATION_SCALES else value, dotted)
-            elif prefix == "legacy":
-                # Preserve every old setting; only current supported keys are applied.
-                if isinstance(value, (str, int, float, bool)):
-                    add(key, value, dotted)
-                else:
-                    deferred[dotted] = value
-            elif not prefix and key.lower() in SUPPORTED_KEYS:
-                add(key, value, dotted)
             elif isinstance(value, dict):
                 visit(value, dotted)
             else:
@@ -544,27 +499,6 @@ def _toml_values(raw):
                 deferred[dotted] = value
     visit(document)
     return values, deferred
-
-
-def _ini_values(raw):
-    values = {}
-    try:
-        text = raw.decode("utf-8-sig")
-        parser = configparser.ConfigParser(interpolation=None, strict=True,
-                                           empty_lines_in_values=False)
-        parser.optionxform = str
-        if not text.lstrip().startswith("["):
-            text = "[totalmarker]\n" + text
-        parser.read_string(text)
-        for section in parser.sections():
-            for key, value in parser.items(section):
-                lowered = key.lower()
-                if lowered in values:
-                    raise ValueError
-                values[lowered] = value.strip()
-    except (UnicodeError, configparser.Error, ValueError):
-        raise ConfigError("Cannot parse INI configuration") from None
-    return values, {key: value for key, value in values.items() if key not in SUPPORTED_KEYS}
 
 
 # Xplanet accepts named colors and lowercase 0x followed by RGB hex digits.
@@ -668,7 +602,7 @@ def load(fs, path=None):
 
 
 class _ConfigReader:
-    """Read typed settings from canonical TOML or INI keys."""
+    """Read typed settings by canonical key."""
 
     def __init__(self, values):
         self.values = values
@@ -737,12 +671,10 @@ def _read_cloud(reader):
 
     # Validate both configured templates, but apply width/auth rules only to
     # the selected provider. Literal custom URL/filename values remain valid.
-    if reader.get("CloudURL") and reader.get("CustomURLTemplate"):
-        raise ConfigError("Supply only one custom cloud URL setting")
     urls = {}
     for prefix, template in [
             ("Xeric", reader.get("XericURLTemplate") or XERIC_URL_TEMPLATE),
-            ("Custom", reader.get("CustomURLTemplate") or reader.get("CloudURL"))]:
+            ("Custom", reader.get("CustomURLTemplate"))]:
         # Custom resolution=0 disables width checking for literal URLs. An
         # inactive default Xeric template can be checked with its default width.
         template_resolution = resolution or (4096 if prefix == "Xeric" else 0)
@@ -755,14 +687,12 @@ def _read_cloud(reader):
     if provider == "xeric":
         if resolution not in {2048, 4096, 8192}:
             raise ConfigError("Xeric resolution must be 2048, 4096 or 8192")
-        if reader.get("CloudURL"):
-            raise ConfigError("CloudURL is for the custom provider")
         prefix = "Xeric"
-        user = reader.get("XericUsername", reader.get("CloudUsername"))
-        password = reader.get("XericPassword", reader.get("CloudPassword"))
+        user = reader.get("XericUsername")
+        password = reader.get("XericPassword")
     else:
         prefix = "Custom"
-        # Deliberately never fall back to Xeric or legacy Cloud credentials.
+        # Deliberately never fall back to Xeric credentials.
         user, password = reader.get("CustomUsername"), reader.get("CustomPassword")
     url = urls[prefix]
     if not url:
@@ -774,14 +704,14 @@ def _read_cloud(reader):
             raise ConfigError("Invalid authentication environment reference")
     if (user and user_env) or (password and pass_env):
         raise ConfigError("Choose plaintext or an environment reference for each credential")
-    auth_mode = reader.get(prefix + "AuthMode", reader.get("CloudAuthMode", "auto")).lower()
+    auth_mode = reader.get(prefix + "AuthMode", "auto").lower()
     if auth_mode == "auto":
         auth_mode = ("basic" if provider == "xeric" or any(
             [user, password, user_env, pass_env]) else "none")
     if auth_mode not in {"basic", "none"} or (provider == "xeric" and auth_mode != "basic"):
         raise ConfigError("Xeric requires basic authentication; custom allows basic or none")
     if auth_mode == "none" and any([user, password, user_env, pass_env]):
-        raise ConfigError("Authentication fields conflict with CloudAuthMode=none")
+        raise ConfigError("Authentication fields conflict with auth_mode = none")
 
     return _CloudSource(
         provider, url, resolution, local_name,
@@ -1005,13 +935,10 @@ def _validate_marker_detail_budgets(volcano, quake, storm):
 
 
 def load_bytes(fs, raw, path):
-    """Parse an already captured config; path selects syntax, not another read."""
+    """Parse an already captured TOML config; path is only used for overlap checks."""
     values, deferred = {}, {}
     if path is not None:
-        if Path(path).suffix.lower() == ".toml":
-            values, deferred = _toml_values(raw)
-        else:
-            values, deferred = _ini_values(raw)
+        values, deferred = _toml_values(raw)
 
     reader = _ConfigReader(values)
     get, number = reader.get, reader.number

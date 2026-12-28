@@ -40,9 +40,7 @@ often; raising it above the scheduled interval can make a run skip a fetch.
 For example, the quake plist runs every 20 minutes, but TotalMarker can
 reuse valid saved quake data fetched less than 18 minutes ago.
 
-Prior TOML spellings (including eclipse `check_interval_days`) and INI
-settings remain supported without rounding. Use only one spelling for a setting.
-The [advanced TotalMarker overrides](technical-notes.md#advanced-totalmarker-overrides)
+Each setting has one name and unit. The [advanced TotalMarker overrides](technical-notes.md#advanced-totalmarker-overrides)
 are available for deployments such as unusually large cloud maps.
 
 ## Show earthquake clusters
