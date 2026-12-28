@@ -535,8 +535,9 @@ effect after a restart or login:
 
 ```sh
 ./scripts/xplanet.sh stop
-mkdir -p ~/Library/Caches/xplanet
-(cd ~/Library/Caches/xplanet &&
+(cd ~/Library/Caches &&
+  [ "$(pwd -P)" = "$(cd ~ && pwd -P)/Library/Caches" ] &&
+  mkdir -p xplanet && cd xplanet &&
   [ "$(pwd -P)" = "$(cd ~ && pwd -P)/Library/Caches/xplanet" ] &&
   rm -rf prepared-maps && touch prepared-maps) || echo "Not changed: check that folder"
 ./scripts/xplanet.sh start
