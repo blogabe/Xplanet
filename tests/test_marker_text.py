@@ -24,16 +24,13 @@ class MarkerTextTests(unittest.TestCase):
 
 
 class MarkerConfigurationTests(Sandbox):
-    def test_ini_and_native_toml_rgb_triplets_are_canonical_without_rewriting(self):
+    def test_rgb_triplets_are_canonical_without_rewriting(self):
         for raw in ("{0,255,12}", "0,255,12", " { 000 , 255 , 012 } "):
             for product in ("quake", "volcano", "storm"):
-                key = product.title() + "ImageTransparent"
-                ini = (key + "=" + raw + "\n").encode()
-                toml = (f"[{product}]\nimage_transparent = " + json.dumps(raw) + "\n").encode()
-                for payload, name in ((ini, "config.ini"), (toml, "config.toml")):
-                    with self.subTest(product=product, raw=raw, syntax=name):
-                        settings = load_bytes(self.fs, payload, name)
-                        self.assertEqual(getattr(settings, product).image_transparent, "{0,255,12}")
+                payload = (f"[{product}]\nimage_transparent = " + json.dumps(raw) + "\n").encode()
+                with self.subTest(product=product, raw=raw):
+                    settings = load_bytes(self.fs, payload, "config.toml")
+                    self.assertEqual(getattr(settings, product).image_transparent, "{0,255,12}")
         self.assertEqual(list(self.root.iterdir()), [])
 
     def test_scalar_and_invalid_color_keys_are_refused_with_actionable_guidance(self):
@@ -49,10 +46,7 @@ class MarkerConfigurationTests(Sandbox):
                 self.assertIn("RGB color key", str(error.exception))
                 self.assertIn("scalar opacity values are unsupported", str(error.exception))
                 self.assertIn("leave this setting empty", str(error.exception))
-            with self.subTest(product=product), self.assertRaises(ConfigError) as error:
-                load_bytes(self.fs, (key + "=30\n").encode(), "config.ini")
-            self.assertIn("RGB color key", str(error.exception))
-        settings = load_bytes(self.fs, b'', "config.ini")
+        settings = load_bytes(self.fs, b'', "config.toml")
         self.assertTrue(all(getattr(settings, name).image_transparent == ""
                             for name in ("quake", "volcano", "storm")))
 
@@ -91,15 +85,14 @@ class MarkerConfigurationTests(Sandbox):
             with self.subTest(emit=emit), self.assertRaisesRegex(FeedError, "RGB color key"):
                 emit()
 
-    def test_impossible_detail_templates_fail_at_load_in_ini_and_toml(self):
+    def test_impossible_detail_templates_fail_at_load(self):
         for product in ('quake', 'volcano', 'storm'):
             key = product.title() + 'DetailList'
             for detail in ('x' * 600, 'é' * 260):
-                for data, name in (((key + '=' + detail + '\n').encode(), 'config.ini'),
-                                   ((f'[{product}]\ndetail = ' + json.dumps(detail)).encode(), 'config.toml')):
-                    with self.subTest(product=product, detail=detail[:3], syntax=name), \
-                         self.assertRaisesRegex(ConfigError, key + '.*510-byte'):
-                        load_bytes(self.fs, data, name)
+                data = (f'[{product}]\ndetail = ' + json.dumps(detail)).encode()
+                with self.subTest(product=product, detail=detail[:3]), \
+                     self.assertRaisesRegex(ConfigError, key + '.*510-byte'):
+                    load_bytes(self.fs, data, 'config.toml')
 
     def test_static_detail_boundary_includes_utf8_coordinates_and_style(self):
         for product, suffix in (('quake', ' color=Red align=Above'),

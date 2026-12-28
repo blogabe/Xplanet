@@ -350,7 +350,7 @@ def inspect(root, settings, *, now=None):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--root", required=True, type=Path, help="Explicit TotalMarker root")
-    parser.add_argument("--config", required=True, type=Path, help="TOML or INI within the root")
+    parser.add_argument("--config", required=True, type=Path, help="TOML file within the root")
     parser.add_argument(
         "--at", type=int, metavar="UNIX_SECONDS", help="UTC time for freshness tests"
     )

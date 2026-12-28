@@ -29,25 +29,14 @@ def read_config(filename):
 def source(data):
     document = tomllib.loads(data.removeprefix("\ufeff"))
     section = document.get("volcano", {})
-    legacy = document.get("legacy", {})
-    if not isinstance(section, dict) or not isinstance(legacy, dict):
+    if not isinstance(section, dict):
         return "unconfigured"
 
-    def setting(name, default=None):
-        # The producer accepts native, flat, and [legacy] keys. Refuse duplicates.
-        canonical = "volcano" + name
-        values = ([section[name]] if name in section else [])
-        for table in (document, legacy):
-            values.extend(v for k, v in table.items() if k.lower() == canonical)
-        if len(values) > 1:
-            raise ValueError
-        return values[0] if values else default
-
-    enabled = setting("enabled", True)
-    if enabled is not True and not (isinstance(enabled, str) and enabled.lower() == "on"):
+    enabled = section.get("enabled", True)
+    if enabled is not True:
         return "unconfigured"
-    provider = setting("provider", "cap")
-    raw = setting("url")
+    provider = section.get("provider", "cap")
+    raw = section.get("url")
     if not isinstance(provider, str) or raw is not None and not isinstance(raw, str):
         return "unconfigured"
     provider = provider.lower()

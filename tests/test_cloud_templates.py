@@ -138,22 +138,6 @@ class CloudTemplateTests(Sandbox):
                 "https://secure.xericdesign.com/xplanet",
                 "https://cloud.example.invalid/xplanet", 1))
 
-    def test_legacy_ini_literals_and_explicit_templates_are_supported(self):
-        text = ("CloudProvider=custom\nCloudResolution=8096\n"
-                "CloudURL=https://cloud.example.invalid/current.jpg\n"
-                "CloudLocalImageName=literal.jpg\n")
-        (self.root / "config.ini").write_text(text)
-        settings = load(self.fs, "config.ini")
-        self.assertTrue(settings.url.endswith("/current.jpg"))
-        self.assertEqual(settings.image, "images/literal.jpg")
-        self.assertEqual((self.root / "config.ini").read_text(), text)
-        text = text.replace("current.jpg", "clouds-{resolution}.jpg").replace(
-            "literal.jpg", "clouds-{resolution}.jpg") + "CloudOutput=images/{local_image_name}\n"
-        (self.root / "config.ini").write_text(text)
-        settings = load(self.fs, "config.ini")
-        self.assertTrue(settings.url.endswith("/clouds-8096.jpg"))
-        self.assertEqual(settings.image, "images/clouds-8096.jpg")
-
     def test_zero_resolution_allows_literals_but_not_resolution_templates(self):
         text = self.example().replace("resolution = 4096", "resolution = 0", 1)
         with self.assertRaisesRegex(ConfigError, "positive CloudResolution"):
@@ -162,17 +146,6 @@ class CloudTemplateTests(Sandbox):
         settings = self.load_text(text)
         self.assertEqual(settings.resolution, 0)
         self.assertTrue(settings.url.endswith("/literal.jpg"))
-
-    def test_duplicate_old_and_new_filename_or_custom_url_names_are_rejected(self):
-        for text in [
-            self.example().replace(
-                'local_image_name_template = "clouds-{resolution}.jpg"',
-                'local_image_name_template = "clouds-{resolution}.jpg"\nlocal_image_name = "literal.jpg"'),
-            self.example().replace(
-                'provider = "custom"',
-                'provider = "custom"\nurl = "https://cloud.example.invalid/old.jpg"', 1)]:
-            with self.assertRaises(ConfigError):
-                self.load_text(text)
 
     def test_canonical_cloud_variants_include_both_providers_and_shared_settings(self):
         for selected in ("custom", "xeric"):

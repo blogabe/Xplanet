@@ -71,6 +71,6 @@ def publication_pending(fs, settings):
     # All product journals carry shared state; inspect presence, never contents.
     journals = [settings.journal] + [
         getattr(settings, name).journal
-        for name in ("quake", "storm", "volcano", "norad", "eclipse", "santa")
+        for name in ("quake", "storm", "volcano", "norad", "eclipse")
     ]
     return any(fs.file_stat(path) is not None for path in dict.fromkeys(journals))

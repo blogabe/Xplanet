@@ -204,10 +204,10 @@ class ImageAndPathTests(Sandbox):
         with self.assertRaisesRegex(ConfigError, "distinct"):
             self.config("LabelOutput=markers/QUAKE\n")
         (self.root / "images").mkdir()
-        (self.root / "images" / "config.ini").write_text(
-            "CloudOutput=images/CONFIG.ini\n")
+        (self.root / "images" / "config.toml").write_text(
+            '[paths]\nimage = "images/CONFIG.toml"\n')
         with self.assertRaisesRegex(ConfigError, "configuration file"):
-            load(self.fs, "images/config.ini")
+            load(self.fs, "images/config.toml")
 
     def test_lock_visibility_retry_is_bounded_and_safe(self):
         original = os.open
