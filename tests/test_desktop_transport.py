@@ -723,7 +723,7 @@ desktop_trial_frame 1 "$2"
         scene = self.root / "config/reviewed.toml"
         scene.write_text(BASE.replace("width = 64", "width = 96"))
         receipt = subprocess.run(
-            [str(self.package), "--toml-handoff-v1", "review", str(self.root), "config/reviewed.toml"],
+            [str(self.package), "--toml-handoff-v2", "review", str(self.root), "config/reviewed.toml"],
             env=self.fixture.environment,
             cwd=self.root,
             capture_output=True,

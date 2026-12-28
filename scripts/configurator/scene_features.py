@@ -342,12 +342,10 @@ def require_scene_features(required, advertised):
         raise UnsupportedSceneFeatures(missing)
 
 
-def check_local_renderer(source, path, binary, *, root=None):
+def check_local_renderer(source, path, binary):
     """Synchronous gate for native receipt review and standalone pack preview."""
     required = required_scene_features(source, path)
-    records = snapshot_scene(root, source, path) if root is not None else None
-    record_required = records.required_features if records is not None else ()
-    if not required and not record_required:
+    if not required:
         return None
     import asyncio
     from .binary_diagnostics import probe
@@ -356,9 +354,5 @@ def check_local_renderer(source, path, binary, *, root=None):
     stamp, digest = binary_signature(binary)
     report = asyncio.run(probe(binary, machine_only=True))
     checked = verified_identity(binary, stamp, digest)
-    features = advertised_scene_features(report, (*required, *record_required))
-    require_scene_features(required, features)
-    if records is not None:
-        records.require(features)
-        records.verify(root)
+    require_scene_features(required, advertised_scene_features(report, required))
     return checked, digest

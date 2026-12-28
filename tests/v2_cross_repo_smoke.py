@@ -925,7 +925,7 @@ def check(launcher, renderer, zsh, reference=None, require_toml_runtime=False, r
         selected = config / "desktop-v2.scene"
         selected.write_bytes(
             run(
-                [renderer, "--toml-handoff-v1", "review", project, scene.name],
+                [renderer, "--toml-handoff-v2", "review", project, scene.name],
                 project,
                 env,
             )

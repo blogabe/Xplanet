@@ -89,7 +89,6 @@ def pair(root, launcher, renderer, *, new_launcher, new_renderer, env):
     launched = ["/bin/zsh", root / "scripts/xplanet.sh"]
     selection = "custom"
     selector = root / "config/desktop-v2.scene"
-    protocol = 4 if new_launcher and new_renderer else 3
     png = root / "output/preview/earth-render.png"
     for name, source in scenes.items():
         path, receipt = root / f"config/{name}.toml", root / f"{name}.json"
@@ -100,11 +99,8 @@ def pair(root, launcher, renderer, *, new_launcher, new_renderer, env):
         raw = receipt.read_bytes()
         record = json.loads(raw)
         require(
-            record["schema"] == protocol,
-            f"unexpected receipt schema for {name}: {record['schema']}",
-        )
-        require(
-            ("dependencies" in record) == (protocol == 4), "receipt misrepresents native coverage"
+            record["schema"] == 4 and "dependencies" in record,
+            f"unexpected receipt for {name}: {record['schema']}",
         )
         command(
             [*launched, "config", "--select-toml-handoff", receipt, "--expect-selected", selection],
@@ -124,8 +120,7 @@ def pair(root, launcher, renderer, *, new_launcher, new_renderer, env):
             f"{name}: launcher/direct pixels differ",
         )
 
-    # Asset changes are intentionally not certified by legacy v1. A v2
-    # selection must refuse a changed map, preserving the last good frame.
+    # A selection must refuse a changed map, preserving the last good frame.
     original = (root / "images/day.png").read_bytes()
     before = png.read_bytes()
     # A different valid PNG source (same dimensions are not required).
@@ -143,18 +138,14 @@ def pair(root, launcher, renderer, *, new_launcher, new_renderer, env):
     )
     (root / "images/day.png").write_bytes(changed)
     try:
-        command([*launched, "render"], root, env, ok=protocol != 4)
-        if protocol == 4:
-            require(
-                png.read_bytes() == before, "failed v2 verification replaced the last good frame"
-            )
+        command([*launched, "render"], root, env, ok=False)
+        require(png.read_bytes() == before, "failed verification replaced the last good frame")
     finally:
         (root / "images/day.png").write_bytes(original)
     command([*launched, "config", "--use-custom-toml", "--expect-selected", selection], root, env)
     require(not selector.exists(), "custom selection retained a receipt")
 
-    # Baseline live external links remain usable; native certification refuses
-    # them when both updated. The existing v1 contract cannot claim their bytes.
+    # Live external links still render, but cannot be reviewed.
     external = root / "config/external.toml"
     external.write_text(BASE.replace("images/day.png", "images/external.png"), encoding="utf-8")
     command([renderer, "--scene", external, "--project-root", root, "--output", "-"], root, env)
@@ -163,28 +154,13 @@ def pair(root, launcher, renderer, *, new_launcher, new_renderer, env):
         [*launched, "config", "--review-toml-handoff", external, "--receipt", receipt],
         root,
         env,
-        ok=protocol != 4,
+        ok=False,
     )
-    require(receipt.exists() == (protocol != 4), "external link certification policy differs")
+    require(not receipt.exists(), "external link received a review")
 
     if new_launcher:
-        feature = root / "config/new-feature.toml"
-        feature.write_text(BASE.replace("[maps]", '[maps]\nquality="linear"'), encoding="utf-8")
-        receipt = root / "new-feature.json"
-        result = command(
-            [*launched, "config", "--review-toml-handoff", feature, "--receipt", receipt],
-            root,
-            env,
-            ok=new_renderer,
-        )
-        if not new_renderer:
-            require(
-                b"maps.quality" in result.stderr, "unsupported feature was not explicitly named"
-            )
-            require(not receipt.exists(), "unsupported new feature received a review")
         # These are actual review/select/render entry points, not stub binaries.
-        # A previously merged renderer can advertise v2 receipts without any
-        # of these later P2 controls, so gate each ID independently.
+        # A renderer may lack a later control, so gate each ID independently.
         advertised = json.loads(command([renderer, "--capabilities"], root, env).stdout)
         features = set(advertised.get("scene_features", []))
         label_ids = {"label.title", "label.body", "label.altitude", "label.utc"}
@@ -193,6 +169,7 @@ def pair(root, launcher, renderer, *, new_launcher, new_renderer, env):
             (root / "fonts").mkdir(exist_ok=True)
             (root / "fonts/FreeMonoBold.ttf").write_bytes(p2_status_font(renderer, env))
         for capability, projection, setting in (
+            ("maps.quality", None, 'quality="linear"'),
             ("camera.observer_opposite_body", "rectangular", 'observer_opposite_body="sun"'),
             ("camera.observer_orbital_plane", "globe", 'observer_orbital_plane="above"'),
             ("camera.projection_latitude_deg", "gnomonic", "projection_latitude_deg=25"),
@@ -213,6 +190,8 @@ def pair(root, launcher, renderer, *, new_launcher, new_renderer, env):
             source = (
                 BASE.replace('projection = "rectangular"', f'projection = "{projection}"\n{setting}')
                 if projection is not None
+                else BASE.replace("[maps]", f"[maps]\n{setting}")
+                if capability.startswith("maps.")
                 else BASE.replace("[output]", f"[layers]\n{setting}\n[output]")
             )
             if capability in label_ids:
@@ -241,14 +220,14 @@ def pair(root, launcher, renderer, *, new_launcher, new_renderer, env):
             selected = hashlib.sha256(p2_receipt.read_bytes()).hexdigest()
             command([*launched, "config", "--use-custom-toml", "--expect-selected", selected], root, env)
     print(
-        f"PASS: launcher={'new' if new_launcher else '2.2.4-era'}, renderer={'new' if new_renderer else '2.2.4'}; schema {protocol}; real review/select/render and mutation policy",
+        f"PASS: launcher={'new' if new_launcher else 'old'}, renderer={'new' if new_renderer else 'old'}; real review/select/render and mutation policy",
         flush=True,
     )
 
 
 def upgrade_in_place(root, old_launcher, old_renderer, new_renderer, env, *, renderer_first):
     """Existing selections survive launcher-only upgrades; a new exact
-    executable requires re-review, as it did in 2.2.4."""
+    executable requires re-review."""
     scenes = fixture(root, old_launcher, old_renderer)
     launched = ["/bin/zsh", root / "scripts/xplanet.sh"]
     path = root / "config/satellite.toml"
@@ -256,13 +235,13 @@ def upgrade_in_place(root, old_launcher, old_renderer, new_renderer, env, *, ren
     policy = root / "config/launcher.toml"
     image = root / "output/preview/earth-render.png"
 
-    def select(schema, expected, name):
+    def select(expected, name):
         receipt = root / (name + ".json")
         command(
             [*launched, "config", "--review-toml-handoff", path, "--receipt", receipt], root, env
         )
         raw = receipt.read_bytes()
-        require(json.loads(raw)["schema"] == schema, "wrong in-place review protocol")
+        require(json.loads(raw)["schema"] == 4, "wrong in-place review protocol")
         command(
             [*launched, "config", "--select-toml-handoff", receipt, "--expect-selected", expected],
             root,
@@ -271,7 +250,7 @@ def upgrade_in_place(root, old_launcher, old_renderer, new_renderer, env, *, ren
         command([*launched, "render"], root, env)
         return hashlib.sha256(raw).hexdigest()
 
-    selection = select(3, "custom", "baseline")
+    selection = select("custom", "baseline")
     before_pixels = rgb_from_png(image.read_bytes())
 
     def launcher_upgrade():
@@ -281,7 +260,7 @@ def upgrade_in_place(root, old_launcher, old_renderer, new_renderer, env, *, ren
         )
         show = command([*launched, "config", "--show-toml-selection"], root, env)
         require(
-            b"review current" in show.stdout, "launcher-only upgrade invalidated legacy receipt"
+            b"review current" in show.stdout, "launcher-only upgrade invalidated the receipt"
         )
         require(
             selection.encode() in show.stdout, "launcher-only upgrade replaced selected receipt"
@@ -292,7 +271,7 @@ def upgrade_in_place(root, old_launcher, old_renderer, new_renderer, env, *, ren
             "launcher-only upgrade changed the selected frame",
         )
 
-    def renderer_upgrade(schema, label):
+    def renderer_upgrade(label):
         old_image = image.read_bytes()
         policy.write_text(
             policy.read_text().replace(
@@ -304,20 +283,18 @@ def upgrade_in_place(root, old_launcher, old_renderer, new_renderer, env, *, ren
         # requires explicit re-review, not forced paired launcher upgrade.
         command([*launched, "render"], root, env, ok=False)
         require(image.read_bytes() == old_image, "stale receipt replaced the last good frame")
-        return select(schema, selection, label)
+        return select(selection, label)
 
     if renderer_first:
-        selection = renderer_upgrade(3, "new-renderer-old-launcher")
+        selection = renderer_upgrade("new-renderer-old-launcher")
         before_pixels = rgb_from_png(image.read_bytes())
         launcher_upgrade()
-        # Legacy selection still works; explicit re-review opts into v2.
-        selection = select(4, selection, "both-new")
     else:
         launcher_upgrade()
-        selection = renderer_upgrade(4, "new-launcher-new-renderer")
+        selection = renderer_upgrade("new-launcher-new-renderer")
     require(len(selection) == 64, "upgrade did not leave a reviewed scene")
     print(
-        f"PASS: in-place {'renderer-first' if renderer_first else 'launcher-first'} upgrade; legacy selection preserved and stale binary requires explicit re-review",
+        f"PASS: in-place {'renderer-first' if renderer_first else 'launcher-first'} upgrade; selection preserved and stale binary requires explicit re-review",
         flush=True,
     )
 
@@ -521,15 +498,11 @@ def main():
         root = Path(temp).resolve()
         old_caps = json.loads(command([old, "--capabilities"], root, env).stdout)
         new_caps = json.loads(command([new, "--capabilities"], root, env).stdout)
-        require(
-            old_caps["version"] == "2.2.4"
-            and "handoff.native_dependencies.v2" not in old_caps.get("scene_features", ()),
-            "old renderer is not the published protocol baseline",
-        )
-        require(
-            "handoff.native_dependencies.v2" in new_caps.get("scene_features", ()),
-            "candidate does not advertise v2 native receipts",
-        )
+        for caps in (old_caps, new_caps):
+            require(
+                "handoff.native_dependencies.v2" in caps.get("scene_features", ()),
+                "renderer does not support Configurator Apply reviews",
+            )
         for i, launcher in enumerate((args.old_launcher.resolve(strict=True), HERE)):
             for j, renderer in enumerate((old, new)):
                 pair(

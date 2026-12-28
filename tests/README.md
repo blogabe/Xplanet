@@ -88,8 +88,8 @@ Do not regenerate fixture bytes to accommodate current parsers.
 ## Independent launcher and renderer upgrades
 
 Neither component requires a paired release. Before accepting a new handoff
-protocol or releasing either component, exercise the published 2.2.4 renderer
-and the 2.2.4-era launcher against both exact candidate revisions:
+protocol or releasing either component, exercise the last published renderer
+(2.2.5 or later) and its launcher against both exact candidate revisions:
 
 ```sh
 python3 -B tests/independent_upgrade_matrix.py \
@@ -99,8 +99,7 @@ python3 -B tests/independent_upgrade_matrix.py \
 ```
 
 The macOS gate checks all four pairings, both in-place upgrade orders with
-already applied satellite scenes, v1 schema-3 and negotiated v2 schema-4
-receipts, exact preview frames, and installed-prerequisite pack/replay
+already applied satellite scenes, exact preview frames, and installed-prerequisite pack/replay
 verification. The script only writes disposable projects. For an installed
 layout witness with real stock assets, also pass `--stock-share` naming a
 read-only share directory to copy into the disposable fixture.

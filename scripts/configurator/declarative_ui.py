@@ -275,7 +275,7 @@ class SceneEditor(App):
                         record["scene"],
                         record["renderer"],
                         clock,
-                        toml_handoff.receipt_summary(record),
+                        toml_handoff.REVIEW_SUMMARY,
                     ),
                     lambda confirmed: self.finish_apply(confirmed, receipt, expected, text),
                 )

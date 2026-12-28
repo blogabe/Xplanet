@@ -14,13 +14,12 @@ import tomllib
 import uuid
 
 from .selection import digest, prepare_state, read_file, real_path, UncertainSelection
-from .scene_features import check_local_renderer
-from .native_dependencies import (
-    CAPABILITY as NATIVE_DEPENDENCIES,
-    Inspector,
-    ENTRY_LIMIT,
-    TOTAL_LIMIT,
+from .scene_features import (
+    UnsupportedSceneFeatures,
+    check_local_renderer,
+    require_scene_features,
 )
+from .native_dependencies import Inspector, ENTRY_LIMIT, TOTAL_LIMIT
 from .resources import verified_identity
 
 SELECTOR = "desktop-v2.scene"
@@ -29,6 +28,7 @@ HANDOFF_CAPABILITY = "handoff.native_dependencies.v2"
 MODES = ("config/xplanet.toml", "config/launcher.toml")
 HASH = re.compile(r"[0-9a-f]{64}")
 INSPECT_SELECTION = "./scripts/xplanet.sh config --show-toml-selection"
+REVIEW_SUMMARY = "Native static review: exact dependency bytes are bound and checked."
 
 
 def clock_summary(text):
@@ -81,28 +81,26 @@ def read_record(raw):
         value = json.loads(raw)
         if (
             not isinstance(value, dict)
-            or type(value.get("schema")) is not int
-            or value["schema"] not in (2, 3, 4)
+            or value.get("schema") != 4
             or not isinstance(value["scene"], str)
             or not isinstance(value["renderer"], str)
             or not HASH.fullmatch(value["source"]["sha256"])
         ):
             raise ValueError
-        if value["schema"] == 4:
-            stamp = value.get("dependencies")
-            if (
-                not isinstance(stamp, dict)
-                or set(stamp) != {"schema_version", "count", "total_bytes", "sha256"}
-                or type(stamp["schema_version"]) is not int
-                or stamp["schema_version"] != 1
-                or type(stamp["count"]) is not int
-                or not 0 <= stamp["count"] <= ENTRY_LIMIT
-                or type(stamp["total_bytes"]) is not int
-                or not 0 <= stamp["total_bytes"] <= TOTAL_LIMIT
-                or not isinstance(stamp["sha256"], str)
-                or not HASH.fullmatch(stamp["sha256"])
-            ):
-                raise ValueError
+        stamp = value["dependencies"]
+        if (
+            not isinstance(stamp, dict)
+            or set(stamp) != {"schema_version", "count", "total_bytes", "sha256"}
+            or type(stamp["schema_version"]) is not int
+            or stamp["schema_version"] != 1
+            or type(stamp["count"]) is not int
+            or not 0 <= stamp["count"] <= ENTRY_LIMIT
+            or type(stamp["total_bytes"]) is not int
+            or not 0 <= stamp["total_bytes"] <= TOTAL_LIMIT
+            or not isinstance(stamp["sha256"], str)
+            or not HASH.fullmatch(stamp["sha256"])
+        ):
+            raise ValueError
     except (ValueError, TypeError, KeyError, RecursionError) as exc:
         raise ValueError(
             "Invalid TOML handoff receipt; review and explicitly Apply again."
@@ -126,27 +124,9 @@ def selection_id(raw):
     return "custom" if raw is None else digest(raw)
 
 
-def receipt_summary(value):
-    if value["schema"] == 4:
-        return "Native static review: exact dependency bytes are bound and checked."
-    return (
-        "Legacy review: scene, renderer and declared kernels only; other asset bytes are not bound."
-    )
-
-
-def native(operation, root, binary, *args, raw=None, protocol=None):
-    # Old launchers keep v1 review/verify with legacy receipts. New launchers
-    # explicitly negotiate v2 for new static reviews, and route by the exact
-    # receipt schema for verification (never downgrade a stale schema-4 receipt).
-    if protocol is None:
-        receipt = raw
-        if operation == "verify" and receipt is None:
-            receipt, _ = selected(root)
-        protocol = 2 if receipt is not None and read_record(receipt)["schema"] == 4 else 1
-    if protocol not in (1, 2):
-        raise ValueError("Invalid native desktop receipt protocol.")
+def native(operation, root, binary, *args, raw=None):
     completed = subprocess.run(
-        [str(binary), f"--toml-handoff-v{protocol}", operation, str(root), *args],
+        [str(binary), "--toml-handoff-v2", operation, str(root), *args],
         input=raw if raw is not None else b"",
         capture_output=True,
         timeout=30,
@@ -169,25 +149,15 @@ def verify(root, raw, binary):
     return value, scene
 
 
-def _maybe_static_inspector(binary):
-    from .binary_diagnostics import probe
-
-    # Legacy reviews keep the existing native contract, including satellite
-    # scenes and changing assets. A failed probe is a clearly marked legacy
-    # review, never static certification.
-    capabilities = asyncio.run(probe(binary, machine_only=True))
-    if capabilities is not None and HANDOFF_CAPABILITY in capabilities.scene_features:
-        if NATIVE_DEPENDENCIES not in capabilities.scene_features:
-            raise ValueError(
-                "Renderer advertises native handoff v2 without dependency inventory support."
-            )
+def _static_inspector(binary):
+    try:
         inspector = Inspector(binary)
-        if HANDOFF_CAPABILITY not in inspector.features:
-            raise ValueError(
-                "Renderer capability changed during native handoff negotiation; retry."
-            )
-        return inspector
-    return None
+        require_scene_features((HANDOFF_CAPABILITY,), inspector.features)
+    except UnsupportedSceneFeatures as exc:
+        raise ValueError(
+            "Desktop Apply needs xplanet2 2.2.5 or later. Update the selected renderer."
+        ) from exc
+    return inspector
 
 
 def _reject_mutable_dependencies(root, report):
@@ -287,7 +257,7 @@ def _static_report(inspector, root, scene, source, source_identity, value=None):
     _reject_mutable_dependencies(root, report)
     if value is not None:
         stamp = {key: report[key] for key in ("schema_version", "count", "total_bytes", "sha256")}
-        if value["schema"] != 4 or value["dependencies"] != stamp:
+        if value["dependencies"] != stamp:
             raise ValueError(
                 "Native receipt does not bind the exact current dependency inventory; review again."
             )
@@ -299,32 +269,13 @@ async def build_review(root, scene):
         binary = current_renderer(root)
         source, source_identity = read_file(scene, 1024 * 1024)
         capability_identity = check_local_renderer(source, scene, binary)
-        inspector = _maybe_static_inspector(binary)
-        if inspector is None:
-            capability_identity = check_local_renderer(source, scene, binary, root=root)
-        before = (
-            _static_report(inspector, root, scene, source, source_identity)
-            if inspector is not None
-            else None
-        )
-        receipt = native(
-            "review",
-            root,
-            binary,
-            scene.relative_to(root).as_posix(),
-            protocol=2 if inspector is not None else 1,
-        )
+        inspector = _static_inspector(binary)
+        before = _static_report(inspector, root, scene, source, source_identity)
+        receipt = native("review", root, binary, scene.relative_to(root).as_posix())
         value, _ = verify(root, receipt, current_renderer(root))
         if value["source"]["sha256"] != digest(source):
             raise ValueError("Scene changed during capability review; review again.")
-        if (value["schema"] == 4) != (inspector is not None):
-            raise ValueError(
-                "Renderer returned a receipt that does not match the negotiated handoff protocol."
-            )
-        if (
-            inspector is not None
-            and _static_report(inspector, root, scene, source, source_identity, value) != before
-        ):
+        if _static_report(inspector, root, scene, source, source_identity, value) != before:
             raise ValueError("Native dependencies changed during review; review again.")
         if capability_identity is not None:
             verified_identity(binary, *capability_identity)
@@ -403,17 +354,8 @@ def _switch(root, raw, expected):
             source, source_identity = read_file(reviewed_scene, 1024 * 1024)
             if value["source"]["sha256"] != digest(source):
                 raise ValueError("Scene changed before selection; review again.")
-            if value["schema"] == 4:
-                inspector = _maybe_static_inspector(binary)
-                if inspector is None:
-                    raise ValueError(
-                        "Renderer no longer advertises native handoff v2; retry or review again."
-                    )
-                report = _static_report(
-                    inspector, root, reviewed_scene, source, source_identity, value
-                )
-            else:
-                check_local_renderer(source, reviewed_scene, binary, root=root)
+            inspector = _static_inspector(binary)
+            report = _static_report(inspector, root, reviewed_scene, source, source_identity, value)
         if raw == before[0]:
             return
         with pending(root / "config", raw or b"") as (fd, name):
@@ -497,7 +439,7 @@ def main():
             print(
                 f"TOML review {selection_id(receipt)}: {scene.relative_to(root)}. Nothing selected."
             )
-            print(receipt_summary(read_record(receipt)))
+            print(REVIEW_SUMMARY)
         elif args.select_toml_handoff or args.use_custom_toml:
             receipt = (
                 read_file(real_path(args.select_toml_handoff.absolute()), RECEIPT_LIMIT)[0]
@@ -507,7 +449,7 @@ def main():
             switch(root, receipt, args.expect_selected)
             print(f"Desktop selection: {selection_id(receipt)}. Running display unchanged.")
             if receipt is not None:
-                print(receipt_summary(read_record(receipt)))
+                print(REVIEW_SUMMARY)
         elif args.show_toml_selection:
             raw, _ = selected(root)
             print(f"Desktop selection: {selection_id(raw)}")
@@ -515,7 +457,7 @@ def main():
                 try:
                     value, _ = verify(root, raw, current_renderer(root))
                     print(f"Scene: {value['scene']} (review current)")
-                    print(receipt_summary(value))
+                    print(REVIEW_SUMMARY)
                 except (OSError, ValueError) as exc:
                     print(f"Review unavailable: {exc}")
                     try:

@@ -244,23 +244,9 @@ v2_homebrew_bound() {
 
 # Native verification is authoritative for the desktop, not just a UI hint.
 v2_verified_selection() {
-    local reviewed selector="$project_root/config/desktop-v2.scene" raw schema='' protocol=--toml-handoff-v1
-    # Receipt schema only routes the command; the native verifier remains
-    # authoritative for the exact bytes, identity and dependency stamps.
+    local reviewed selector="$project_root/config/desktop-v2.scene"
     [[ -f "$selector" && ! -L "$selector" ]] || return 1
-    raw=$(/usr/bin/head -c 16385 "$selector") || return 1
-    if [[ -x /usr/bin/plutil ]]; then
-        schema=$(print -rn -- "$raw" | /usr/bin/plutil -extract schema raw -expect integer -o - - 2>/dev/null) || schema=''
-    fi
-    if [[ -z "$schema" ]]; then
-        # No Configurator Python dependency on the desktop path. Use a bounded
-        # dispatch hint on platforms without plutil; the renderer parses JSON.
-        if [[ "$raw" =~ '(^|[,{])[[:space:]]*"schema"[[:space:]]*:[[:space:]]*4[[:space:]]*[,}]' ]]; then
-            schema=4
-        fi
-    fi
-    [[ "$schema" != 4 ]] || protocol=--toml-handoff-v2
-    reviewed=$("$XPLANET_BIN" "$protocol" verify "$project_root") || return 1
+    reviewed=$("$XPLANET_BIN" --toml-handoff-v2 verify "$project_root") || return 1
     [[ "$reviewed" == "$project_root/"*.toml && "$reviewed" != *[[:cntrl:]]* &&
        -f "$reviewed" && ! -L "$reviewed" && "${reviewed:A}" == "$reviewed" ]] ||
         return 1
