@@ -10,8 +10,6 @@ renderer_numeric_locale() {
     export LC_NUMERIC=C
 }
 
-# Scene helpers contain literal data handling only; legacy mode stays the default.
-source "$script_dir/lib/xplanet/scene.zsh" || return 2
 source "$script_dir/lib/xplanet/lifecycle.zsh" || return 2
 source "$script_dir/lib/xplanet/wallpaper-backends.zsh" || return 2
 source "$script_dir/lib/xplanet/v2-policy.zsh" || return 2
@@ -252,8 +250,6 @@ desktop_watch_config() {
 }
 
 desktop_command() {
-    XPLANET_SCENE_DIRECTORY=''
-    XPLANET_SCENE_TMPDIR=''
     # Never take an experimental transport mode from launchd or a caller.
     # Reviewed scene revisions do not source personal shell definitions.
     unset XPLANET_V2_WARM XPLANET_DESKTOP_TRANSPORT XPLANET_DESKTOP_REFRESH_WATCH
@@ -275,7 +271,6 @@ desktop_command() {
     fi
     [[ ! -e "$project_root/config/desktop-v2.scene" && ! -L "$project_root/config/desktop-v2.scene" ]] ||
         fail "a TOML Configurator scene is selected; restore the v2 configuration or explicitly clear the selection"
-    selected_scene_command && return 0
     load_render_config
     unset XPLANET_V2_WARM XPLANET_V2_REFRESH_WATCH XPLANET_V2_REFRESH_MOTION XPLANET_V2_PLACEMENT XPLANET_V2_CENTER_FIT
     desktop_watch_config
@@ -399,7 +394,7 @@ desktop_trial_displays() (
         fail "the packaged desktop helper cannot preflight native displays; install the paired renderer package; $consequence"
     desktop_configure_helper_transport
     renderer_numeric_locale
-    "$XPLANET_DESKTOP_HELPER" --check-desktop "$XPLANET_BIN" "${XPLANET_SCENE_DIRECTORY:-$project_root}" \
+    "$XPLANET_DESKTOP_HELPER" --check-desktop "$XPLANET_BIN" "$project_root" \
         300 30 1 -- "${desktop_args[@]}" ||
         fail "the scene did not render at native display sizes during preflight; $consequence"
 )
@@ -480,7 +475,7 @@ require_desktop_layer() {
             fail "the $scene_kind scene did not render during preflight; $consequence"
         fi
     elif desktop_needs_map_codec_check; then
-        desktop_map_codec_check "$XPLANET_BIN" "${XPLANET_SCENE_DIRECTORY:-$project_root}" "${desktop_args[@]}" ||
+        desktop_map_codec_check "$XPLANET_BIN" "$project_root" "${desktop_args[@]}" ||
             fail "$REPLY; $consequence"
     fi
 }

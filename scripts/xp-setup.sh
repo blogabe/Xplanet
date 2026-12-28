@@ -11,7 +11,6 @@ if [[ "${1:-}" == --help || "${1:-}" == -h ]]; then
     (( $# == 1 )) || { print -u2 -- 'xp-setup.sh: --help takes no other arguments'; exit 2; }
     cat <<'USAGE'
 Usage: scripts/xplanet.sh setup [--help | --dry-run | --check | --defaults]
-       scripts/xplanet.sh setup --check-handoff DIRECTORY
 
 With no option, prompt before preparing files, live data refresh and optional
 launchd registration. Xplanet and Python 3.11+ must already be available.
@@ -26,7 +25,6 @@ existing directory you choose from your shell's fpath. It never edits dotfiles.
   --check            Check that preparation; 0 ready, 1 preparation needed
   --defaults         Prepare missing files without prompts or live actions.
                      No refresh, job registration, desktop start or completion.
-  --check-handoff DIR Verify a scene review bundle without preparation or jobs
 
 Preparation checks do not establish provider access or live launchd readiness.
 Apply-mode exit codes: 0 completed, 1 failed core steps, 2 invalid/unsafe input
@@ -34,12 +32,6 @@ or ended input, 3 cancelled/stopped. Cancellation after preparation retains it.
 Scene selection and desktop restart are separate explicit operations.
 USAGE
     exit 0
-fi
-
-# Read-only handoff verification returns before any legacy definition or setup work.
-if [[ "${1:-}" == --check-handoff ]]; then
-    (( $# == 2 )) || { print -u2 -- 'xp-setup.sh: --check-handoff requires one directory'; exit 2; }
-    exec "$script_dir/run-configurator" --check-handoff "$2"
 fi
 
 # Launchd plan: inspect every job first, render only missing personal plists

@@ -1088,14 +1088,14 @@ os.execv(git, [git, *args])
         self.change_formula()
         self.publish("advanced.txt", "new\n")
         old_head = self.git(self.root, "rev-parse", "HEAD")
-        selector = self.root / "config/desktop.scene"
+        selector = self.root / "config/desktop-v2.scene"
         selected = "v1 " + "a" * 64 + "\n"
         selector.write_text(selected)
         self.running.write_text(json.dumps(["101"]))
         receipt = self.receipt.read_bytes()
         result = self.update()
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
-        self.assertIn("a Configurator scene is selected", result.stderr)
+        self.assertIn("a TOML Configurator scene is selected", result.stderr)
         self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), old_head)
         self.assertEqual(selector.read_text(), selected)
         self.assertEqual(self.receipt.read_bytes(), receipt)

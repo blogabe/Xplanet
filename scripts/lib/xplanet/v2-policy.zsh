@@ -99,7 +99,7 @@ v2_fresh_checkout() {
     local name
     [[ -d "$project_root/config" && ! -L "$project_root/config" &&
        "${project_root:A}" == "$project_root" ]] || return 1
-    for name in xp.conf xp.def xplanet.toml launcher.toml desktop.scene desktop-v2.scene; do
+    for name in xp.conf xp.def xplanet.toml launcher.toml desktop-v2.scene; do
         [[ ! -e "$project_root/config/$name" && ! -L "$project_root/config/$name" ]] || return 1
     done
     [[ ! -e "$project_root/.state/xplanet/renderer.path" &&
@@ -282,9 +282,7 @@ v2_desktop_command() {
     local at="${1:-}" caller="${2:-desktop}"
     V2_CONFIGURATOR_RECOVERY=false
     V2_CONFIGURATOR_RECOVERY_REASON=""
-    local legacy="$project_root/config/desktop.scene" selector="$project_root/config/desktop-v2.scene"
-    [[ ! -e "$legacy" && ! -L "$legacy" ]] ||
-        fail "legacy Configurator selection (config/desktop.scene) blocks v2. From this checkout, run './scripts/xplanet.sh config --show-selection', then './scripts/xplanet.sh config --use-legacy --expect-selected CURRENT_ID' with the displayed ID. If inspection fails, see docs/launcher-config-migration.md. No selection or desktop job was changed."
+    local selector="$project_root/config/desktop-v2.scene"
     v2_load_policy
     if [[ -e "$selector" || -L "$selector" ]]; then
         XPLANET_BIN=${XPLANET_BIN:A}

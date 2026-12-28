@@ -134,8 +134,6 @@ Workflow notes (macOS)
   setup --dry-run and setup --check inspect directory preparation only.
   setup --defaults prepares files without prompts, refreshes or launchd.
   Xplanet 2 install --defaults also uses that preparation mode.
-  setup --check-handoff DIR checks a scene bundle without preparing files
-  or changing jobs.
 
   Update uses only the current branch's upstream. It refuses tracked changes
   and untracked/ignored collisions, then updates Homebrew tap metadata. It

@@ -335,13 +335,13 @@ class BinaryDiagnosticTests(unittest.IsolatedAsyncioTestCase):
         entry = scripts / "xplanet.sh"
         copy_launcher(entry)
         (self.root / "config").mkdir()
-        (self.root / "config/desktop.scene").write_text("invalid selector\n")
+        (self.root / "config/desktop-v2.scene").write_text("invalid selector\n")
         # A valid fallback executable must never be tried for an invalid selection.
         result = subprocess.run(
             [str(entry), "diagnostics"], capture_output=True, text=True, timeout=5
         )
         self.assertEqual(result.returncode, 2)
-        self.assertIn("no custom configuration fallback", result.stderr)
+        self.assertIn("a TOML Configurator scene is selected", result.stderr)
         self.assertFalse((self.root / diagnostic.CACHE).exists())
 
     @unittest.skipUnless(shutil.which("zsh"), "dependency-free zsh help")

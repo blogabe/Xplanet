@@ -25,16 +25,6 @@ fi
 if [[ -n "${EARTH_MAP_PRE:-}" ]]; then
     select_earth_map || exit $?
 fi
-if [[ -n "${XPLANET_SCENE_DIRECTORY:-}" ]]; then
-    # Current-directory lookup must resolve frozen native resources, not a
-    # colliding checkout file. Writable renderer scratch stays outside revisions.
-    if [[ ! -e "$XPLANET_SCENE_TMPDIR" && ! -L "$XPLANET_SCENE_TMPDIR" ]]; then
-        mkdir -m 700 -- "$XPLANET_SCENE_TMPDIR" || fail "cannot create selected scene scratch directory"
-    fi
-    [[ -d "$XPLANET_SCENE_TMPDIR" && ! -L "$XPLANET_SCENE_TMPDIR" && "${XPLANET_SCENE_TMPDIR:A}" == "$XPLANET_SCENE_TMPDIR" ]] || fail "selected scene scratch directory must be real"
-    cd -- "$XPLANET_SCENE_DIRECTORY" || fail "selected scene revision moved"
-    desktop_args+=(-tmpdir "$XPLANET_SCENE_TMPDIR")
-fi
 desktop_configure_helper_transport
 if [[ -n "${V2_POLICY_BIN:-}" ]]; then
     desktop_status_file "$launched_slot"
@@ -56,5 +46,5 @@ if [[ "$frame_renderer" != "$XPLANET_BIN" ]]; then
     export XPLANET_SANTA_RENDERER="$XPLANET_BIN"
 fi
 # The helper owns pacing, per-frame rendering and the pipe protocol.
-exec "$XPLANET_DESKTOP_HELPER" "$frame_renderer" "${XPLANET_SCENE_DIRECTORY:-$project_root}" \
+exec "$XPLANET_DESKTOP_HELPER" "$frame_renderer" "$project_root" \
     300 120 0 -- "${desktop_args[@]}"

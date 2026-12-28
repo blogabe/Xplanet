@@ -865,7 +865,6 @@ class ManagementTests(Sandbox):
         self.assertNotIn('Configurator cancelled;',output)
         self.assertEqual(self.calls(),[])
 
-
     def test_health_snapshot_is_explicit_cached_and_never_claims_live_or_running_scene(self):
         (self.root/'config').mkdir()
         (self.root/'config/totalmarker.toml').write_text('')
@@ -876,39 +875,6 @@ class ManagementTests(Sandbox):
         self.assertIn('[?] Clouds',output)
         self.assertRegex(output,r'Running scene +\[\?\] Not identified')
         self.assertNotIn('Dashboard pending',output)
-
-    def test_invalid_selection_is_not_silently_presented_as_legacy(self):
-        (self.root/'config').mkdir()
-        (self.root/'config/desktop.scene').write_text('invalid')
-        before=self.snapshot()
-        code,output=self.terminal('q\n')
-        self.assertEqual(code,0,output)
-        self.assertIn('invalid or unavailable selector',output)
-        self.assertNotRegex(output,r'Next start +custom')
-        self.assertEqual(before,self.snapshot())
-        self.assertEqual(self.calls(),[])
-
-    def test_selection_dashboard_binds_metadata_without_certifying_resources(self):
-        import hashlib,plistlib
-        record={'schema':1,'review':{'root':str(self.root),'scene':'config/scenes/my-scene.conf','geometry':'1920x1080'}}
-        raw=plistlib.dumps(record)
-        identity=hashlib.sha256(raw).hexdigest()
-        revision=self.root/'.state/xplanet/scenes'/identity
-        revision.mkdir(parents=True)
-        (revision/'deployment.plist').write_bytes(raw)
-        (self.root/'config').mkdir()
-        (self.root/'config/desktop.scene').write_text('v1 '+identity+'\n')
-        before=self.snapshot()
-        code,output=self.terminal('q\n')
-        self.assertEqual(code,0,output)
-        self.assertRegex(output,r'Next start +my-scene \(1920x1080\); metadata verified, resources unchecked')
-        self.assertRegex(output,r'Running scene +\[\?\] Not identified')
-        self.assertEqual(before,self.snapshot())
-        self.assertEqual(self.calls(),[])
-        (revision/'deployment.plist').write_bytes(raw+b' ')
-        code,output=self.terminal('q\n')
-        self.assertIn('invalid or unavailable selector',output)
-
 
     def test_malformed_health_records_never_become_successful_snapshot(self):
         (self.root/'config').mkdir()
@@ -930,7 +896,6 @@ class ManagementTests(Sandbox):
         self.assertIn('Recorded error log unavailable',output)
         self.assertIn('[!] Status warning; review health details',output)
 
-
     def test_long_completed_result_uses_safe_redraw_instead_of_wrong_cursor_rows(self):
         self.enhanced_terminal()
         self.write_script(self.scripts/'run-configurator','exit 0\n')
@@ -939,7 +904,6 @@ class ManagementTests(Sandbox):
         self.assertGreaterEqual(output.count('Xplanet management'),3)
         self.assertIn('Desktop not restarted.',output)
         self.assertEqual(self.calls(),[])
-
 
     def test_configurator_signal_exit_is_interruption_not_failure_or_rollback(self):
         for status in (129,130,143):

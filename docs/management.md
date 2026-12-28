@@ -580,8 +580,7 @@ can show saved support or capture reported compile-time features and raw `-versi
 output; it cannot recover the original compiler command. Menu entry does not probe the renderer.
 **Custom setup** only counts `xp.def`, `xp.conf`, `earth`, and `totalmarker.toml`;
 “existing” means all four are present, not validated. “Configurator: option 2” points
-to the editor menu entry, not a scene count. The custom configuration is the default
-next-start choice when `config/desktop.scene` is absent.
+to the editor menu entry, not a scene count.
 
 Restart checks registration in the same GUI domain used for start and stop.
 When using the stop-then-start path, restart waits up to five seconds for the

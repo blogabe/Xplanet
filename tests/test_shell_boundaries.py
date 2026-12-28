@@ -82,3 +82,12 @@ class ShellBoundaryTests(Sandbox):
         self.assertEqual(source.read_bytes(),b'owned map fixture')
         self.assertFalse((self.root/'.state/totalmarker/map.lock.d').exists())
         self.assertEqual((startup/'loaded').read_text(),'loaded\nloaded\n')
+
+    def test_renderer_uses_the_c_numeric_locale_only(self):
+        root=Path(__file__).resolve().parents[1]
+        code=('source "$1"; renderer_numeric_locale; '
+              'print -r -- "${LC_ALL-unset}|$LC_NUMERIC|$LC_MESSAGES|$LC_CTYPE"')
+        result=subprocess.run(['/bin/zsh','-f','-c',code,'audit',str(root/'scripts/lib/xplanet/display.zsh')],
+                              env={**os.environ,'LC_ALL':'C','LC_NUMERIC':'de_DE.UTF-8'},
+                              capture_output=True,text=True,check=True)
+        self.assertEqual(result.stdout.strip(),'unset|C|C|C')

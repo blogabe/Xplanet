@@ -14,27 +14,6 @@ management_selection_facts() {
         return 0
     fi
     management_selection='custom configuration (xp.def / xp.conf)'
-    local selector="$project_root/config/desktop.scene" description
-    [[ -e "$selector" || -L "$selector" ]] || return 0
-    # Lifecycle validation stays authoritative. Inspect only bounded, hash-bound
-    # deployment metadata here; do not scan textures or claim actual runtime use.
-    description=$(
-        load_helpers scene
-        scene_revision_id || exit 1
-        local identity="$REPLY" manifest="$project_root/.state/xplanet/scenes/$REPLY/deployment.plist" scene dimensions
-        scene_hash "$manifest" "$identity" 262144
-        [[ "$(/usr/bin/plutil -extract schema raw -expect integer -o - "$manifest")" == 1 ]] || exit 1
-        [[ "$(/usr/bin/plutil -extract review.root raw -expect string -o - "$manifest")" == "$project_root" ]] || exit 1
-        scene=$(/usr/bin/plutil -extract review.scene raw -expect string -o - "$manifest") || exit 1
-        dimensions=$(/usr/bin/plutil -extract review.geometry raw -expect string -o - "$manifest") || exit 1
-        [[ "$scene" =~ '^config/scenes/[A-Za-z0-9][A-Za-z0-9_.-]{0,95}\.conf$' && "$dimensions" =~ '^[0-9]{1,5}x[0-9]{1,5}$' ]] || exit 1
-        scene_hash "$manifest" "$identity" 262144
-        scene_revision_id && [[ "$REPLY" == "$identity" ]] || exit 1
-        print -r -- "${scene:t:r} ($dimensions); metadata verified, resources unchecked"
-    ) 2>/dev/null
-    if [[ $? == 0 && -n "$description" ]]; then management_selection="$description"
-    else management_selection='invalid or unavailable selector; inspect before starting'
-    fi
 }
 
 # A private job group bounds UI latency, including interpreter discovery. Only

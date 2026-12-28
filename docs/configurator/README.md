@@ -15,5 +15,4 @@ selecting a TOML scene, and restarting the desktop are separate actions.
 - [Architecture](architecture.md) and [renderer support diagnostics](diagnostics.md)
 
 See [management](../management.md) for installation, schedules, and desktop
-lifecycle. The [legacy launcher review commands](apply-design.md) remain
-available for existing 1.6.2 setups; they do not launch an editor.
+lifecycle.

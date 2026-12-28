@@ -2,8 +2,6 @@
 from .run_core import suite as core_suite,run
 
 MACOS_MODULES = {
-    'tests.configurator.test_handoff_shell',
-    'tests.configurator.test_scene_desktop',
     'tests.configurator.test_toml_handoff',
     'tests.test_bootstrap',
     'tests.test_build_options',
