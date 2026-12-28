@@ -502,7 +502,7 @@ if False:""")
 
         binding = self.root / '.state/xplanet/renderer.path'
         binding.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        keg = self.base / 'opt/xplanet2-cspice'
+        keg = self.base / 'opt/xplanet2'
         keg.parent.mkdir()
         keg.symlink_to(self.base / 'missing-cellar-keg')
         binding.write_text(str(keg / 'bin/xplanet2') + '\n')
