@@ -91,7 +91,20 @@ changed bytes. Keep the final checksum receipt outside the artifacts it
 identifies: record it in the published release notes or a separate
 qualification record on the repository's default branch.
 
-Records for releases up to 2.2.4, with their commit pins, checksums and tested
-platforms, and the manual checklist for the C/C++ 1.6 path are in the
-[previous version of this page](https://github.com/blogabe/Xplanet/blob/8d3016d630ea62fd6d0a084244063b4283a5b438/docs/release-verification.md#qualification-record).
-From 2.2.5 on, this page keeps only the latest release's record.
+#### Archived records
+
+Each link opens the record at a fixed commit, with its commit pins, checksums,
+tested platforms and limits. Those records do not change.
+
+- [2.2.4](https://github.com/blogabe/Xplanet/blob/8d3016d630ea62fd6d0a084244063b4283a5b438/docs/release-verification.md#published-224)
+- [2.2.3](https://github.com/blogabe/Xplanet/blob/8d3016d630ea62fd6d0a084244063b4283a5b438/docs/release-verification.md#published-223)
+- [Configurator stabilization check, 7 December 2026](https://github.com/blogabe/Xplanet/blob/8d3016d630ea62fd6d0a084244063b4283a5b438/docs/release-verification.md#configurator-stabilization-check-2026-12-07)
+- [2.2.2](https://github.com/blogabe/Xplanet/blob/8d3016d630ea62fd6d0a084244063b4283a5b438/docs/release-verification.md#published-222)
+- [2.2.1](https://github.com/blogabe/Xplanet/blob/8d3016d630ea62fd6d0a084244063b4283a5b438/docs/release-verification.md#published-221)
+- [2.1.0, 2.1.5 and 2.2.0](https://github.com/blogabe/Xplanet/blob/8d3016d630ea62fd6d0a084244063b4283a5b438/docs/release-verification.md#published-21x-and-220)
+- [2.0.2](https://github.com/blogabe/Xplanet/blob/8d3016d630ea62fd6d0a084244063b4283a5b438/docs/release-verification.md#published-202-identity)
+- [2.0.2 rehearsal, not the published package](https://github.com/blogabe/Xplanet/blob/8d3016d630ea62fd6d0a084244063b4283a5b438/docs/release-verification.md#historical-rehearsal-not-the-published-package)
+- [C/C++ 1.6 manual checklist, with install, refresh and upgrade cases](https://github.com/blogabe/Xplanet/blob/8d3016d630ea62fd6d0a084244063b4283a5b438/docs/release-verification.md#legacy-16-verification-reference)
+
+When adding the record of a new release, link the one it replaces here at a
+fixed commit.
