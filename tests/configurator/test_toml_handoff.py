@@ -255,7 +255,7 @@ sys.exit(1)
     async def test_managed_declared_output_and_alias_are_not_static_trust(self):
         config = self.root / "config/totalmarker.toml"
         config.write_text(
-            '[cloud]\nprovider="custom"\nurl="https://cloud.example.invalid/map.jpg"\n[quake]\noutput="markers/custom-producer"\n'
+            '[cloud]\nprovider="custom"\ncustom.url_template="https://cloud.example.invalid/map.jpg"\n[quake]\noutput="markers/custom-producer"\n'
         )
         path = self.root / "markers/custom-producer"
         path.write_text('1 2 ""\n')
