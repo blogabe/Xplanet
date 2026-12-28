@@ -635,7 +635,9 @@ if a[0] in ('--toml-handoff-v1','--toml-handoff-v2') and a[1]=='verify':
         (self.config / "launcher.toml").unlink()
         self.selector.symlink_to("not-present")
         for command in ("preview", "render", "start"):
-            self.assertIn("no Xplanet 2 configuration in this checkout", self.call(command, status=2))
+            self.assertIn(
+                "no Xplanet 2 configuration in this checkout", self.call(command, status=2)
+            )
 
     def test_foreground_worker_passes_reviewed_toml_to_packaged_presenter_entry(self):
         presenter = self.root / "xplanet-desktop"
