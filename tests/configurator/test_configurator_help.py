@@ -4,7 +4,9 @@ from pathlib import Path
 import contextlib, io, os, shutil, subprocess, sys, tempfile, unittest
 from unittest.mock import patch
 from configurator.guide import read_guide, LIMIT
-from configurator.model import ROOT
+
+
+ROOT = Path(__file__).resolve().parents[2]
 
 
 class GuideTests(unittest.TestCase):

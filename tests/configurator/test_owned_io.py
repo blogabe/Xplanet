@@ -106,24 +106,26 @@ class WorkspaceCleanupTests(unittest.IsolatedAsyncioTestCase):
     async def test_async_close_reaps_renderer_before_removing_temporary_workspace(self):
         import os, sys, tempfile
         from pathlib import Path
+        from configurator.resources import BoundedLog
         from configurator.workspace import Workspace
-        from configurator.model import View
 
         with tempfile.TemporaryDirectory() as directory:
             binary = Path(directory) / "renderer"
             binary.write_text(
                 "#!"
                 + sys.executable
-                + '\nimport pathlib,signal,sys,time\nsignal.signal(signal.SIGTERM,signal.SIG_IGN)\npathlib.Path(sys.argv[sys.argv.index("-output")+1]).with_name("ready").write_text("ready")\ntime.sleep(30)\n'
+                + '\nimport pathlib,signal,time\nsignal.signal(signal.SIGTERM,signal.SIG_IGN)\npathlib.Path("ready").write_text("ready")\ntime.sleep(30)\n'
             )
             binary.chmod(0o700)
             workspace = Workspace()
             root = workspace.root
-            task = asyncio.create_task(workspace.preview(View(), str(binary), timeout=20))
+            task = asyncio.create_task(
+                workspace._run_child([str(binary)], root, dict(os.environ), BoundedLog(), 20)
+            )
             try:
 
                 async def ready():
-                    while not list(root.glob("preview-*/ready")):
+                    while not (root / "ready").exists():
                         await asyncio.sleep(0.005)
 
                 await asyncio.wait_for(ready(), 5)

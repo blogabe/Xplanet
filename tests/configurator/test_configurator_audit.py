@@ -4,8 +4,9 @@ from pathlib import Path
 import os, pty, shutil, tempfile, unittest
 from unittest.mock import patch
 from configurator.fileio import OwnedFiles, new_directory
-from configurator.model import ROOT
 from configurator.runtime import ready, lock_digest
+
+ROOT = Path(__file__).resolve().parents[2]
 
 
 class PreservationTests(unittest.TestCase):

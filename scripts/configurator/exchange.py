@@ -3,14 +3,12 @@
 import hashlib
 import io
 import json
-import os
 from pathlib import Path
 import stat
 import struct
 import zipfile
 
 from .png import normalize_png
-from .fileio import fingerprint
 
 LIMIT = 20 * 1024 * 1024
 PREVIEW_LIMIT = 16 * 1024 * 1024
@@ -27,37 +25,6 @@ def encode(value):
     return (
         json.dumps(value, sort_keys=True, indent=2, ensure_ascii=True, allow_nan=False) + "\n"
     ).encode()
-
-
-def read_file(source, limit):
-    path = Path(source).expanduser()
-    if (
-        not path.is_absolute()
-        or path != path.resolve()
-        or any(not c.isprintable() for c in str(path))
-    ):
-        raise ValueError("Choose an absolute regular file without symlink components.")
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    try:
-        before = os.fstat(fd)
-        if not stat.S_ISREG(before.st_mode) or before.st_size > limit:
-            raise ValueError("Exchange input is not a bounded regular file.")
-        chunks = []
-        count = 0
-        while chunk := os.read(fd, min(65536, limit + 1 - count)):
-            count += len(chunk)
-            if count > limit:
-                raise ValueError("Exchange input exceeds its size bound.")
-            chunks.append(chunk)
-        if (
-            fingerprint(before) != fingerprint(os.fstat(fd))
-            or fingerprint(before) != fingerprint(os.stat(path, follow_symlinks=False))
-            or path != path.resolve()
-        ):
-            raise ValueError("Exchange input changed while reading.")
-        return b"".join(chunks)
-    finally:
-        os.close(fd)
 
 
 def preview_bytes(raw):
