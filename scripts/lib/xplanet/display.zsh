@@ -259,6 +259,7 @@ desktop_command() {
     unset XPLANET_V2_WARM XPLANET_DESKTOP_TRANSPORT XPLANET_DESKTOP_REFRESH_WATCH
     unset XPLANET_V2_REFRESH_WATCH XPLANET_V2_REFRESH_MOTION XPLANET_V2_PLACEMENT
     unset XPLANET_V2_CENTER_FIT XPLANET_V2_STATUS_PATH XPLANET_V2_REVIEW_ROOT XPLANET_V2_HANDOFF_TOKEN
+    unset XPLANET_PREPARED_MAP_CACHE_DIR
     V2_PLACEMENT='' V2_PLACEMENT_CANVAS=''
     V2_FIT='' V2_FIT_CANVAS=''
     XPLANET_DESKTOP_TRANSPORT=one-shot
@@ -374,6 +375,21 @@ desktop_configure_helper_transport() {
     elif [[ -n "${V2_FIT:-}" ]]; then
         export XPLANET_V2_CENTER_FIT="$V2_FIT_CANVAS"
     fi
+    desktop_map_cache
+}
+
+# Let ordinary one-shot TOML frames reuse exact reduced relief maps (renderer
+# 2.2.5+; older renderers ignore this). The renderer verifies every entry and
+# falls back to the original map, so an unusable directory only costs speed.
+# A file in its place keeps the cache off.
+desktop_map_cache() {
+    unset XPLANET_PREPARED_MAP_CACHE_DIR
+    [[ -n "${V2_POLICY_BIN:-}" && -z "${V2_REVIEW_ROOT:-}${V2_REACTIVE:-}${XPLANET_V2_WARM:-}" &&
+       "${HOME:-}" == /* && -d "$HOME/Library/Caches" ]] || return 0
+    local directory="$HOME/Library/Caches/xplanet/prepared-maps"
+    [[ -e "$directory" || -L "$directory" ]] || mkdir -p -m 700 -- "$directory" 2>/dev/null || return 0
+    [[ -d "$directory" && ! -L "$directory" && -O "$directory" ]] || return 0
+    export XPLANET_PREPARED_MAP_CACHE_DIR="$directory"
 }
 
 # The presenter reports the executable it was handed, which may be the

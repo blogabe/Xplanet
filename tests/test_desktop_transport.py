@@ -31,6 +31,7 @@ class DesktopTransportTests(unittest.TestCase):
             "'motion': os.environ.get('XPLANET_V2_REFRESH_MOTION'), "
             "'placement': os.environ.get('XPLANET_V2_PLACEMENT'), "
             "'fit': os.environ.get('XPLANET_V2_CENTER_FIT'), "
+            "'map_cache': os.environ.get('XPLANET_PREPARED_MAP_CACHE_DIR'), "
             "'definition_entry': os.environ.get('XPLANET_DESKTOP_TRANSPORT')}) + '\\n')\n"
             "if sys.argv[1:] == ['--capabilities']:\n"
             "    print(os.environ.get('MOCK_HELPER_CAPABILITIES', ''))\n"
@@ -677,6 +678,53 @@ desktop_trial_frame 1 "$2"
         self.assertIn("does not support desktop placement", result.stderr)
         self.assertEqual([row["args"] for row in self.records()], [["--capabilities"]])
         self.assertNotIn("--scene-size", [row[0] for row in self.v2_argv()])
+
+    def test_map_cache_is_private_and_only_for_one_shot_toml_frames(self):
+        inherited = {"XPLANET_PREPARED_MAP_CACHE_DIR": str(self.root)}
+        caches = self.fixture.base / "Library/Caches"
+        cache = caches / "xplanet/prepared-maps"
+
+        def launch(rows=None):
+            self.log.unlink(missing_ok=True)
+            settings = {"MOCK_V2_ROWS": rows} if rows else {}
+            result = self.foreground(**inherited, **settings)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return self.records()[-1]["map_cache"]
+
+        # The legacy renderer path never opts in, even through its caller.
+        caches.mkdir(parents=True, exist_ok=True)
+        self.assertIsNone(launch())
+        self.assertFalse(cache.exists())
+
+        one_shot = "scene\tconfig/xplanet.toml\nlive\ttrue\ntransport\tone-shot\n"
+        self.prepare_v2(one_shot)
+        (self.root / "config/launcher.toml").write_text("fixture")
+        (self.root / "config/xplanet.toml").write_text("fixture")
+        for rows in (
+            one_shot.replace("one-shot", "warm-png"),
+            one_shot + "reactive\tpolicy.toml\n",
+        ):
+            with self.subTest(rows=rows):
+                (self.root / "policy.toml").write_text("fixture")
+                self.assertIsNone(launch(rows))
+                self.assertFalse(cache.exists())
+
+        self.assertEqual(launch(), str(cache))
+        self.assertEqual(cache.stat().st_mode & 0o777, 0o700)
+        self.assertEqual(launch(), str(cache))
+
+        # A file in its place is the documented off switch; links are refused.
+        cache.rmdir()
+        cache.touch()
+        self.assertIsNone(launch())
+        cache.unlink()
+        cache.symlink_to(self.root, target_is_directory=True)
+        self.assertIsNone(launch())
+        cache.unlink()
+        cache.parent.rmdir()
+        caches.rmdir()
+        self.assertIsNone(launch())
+        self.assertFalse(caches.exists())
 
     def test_center_fit_uses_authored_dimensions_and_disables_warm_transport(self):
         rows = "scene\tconfig/xplanet.toml\nlive\ttrue\nfit\tcontain\ntransport\twarm-rgbx\n"

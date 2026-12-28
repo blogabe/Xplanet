@@ -513,6 +513,20 @@ wallpaper setter deliberately, invoke the renderer directly (for example,
 equivalent on a renderer that supports it). These commands can create macOS
 wallpaper cache entries. The managed desktop no longer uses those setters.
 
+### Prepared map cache
+
+On macOS, the desktop keeps an exact copy of a large grayscale relief map at
+the size it draws, so later refreshes skip decoding the original. This needs
+renderer 2.2.5 or later and an ordinary one-shot TOML scene; reviewed,
+reactive, and warm sessions do not use it. The renderer still reads and checks
+the original map each time, so pixels do not change and an edited map is
+picked up on the next refresh.
+
+The cache is in `~/Library/Caches/xplanet/prepared-maps`. It is usually about
+15 MB with the bundled maps and at most about 85 MB, plus temporary files. To
+clear it, `stop` the desktop, delete that folder, and `start` again. To keep it
+off, put an empty file named `prepared-maps` in its place.
+
 ## Renderer troubleshooting
 
 For suspected build/support problems, use `scripts/xplanet.sh diagnostics` explicitly;
