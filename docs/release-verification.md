@@ -63,8 +63,10 @@ with no personal configuration. Do not run these checks on a working desktop.
 6. **Mix old and new versions.** Run the previous and new launcher with the
    previous and new renderer, all four pairs, and upgrade in both orders.
    In each pair, use Configurator preview and Apply, and check saved receipts
-   made by the old and the new version. A refusal must say what to do and leave
-   the running desktop alone. This is a release blocker.
+   made by the old and the new version. Scenes and saved receipts that already
+   exist must keep working in all four pairs. Only a new feature that the older
+   side does not support may be refused; the refusal must say what to do and
+   leave the running desktop alone. This is a release blocker.
 
 ### Complete Xplanet archive gate
 
