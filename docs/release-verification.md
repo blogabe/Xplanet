@@ -13,7 +13,9 @@ with no personal configuration. Do not run these checks on a working desktop.
    When published, verify that both tags resolve to their recorded commits.
    Download every named release asset anonymously and
    check it against `SHA256SUMS`. GitHub's generated source snapshot is not the
-   assembled source archive.
+   assembled source archive. Record the commits, their trees, and the SHA-256 of
+   every final file before testing, then publish those same tested bytes. A
+   development build or a rebuilt package does not count.
 2. **Check what the packages actually contain.** Verify the tap's formula pin
    and the exact renderer/presenter versions. Check packaged notices, data hashes,
    source/build instructions and any declared native dependency floor. Run the
@@ -27,7 +29,9 @@ with no personal configuration. Do not run these checks on a working desktop.
    install of `blogabe/xplanet/xplanet2`, including `brew test`.
    Test updates from both historical 2.2.0 formula names without auto-cleanup:
    the canonical upgrade and the explicit switch from the retired formula.
-   Confirm the new binding and keep the previous keg intact. An unpublished
+   Confirm the new binding and keep the previous keg intact. Also upgrade from the
+   release before this one, then roll back to it and render with its dependencies
+   intact. Keep that release's downloads and tap path available. An unpublished
    rehearsal may use an isolated tap and a local source URL for the exact
    pinned archive. Repeat the download check after
    publication. The Homebrew formulas require macOS 15 or later on Apple silicon;
@@ -43,6 +47,12 @@ with no personal configuration. Do not run these checks on a working desktop.
    backing scale. Verify that a clean v2 checkout ships no legacy setup
    templates and refuses a fresh legacy install before invoking Homebrew.
    Verify rollback from a separate, configured 1.6.2 checkout.
+   Log out and back in, and confirm that the desktop returns. Change a scratch
+   monthly-map link and confirm that the next start or restart uses the new month.
+   For the [prepared map cache](management.md), compare exact
+   pixels with the cache off, on a miss, and on a hit, using the installed old and new
+   presenters and the Santa and meteor wrapper. Confirm that its off switch
+   still holds after a restart and a real login.
 5. **Run each advertised binary on its own target.** Check version and
    architecture, a bare invocation and an authored render. Record installed
    stock checks and whether the loader and OS accept the binary as downloaded.
@@ -50,6 +60,13 @@ with no personal configuration. Do not run these checks on a working desktop.
    language runtime, OS minimum, download warnings and managed desktop status
    are separate claims. Windows and Linux rendering does not imply that the
    launcher manages those desktops.
+6. **Mix old and new versions.** Run the previous and new launcher with the
+   previous and new renderer, all four pairs, and upgrade in both orders.
+   In each pair, use Configurator preview and Apply, and check saved receipts
+   made by the old and the new version. Scenes and saved receipts that already
+   exist must keep working in all four pairs. Only a new feature that the older
+   side does not support may be refused; the refusal must say what to do and
+   leave the running desktop alone. This is a release blocker.
 
 ### Complete Xplanet archive gate
 
