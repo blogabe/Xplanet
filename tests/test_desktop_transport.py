@@ -208,6 +208,16 @@ class DesktopTransportTests(unittest.TestCase):
         self.assertIn("using the fixed refresh interval", old.stderr)
         self.assertIsNone(self.records()[-1]["watch"])
 
+    def test_launcher_toml_watch_entries_reach_the_helper_one_per_line(self):
+        self.prepare_v2(
+            "scene\tconfig/xplanet.toml\nlive\ttrue\ntransport\tone-shot\n"
+            "watch\timages/earth.png\nwatch\timages/cloud.jpg\n"
+        )
+        (self.root / "config/xplanet.toml").write_text("fixture")
+        result = self.foreground(MOCK_HELPER_CAPABILITIES="Asset refresh watch: 1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.records()[-1]["watch"], "images/earth.png\nimages/cloud.jpg")
+
     def test_unsafe_watch_is_refused_before_the_helper_is_run(self):
         folder = self.root / "images"
         folder.mkdir(exist_ok=True)

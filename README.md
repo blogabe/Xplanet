@@ -1,4 +1,4 @@
-# Xplanet 2.2.4
+# Xplanet 2
 
 Render Earth, planets, and moons, explore scenes in the Configurator, or keep a
 live Earth view on your desktop. This repository provides the launcher, maps,

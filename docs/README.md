@@ -8,6 +8,7 @@
 - [Python runtime](python-runtime.md): explicit Homebrew/uv interpreter selection
 - [Optional ISS and solar-eclipse overlays](management.md#optional-iss-and-solar-eclipse-overlays): enable, refresh, and draw the native Earth overlays
 - [Meteor showers](meteor-showers.md): optional offline Earth overlay
+- [Santa overlay](technical-notes.md#santa-overlay): optional, December 24-25
 - [Installed satellite icons](installed-satellite-icons.md): explicit local import with source receipts
 - [Resources and prerequisites](resources.md): installed data, project assets, lookup, and optional features
 - [TotalMarker template](../config/totalmarker.example.toml) and [cloud provider selection](management.md#choose-a-cloud-provider)
