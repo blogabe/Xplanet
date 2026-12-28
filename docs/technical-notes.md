@@ -367,16 +367,7 @@ An omitted provider in an existing configuration still means CAP. An explicit
 `enabled = false` and the original unconfigured CAP placeholder both skip
 provider requests. Neither official endpoint is guaranteed to be available.
 
-
 Unexpected TotalMarker failures retain the generic JSON error and exit status 2.
 Standard error additionally identifies the exception category and a project-relative
 Python source location when available. It omits exception messages, locals, raw
 tracebacks, URLs, and absolute host paths; keep the short diagnostic with a bug report.
-
-
-## Retired Santa stub
-
-The retired `run-totalmarker santa` feed command had no live provider.
-Older configuration keys and saved records are still read for compatibility;
-a valid pending journal from an older install can still complete recovery.
-The upgrade does not delete saved markers, state, or settings.

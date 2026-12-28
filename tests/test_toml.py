@@ -118,7 +118,7 @@ hours = 72
         self.assertEqual(settings.state, ".state/totalmarker/state.json")
         self.assertEqual(settings.lock, ".state/totalmarker/job.lock")
         self.assertEqual(settings.journal, ".state/totalmarker/pending.json")
-        for section in ("quake", "volcano", "storm", "norad", "eclipse", "santa"):
+        for section in ("quake", "volcano", "storm", "norad", "eclipse"):
             self.assertEqual(getattr(settings, section).journal,
                              f".state/totalmarker/{section}-pending.json")
         path.write_text('[paths]\njournal=".state/totalmarker/custom.json"\nstate=".state/totalmarker/custom-state.json"\nlock=".state/totalmarker/custom.lock"\n'
@@ -177,8 +177,6 @@ hours = 72
         self.assertNotIn("santa", document)
         (self.root / "example.toml").write_bytes(raw)
         settings = load(self.fs, "example.toml")
-        self.assertFalse(settings.santa.enabled)
-        self.assertEqual(settings.santa.freshness_seconds, 0)
         self.assertEqual(settings.quake.minimum, 6)
         self.assertEqual((settings.quake.pixel_min, settings.quake.pixel_max),
                          (None, None))
@@ -205,9 +203,7 @@ hours = 72
                 documented.add(f"{section}.{match[1]}")
         runtime_only = {key for key in TOML_KEYS if key.endswith(
             (".journal", ".max_bytes", ".group_max_bytes")
-        )} | {"paths.state", "paths.lock"} | {
-            key for key in TOML_KEYS if key.startswith("santa.")
-        }
+        )} | {"paths.state", "paths.lock"}
         self.assertFalse(runtime_only & documented)
         self.assertFalse(set(TOML_KEYS) - runtime_only - documented)
 

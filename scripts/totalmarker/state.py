@@ -9,9 +9,8 @@ import math
 import re
 
 from .diagnostics import PRODUCTS, validate as validate_diagnostics
-from .errors import FeedError, StorageError
+from .errors import StorageError
 from .labels import write_labels
-from .santa_model import snapshot_from_record
 
 
 def json_bytes(value):
@@ -273,29 +272,6 @@ def validate_state(value):
     _validate_storm_state(value["products"].get("storm", {}))
     _validate_norad_state(value["products"].get("norad", {}))
     _validate_eclipse_state(value["products"].get("eclipse", {}))
-    santa = value["products"].get("santa", {})
-    if not isinstance(santa, dict):
-        raise StorageError("Invalid Santa state")
-    for key in ("installed_at", "successful_at", "checked_at", "fetched_at"):
-        number = santa.get(key)
-        if number is not None and (isinstance(number, bool)
-                or not isinstance(number, (int, float)) or not 0 <= number <= 32503680000
-                or not math.isfinite(number)):
-            raise StorageError("Invalid Santa state timestamp")
-    digest = santa.get("marker_sha256")
-    if digest is not None and (not isinstance(digest, str)
-            or not re.fullmatch("[0-9a-f]{64}", digest)):
-        raise StorageError("Invalid Santa marker digest")
-    if santa.get("stale") is not None and not isinstance(santa["stale"], bool):
-        raise StorageError("Invalid Santa stale state")
-    count = santa.get("count")
-    if count is not None and (type(count) is not int or count not in {0, 1}):
-        raise StorageError("Invalid Santa marker count")
-    if santa.get("last_good") is not None:
-        try:
-            snapshot_from_record(santa["last_good"])
-        except FeedError:
-            raise StorageError("Invalid saved Santa snapshot") from None
     return value
 
 
@@ -391,7 +367,7 @@ class MarkerPublisher:
 
     def __init__(self, fs, settings, product="volcano", *, now=None):
         self.now = now
-        if product not in {"volcano", "quake", "santa"}:
+        if product not in {"volcano", "quake"}:
             raise StorageError("Unsupported marker product")
         self.fs, self.settings, self.product = fs, settings, product
 
@@ -663,9 +639,8 @@ def recover_pending(fs, settings):
     storm_pending = fs.read(settings.storm.journal, 4 * 1024 * 1024) is not None
     norad_pending = fs.read(settings.norad.journal, 4 * 1024 * 1024) is not None
     eclipse_pending = fs.read(settings.eclipse.journal, 4 * 1024 * 1024) is not None
-    santa_pending = fs.read(settings.santa.journal, 2 * 1024 * 1024) is not None
     if sum([cloud_pending, volcano_pending, quake_pending, storm_pending,
-            norad_pending, eclipse_pending, santa_pending]) > 1:
+            norad_pending, eclipse_pending]) > 1:
         raise StorageError("Multiple pending product journals require explicit inspection; preserve all journals before recovery")
     if cloud_pending:
         Publisher(fs, settings).recover()
@@ -683,5 +658,3 @@ def recover_pending(fs, settings):
         PairPublisher(fs, settings, "eclipse", settings.eclipse.marker,
                       settings.eclipse.arc, "marker_sha256",
                       "arc_sha256").recover()
-    if santa_pending:
-        MarkerPublisher(fs, settings, "santa").recover()

@@ -115,7 +115,6 @@ class Settings:
     norad: "NoradOptions" = field(default_factory=lambda: NoradOptions())
     eclipse: "EclipseOptions" = field(default_factory=lambda: EclipseOptions())
     aurora: "AuroraOptions" = field(default_factory=lambda: AuroraOptions())
-    santa: "SantaOptions" = field(default_factory=lambda: SantaOptions())
     meteor: "MeteorOptions" = field(default_factory=lambda: MeteorOptions())
     unrelated: dict = field(default_factory=dict, repr=False)
     deferred_settings: dict = field(default_factory=dict, repr=False)
@@ -273,16 +272,6 @@ class EclipseOptions:
 
 
 @dataclass(frozen=True)
-class SantaOptions:
-    """Compatibility paths and validation for retired Santa records."""
-
-    enabled: bool = False
-    marker: str = "markers/santa"
-    journal: str = ".state/totalmarker/santa-pending.json"
-    freshness_seconds: int = 0  # A real provider's documented limit is required.
-
-
-@dataclass(frozen=True)
 class MeteorOptions:
     enabled: bool = False
     marker: str = "markers/meteor"
@@ -402,10 +391,6 @@ TOML_KEYS = {
     "eclipse.edge_color": "EclipseEdgeColor",
     "eclipse.center_color": "EclipseCenterColor",
     "eclipse.notice_color": "EclipseNoticeColor",
-    "santa.enabled": "SantaEnabled",
-    "santa.output": "SantaOutput",
-    "santa.journal": "SantaJournalFile",
-    "santa.freshness_seconds": "SantaFreshnessSeconds",
 }
 # Durations are written in the unit their name ends with and kept in seconds.
 TOML_DURATION_SCALES = {
@@ -418,17 +403,12 @@ TOML_DURATION_SCALES = {
 def _scalar(value, canonical):
     if canonical.lower() in {"labelonoff", "volcanoenabled", "volcanonameonoff", "stormnameonoff",
                              "stormtrackonoff", "noradenabled", "eclipseenabled",
-                             "eclipsenoticeenabled", "santaenabled", "auroraenabled",
+                             "eclipsenoticeenabled", "auroraenabled",
                              "quakeclustersenabled", "meteorshowersenabled"} and isinstance(value, bool):
         return "On" if value else "Off"
     if not isinstance(value, (str, int, float, bool)):
         raise ConfigError("A supported configuration setting must be a scalar")
     return str(value).strip()
-
-
-def is_offline_santa_table(value):
-    """Distinguish the one-switch overlay from the historical feed table."""
-    return isinstance(value, dict) and value.keys() <= {"enabled"}
 
 
 def _toml_values(raw):
@@ -452,15 +432,15 @@ def _toml_values(raw):
                 if not isinstance(value, list):
                     raise ConfigError("NORAD groups and profiles must be TOML arrays of tables")
                 values[dotted.replace(".", "")] = value
-            elif dotted == "santa" and is_offline_santa_table(value):
-                if type(value.get("enabled", False)) is not bool:
+            elif dotted == "santa.enabled":
+                # The desktop overlay reads this switch; only its type is checked here.
+                if type(value) is not bool:
                     raise ConfigError("Native TOML setting santa.enabled has the wrong type")
-                # The desktop reads this switch; it is not the legacy feed.
             elif dotted in TOML_KEYS:
                 canonical = TOML_KEYS[dotted]
                 if dotted in {"labels.enabled", "volcano.enabled", "volcano.name_enabled",
                               "storm.name_enabled", "storm.track_enabled",
-                              "norad.enabled", "eclipse.enabled", "santa.enabled",
+                              "norad.enabled", "eclipse.enabled",
                               "eclipse.notice_enabled", "aurora.enabled",
                               "quake.clusters_enabled", "meteor_showers.enabled"}:
                     valid_type = isinstance(value, bool)
@@ -479,8 +459,7 @@ def _toml_values(raw):
                         "NoradMaxBytes", "NoradMaxAgeSeconds", "NoradGroupMaxBytes",
                         "LabelWarningNorad",
                         "EclipseCheckIntervalSeconds", "EclipseTimeoutSeconds",
-                        "EclipseMaxBytes", "EclipseNotifyHours",
-                        "SantaFreshnessSeconds"}:
+                        "EclipseMaxBytes", "EclipseNotifyHours"}:
                     valid_type = isinstance(value, int) and not isinstance(value, bool)
                 elif canonical in {"QuakePixelMax", "QuakePixelMin", "QuakePixelFactor", "QuakeMinimumSize"}:
                     valid_type = (isinstance(value, (int, float)) and not isinstance(value, bool)
@@ -973,16 +952,6 @@ def load_bytes(fs, raw, path):
     if meteor_enabled not in {"on", "off"}:
         raise ConfigError("MeteorShowersEnabled must be On or Off")
     meteor = MeteorOptions(enabled=meteor_enabled == "on")
-    santa_enabled = get("SantaEnabled", "Off").lower()
-    if santa_enabled not in {"on", "off"}:
-        raise ConfigError("SantaEnabled must be On or Off")
-    santa = SantaOptions(
-        enabled=santa_enabled == "on",
-        marker=get("SantaOutput") or SantaOptions.marker,
-        journal=get("SantaJournalFile") or SantaOptions.journal,
-        freshness_seconds=number("SantaFreshnessSeconds", 0, maximum=24 * 3600))
-    if santa.enabled and santa.freshness_seconds == 0:
-        raise ConfigError("Enabled Santa requires a documented freshness interval")
     aurora_enabled = get("AuroraEnabled", "Off").lower()
     if aurora_enabled not in {"on", "off"}:
         raise ConfigError("AuroraEnabled must be On or Off")
@@ -993,7 +962,7 @@ def load_bytes(fs, raw, path):
                 quake.marker, quake.journal, storm.marker, storm.arc,
                 storm.journal, norad.satellite, norad.satellite + ".tle",
                 norad.journal, eclipse.marker, eclipse.arc,
-                eclipse.journal, santa.marker, santa.journal, meteor.state,
+                eclipse.journal, meteor.state,
                 meteor.journal] if value]
     if meteor.enabled:
         outputs.extend((meteor.marker, meteor.arc))
@@ -1029,5 +998,5 @@ def load_bytes(fs, raw, path):
                          maximum=128 * 1024 * 1024),
         warning=number("LabelWarningCloud", 21600), colors=colors,
         labels_enabled=enabled == "on", volcano=volcano, quake=quake, storm=storm,
-        norad=norad, eclipse=eclipse, santa=santa, aurora=aurora, meteor=meteor,
+        norad=norad, eclipse=eclipse, aurora=aurora, meteor=meteor,
         unrelated=values, deferred_settings=deferred, compact_labels=compact_labels)
