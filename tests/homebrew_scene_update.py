@@ -130,6 +130,14 @@ class Rehearsal:
             )
         ]
         self.before = self.snapshot()
+        # Another checkout's reference, without a final newline.
+        self.other = self.work / "another-checkout.scene"
+        self.other.touch()
+        (self.old / ".keepme").write_text(str(self.other))
+
+    def require_reference(self, keg, *others):
+        lines = (keg / ".keepme").read_text().splitlines()
+        require(lines == [*map(str, others), str(self.selector)], f"{keg}: .keepme is {lines}")
 
     def apply(self, expected):
         receipt = self.work / f"review-{time.time_ns()}.json"
@@ -209,7 +217,7 @@ class Rehearsal:
         require(self.head() == head, f"{label}: launcher was not restored")
         self.require_untouched(label)
 
-    def formula(self, message, *, broken=False):
+    def formula(self, message, *, broken=False, broken_after_link=False):
         path = self.tap_work / "xplanet2.rb"
         source = self.options.new_source.resolve()
         text = run("git", "-C", self.tap_work, "show", f"{self.options.old_tap}:xplanet2.rb") + "\n"
@@ -222,6 +230,11 @@ class Rehearsal:
         if broken:
             text = text.replace(
                 "  def install\n", '  def install\n    odie "deliberate build failure"\n'
+            )
+        if broken_after_link:
+            text = text.replace("  license ", "  revision 1\n  license ", 1).replace(
+                "  test do\n",
+                '  def post_install\n    odie "deliberate late failure"\n  end\n\n  test do\n',
             )
         path.write_text(text)
         self.publish(self.tap_work, self.tap, message)
@@ -272,6 +285,7 @@ class Rehearsal:
         self.publish(self.launcher_work, self.launcher, "Later launcher commit")
         run(self.xp, "update", "--keep-options", ok=False)
         self.require_old_package("failed build restores launcher, links and scene", new_head)
+        self.require_reference(self.old, self.other)
 
         self.formula("Newer formula")
         self.cancel_update()
@@ -282,6 +296,7 @@ class Rehearsal:
         require(new != self.old and new.name == self.options.new_version, "no version upgrade")
         require(self.head() != new_head, "launcher was not advanced")
         self.require_untouched("upgrade keeps the old keg, receipt and running desktop")
+        self.require_reference(self.old, self.other)
 
         run("brew", "cleanup", "xplanet2")
         self.require_untouched("brew cleanup keeps the old keg")
@@ -315,6 +330,32 @@ class Rehearsal:
         run(self.xp, "restart")
         self.wait_for_frame(self.old)
         print("PASS: rollback after Apply works with a fresh review")
+
+        # A failure after Homebrew has linked the next version undoes nothing,
+        # but still keeps the applied scene, its keg and the running desktop.
+        policy.write_text(default)
+        self.apply(self.selection_id())
+        run(self.xp, "restart")
+        self.first = self.wait_for_frame(new)
+        self.old = new
+        self.kept = [self.selector, self.root / "config/applied.toml"] + [
+            new / path
+            for path in (
+                "INSTALL_RECEIPT.json",
+                "libexec/bin/xplanet2",
+                "libexec/bin/xplanet-desktop",
+            )
+        ]
+        self.before = self.snapshot()
+        self.formula("Formula that fails after linking", broken_after_link=True)
+        output = run(self.xp, "update", "--keep-options", ok=False)
+        require(self.opt.resolve().name == f"{self.options.new_version}_1", "no late failure")
+        require("Homebrew no longer links that version" in output, "late failure not explained")
+        self.require_reference(new)
+        run("brew", "cleanup", "xplanet2")
+        self.require_untouched("failure after linking keeps scene, old keg and desktop")
+        run(self.xp, "update", "--keep-options")
+        self.require_untouched("a second update accepts the linked version")
         run(self.xp, "stop")
         print("ALL PASSED")
 

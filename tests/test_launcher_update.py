@@ -434,12 +434,15 @@ fi
         formula = {"full_name": "blogabe/xplanet/xplanet2", "options": [], "outdated": True,
                    "versions": {"stable": "2.2.5"}, "revision": 0, **metadata}
         self.environment.update(TM_FORMULA_INFO=json.dumps({"formulae": [formula]}),
-                                TM_NEW_KEG=str(self.new_keg))
+                                TM_NEW_KEG=str(self.new_keg), TM_SELECTOR=str(self.selector))
         brew = self.fake_bin / "brew"
         brew.write_text(brew.read_text().replace("else:\n    sys.exit(4)\n", """\
 elif args == ["upgrade", "--formula", "--build-from-source", "blogabe/xplanet/xplanet2"]:
     if os.environ.get("HOMEBREW_NO_INSTALL_CLEANUP") != "1":
         sys.exit(5)
+    # The old keg must be protected before Homebrew can unlink it.
+    if os.environ["TM_SELECTOR"] not in (prefix.resolve() / ".keepme").read_text().splitlines():
+        sys.exit(6)
     if ready := os.environ.get("TM_BREW_REBUILD_READY"):
         import signal
         import time
@@ -453,7 +456,7 @@ elif args == ["upgrade", "--formula", "--build-from-source", "blogabe/xplanet/xp
     if os.environ.get("TM_BREW_REINSTALL_FAIL") == "1":
         sys.exit(1)
     old, new = prefix.resolve(), Path(os.environ["TM_NEW_KEG"])
-    shutil.copytree(old, new, symlinks=True)
+    shutil.copytree(old, new, symlinks=True, ignore=shutil.ignore_patterns(".keepme"))
     receipt = new / "INSTALL_RECEIPT.json"
     data = json.loads(receipt.read_text())
     data["source"]["tap_git_head"] = subprocess.check_output(
@@ -493,7 +496,6 @@ else:
         self.assert_scene_and_desktop_kept()
         self.assertEqual(self.prefix.resolve(), self.new_keg)
         self.assertEqual((self.old_keg / ".keepme").read_text(), f"{self.selector}\n")
-        self.assertFalse((self.new_keg / ".keepme").exists())
         self.assertIn(f"kept at {self.old_keg}", result.stdout)
         self.assertIn("Review desktop Apply", result.stdout)
         self.assertIn("The desktop was not restarted", result.stdout)
@@ -502,6 +504,8 @@ else:
 
     def test_selected_scene_failed_or_cancelled_upgrade_restores_launcher(self):
         self.prepare_selected_upgrade()
+        keepme = self.old_keg / ".keepme"
+        keepme.write_text("/another/checkout/config/desktop-v2.scene")
         result = self.update("--homebrew-v2", "--keep-options", TM_BREW_REINSTALL_FAIL="1")
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
         self.assertIn("restored the previous launcher", result.stderr)
@@ -514,16 +518,79 @@ else:
                 self.assertIn("restored the previous launcher", error)
         self.assert_scene_and_desktop_kept()
         self.assertEqual(self.prefix.resolve(), self.old_keg)
-        self.assertFalse((self.old_keg / ".keepme").exists())
+        self.assertEqual(keepme.read_text(),
+                         f"/another/checkout/config/desktop-v2.scene\n{self.selector}\n")
         self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), self.head)
 
     def test_selected_scene_upgrade_failing_after_link_still_keeps_old_keg(self):
         self.prepare_selected_upgrade()
         result = self.update("--homebrew-v2", "--keep-options", TM_BREW_FAIL_AFTER_LINK="1")
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
-        self.assertIn(f"The previous renderer is at {self.old_keg}", result.stderr)
+        self.assertIn(f"Its renderer is kept at {self.old_keg}", result.stderr)
+        self.assertIn("Homebrew no longer links that version", result.stderr)
+        self.assertNotIn("restored the previous launcher", result.stderr)
         self.assert_scene_and_desktop_kept()
         self.assertTrue((self.old_keg / ".keepme").is_file())
+        self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), self.target)
+        # As documented, a second update accepts what Homebrew installed.
+        result = self.update("--homebrew-v2", "--keep-options")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertFalse((self.root / ".git/xplanet-update-recovery").exists())
+        self.assert_scene_and_desktop_kept()
+
+    def test_selected_scene_adds_to_existing_keepme_references(self):
+        self.prepare_selected_upgrade()
+        other = "/another/checkout/config/desktop-v2.scene"
+        keepme = self.old_keg / ".keepme"
+        for before, after in (
+            ("", f"{self.selector}\n"),
+            (f"{other}\n", f"{other}\n{self.selector}\n"),
+            (other, f"{other}\n{self.selector}\n"),
+            (f"{self.selector}\n{other}", f"{self.selector}\n{other}"),
+        ):
+            with self.subTest(before=before):
+                keepme.write_text(before)
+                result = self.update("--homebrew-v2", "--keep-options", TM_BREW_REINSTALL_FAIL="1")
+                self.assertIn("restored the previous launcher", result.stderr)
+                self.assertEqual(keepme.read_text(), after)
+        result = self.update("--homebrew-v2", "--keep-options")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(keepme.read_text(), after)
+
+    def test_selected_scene_refuses_an_unusable_keepme_before_any_change(self):
+        self.prepare_selected_upgrade()
+        keepme, target = self.old_keg / ".keepme", self.base / "elsewhere"
+        target.write_text("do not touch\n")
+
+        def read_only():
+            keepme.write_text("/another/checkout\n")
+            keepme.chmod(0o444)
+
+        cases = {
+            "directory": keepme.mkdir,
+            "link": lambda: keepme.symlink_to(target),
+            "dangling link": lambda: keepme.symlink_to(self.base / "missing"),
+            "fifo": lambda: os.mkfifo(keepme),
+            "NUL byte": lambda: keepme.write_bytes(b"/another/checkout\0\n"),
+            "not UTF-8": lambda: keepme.write_bytes(b"/another/\xff\n"),
+        }
+        if os.geteuid():
+            cases["read-only"] = read_only
+        for name, create in cases.items():
+            with self.subTest(name):
+                create()
+                before = keepme.lstat()[:9:8]  # mode and modification time
+                result = self.update("--homebrew-v2", "--keep-options")
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn("could not be protected", result.stderr)
+                self.assertEqual(keepme.lstat()[:9:8], before)
+                self.assertEqual(target.read_text(), "do not touch\n")
+                self.assertFalse((self.base / "missing").exists())
+                self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), self.head)
+                self.assertFalse((self.root / ".git/xplanet-update-recovery").exists())
+                self.assert_scene_and_desktop_kept()
+                self.assertFalse(any(call[0] == "upgrade" for call in self.brew_calls()))
+                keepme.rmdir() if name == "directory" else keepme.unlink()
 
     def test_selected_scene_interrupted_after_verified_upgrade_asks_for_review(self):
         self.prepare_selected_upgrade()

@@ -1128,15 +1128,28 @@ Before a new Apply, the original review still works with that renderer. After
 one, review and apply the scene again. Remove the setting before the next
 `update`.
 
-If the build fails or you cancel it, the launcher, renderer, and scene return
-to what they were. `update` stops without changing anything if the old
-renderer could not be kept, such as when the formula changed but its version
-did not. In that case, return to the custom scene, update, and then review and
-apply the scene again.
+`update` stops without changing anything if the old renderer could not be
+kept, such as when the formula changed but its version did not. In that case,
+return to the custom scene, update, and then review and apply the scene again.
 
-`update` puts a `.keepme` file in the old version's folder so that
-`brew cleanup` leaves it alone while any scene is selected. When you no longer
-need that version, delete the file and run `brew cleanup xplanet2`.
+If the build fails or you cancel it before Homebrew switches versions,
+`update` restores the previous launcher, and the renderer and scene are as
+they were. A failure after Homebrew has linked the new version is different:
+`update` does not undo that, and the launcher stays at the new commit. The
+scene, its receipt, the old renderer, and the running desktop are still
+unchanged, and the message says where the old renderer is. Then either:
+
+- run `update` again. If Homebrew recorded the new version as installed, this
+  finishes the launcher update; review and apply the scene as above.
+- set `[renderer]` to the old renderer as shown above to keep using it.
+
+Before upgrading, `update` adds the selected scene's path to a `.keepme` file
+in the old version's folder, so that `brew cleanup` leaves that version alone
+while any scene is selected in this checkout. It keeps lines that are already
+there, and stops before changing anything if the file is a link, is not plain
+text, or cannot be written. A failed update leaves the line in place. When you
+no longer need that version, remove this checkout's line, or the file if
+there are no others, and run `brew cleanup xplanet2`.
 
 Launchers from 2.2.4 and earlier refuse this update and ask you to clear the
 selection. You don't need to. Update only the launcher first, from its checkout:
