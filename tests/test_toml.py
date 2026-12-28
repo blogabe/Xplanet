@@ -6,7 +6,7 @@ import tomllib
 from unittest.mock import patch
 
 from totalmarker.cli import main
-from totalmarker.config import AuthSpec, TOML_DURATION_SCALES, TOML_KEYS, load
+from totalmarker.config import AuthSpec, REMOVED_KEYS, REMOVED_NAMES, TOML_DURATION_SCALES, TOML_KEYS, load
 from totalmarker.errors import ConfigError, DownloadError
 from totalmarker.http import HTTPTransport
 from .support import PROJECT, Sandbox
@@ -55,6 +55,40 @@ password_env = "DUMMY_PASS_ENV"
         self.assertEqual(settings.auth.resolve({"DUMMY_USER_ENV": "DUMMY_USER",
                                                 "DUMMY_PASS_ENV": "DUMMY_PASSWORD"}),
                          ("DUMMY_USER", "DUMMY_PASSWORD"))
+
+    def test_old_ini_file_is_refused_instead_of_using_defaults(self):
+        for name in ("totalmarker.ini", "totalmarker"):
+            with self.subTest(name=name), self.assertRaisesRegex(ConfigError, "INI settings"):
+                self.toml("[totalmarker]\nQuakeCheckIntervalSeconds = 1200\n", name=name)
+        with self.assertRaisesRegex(ConfigError, "QuakeCheckIntervalSeconds.*check_interval_minutes"):
+            self.toml("[totalmarker]\nQuakeCheckIntervalSeconds = 1200\n")
+
+    def test_removed_toml_name_is_refused_with_its_replacement(self):
+        with self.assertRaisesRegex(
+                ConfigError, r"labels\.warning_storm_seconds.*labels\.warning_storm_hours, in hours"):
+            self.toml("[labels]\nwarning_storm_seconds = 7200\n")
+        with self.assertRaisesRegex(ConfigError, "LabelWarningStorm.*warning_storm_hours"):
+            self.toml('[storm]\nLabelWarningStorm = "7200"\n')
+        with self.assertRaisesRegex(ConfigError, "CloudPassword") as error:
+            self.toml('[legacy]\nCloudPassword = "DUMMY_PASSWORD"\n')
+        self.assertNotIn("DUMMY", str(error.exception))
+
+    def test_every_removed_name_is_refused_and_no_current_name_is(self):
+        self.assertFalse(REMOVED_KEYS.keys() & TOML_KEYS.keys())
+        self.assertFalse(REMOVED_NAMES.keys() & {part for key in TOML_KEYS for part in key.split(".")})
+        for dotted in REMOVED_KEYS:
+            section, _, key = dotted.rpartition(".")
+            with self.subTest(name=dotted), self.assertRaisesRegex(ConfigError, "no longer supported"):
+                self.toml(f"[{section}]\n{key} = 1\n" if section else f"[{key}]\nenabled = true\n")
+        for name, _ in REMOVED_NAMES.values():
+            for table in ("", "[legacy]\n"):
+                with self.subTest(name=name, table=table), self.assertRaisesRegex(
+                        ConfigError, "no longer supported"):
+                    self.toml(f"{table}{name} = 1\n")
+
+    def test_old_santa_feed_table_is_refused(self):
+        with self.assertRaisesRegex(ConfigError, "santa.freshness_seconds"):
+            self.toml("[santa]\nenabled = true\nfreshness_seconds = 3600\n")
 
     def test_deferred_future_structures_are_retained_without_rewrite(self):
         raw = b"""
