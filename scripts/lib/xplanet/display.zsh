@@ -387,7 +387,7 @@ desktop_map_cache() {
     unset XPLANET_PREPARED_MAP_CACHE_DIR
     [[ -n "${V2_POLICY_BIN:-}" && -z "${V2_REVIEW_ROOT:-}${V2_REACTIVE:-}${XPLANET_V2_WARM:-}" &&
        "${HOME:-}" == /* ]] || return 0
-    local caches="${HOME:A}/Library/Caches" directory
+    local caches="${HOME:A}/Library/Caches" directory acl
     local -a trusted
     directory="$caches/xplanet/prepared-maps"
     # Refuse links: the cache must not land in synced or shared storage.
@@ -397,6 +397,9 @@ desktop_map_cache() {
     # to replace the cache (parents) or open it at all (the cache itself).
     trusted=("$caches"(N/Uf:go-w:) "${directory:h}"(N/Uf:go-w:) "$directory"(N/Uf:go-rwx:))
     (( $#trusted == 3 )) || return 0
+    # Mode bits do not show macOS ACLs. Refuse any entry that allows access.
+    acl=$(LC_ALL=C /bin/ls -lde -- "$caches" "${directory:h}" "$directory" 2>/dev/null) || return 0
+    [[ "$acl" != *[0-9]": "*" allow "* ]] || return 0
     export XPLANET_PREPARED_MAP_CACHE_DIR="$directory"
 }
 

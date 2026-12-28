@@ -722,6 +722,18 @@ desktop_trial_frame 1 "$2"
                 self.assertEqual(path.stat().st_mode & 0o777, mode)
                 path.chmod(original)
         self.assertEqual(launch(), str(cache))
+        if sys.platform == "darwin":  # ACLs grant access that mode bits hide.
+            for path, entry, enabled in (
+                (cache, "everyone allow list,search,readattr", False),
+                (cache.parent, "everyone allow write,delete_child", False),
+                (caches, "everyone allow write,delete_child", False),
+                (caches, "everyone deny delete", True),
+            ):
+                with self.subTest(path=path.name, entry=entry):
+                    subprocess.run(["/bin/chmod", "+a", entry, path], check=True)
+                    self.assertEqual(launch(), str(cache) if enabled else None)
+                    subprocess.run(["/bin/chmod", "-N", path], check=True)
+            self.assertEqual(launch(), str(cache))
 
         # A file in its place is the documented off switch; links are refused.
         cache.rmdir()

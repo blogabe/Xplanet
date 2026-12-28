@@ -525,26 +525,31 @@ picked up on the next refresh.
 The cache is in `~/Library/Caches/xplanet/prepared-maps`. It is usually about
 15 MB with the bundled maps. It holds four maps, at most about 85.4 MiB, and
 temporary files can briefly use the same again. It is used only if that folder
-is private to you, and nobody else can write to it, `~/Library/Caches/xplanet`,
-or `~/Library/Caches`. Otherwise the desktop runs without it.
+is private to you, nobody else can write to `~/Library/Caches/xplanet` or
+`~/Library/Caches`, neither is a link, and none of the three has an access
+control list (ACL) entry that allows access. Otherwise the desktop runs without
+it, and there is nothing to delete.
 
 To turn the cache off, replace the folder with an empty file. This stays in
 effect after a restart or login:
 
 ```sh
 ./scripts/xplanet.sh stop
-rm -rf ~/Library/Caches/xplanet/prepared-maps
 mkdir -p ~/Library/Caches/xplanet
-touch ~/Library/Caches/xplanet/prepared-maps
+(cd ~/Library/Caches/xplanet &&
+  [ "$(pwd -P)" = "$(cd ~ && pwd -P)/Library/Caches/xplanet" ] &&
+  rm -rf prepared-maps && touch prepared-maps) || echo "Not changed: check that folder"
 ./scripts/xplanet.sh start
 ```
 
 To turn it back on, or to clear it, stop the desktop first so that no renderer
-is using it:
+is using it. Both sets of commands change nothing if a parent folder is a link:
 
 ```sh
 ./scripts/xplanet.sh stop
-rm -rf ~/Library/Caches/xplanet/prepared-maps
+(cd ~/Library/Caches/xplanet &&
+  [ "$(pwd -P)" = "$(cd ~ && pwd -P)/Library/Caches/xplanet" ] &&
+  rm -rf prepared-maps) || echo "Not changed: check that folder"
 ./scripts/xplanet.sh start
 ```
 
