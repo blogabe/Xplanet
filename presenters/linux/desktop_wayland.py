@@ -26,6 +26,8 @@ def desktop_name():
         if names & tokens:
             matches.add(desktop)
     if len(matches) != 1:
+        if not matches and not any(tokens) and os.environ.get("SWAYSOCK"):
+            raise Refusal("in the real Sway Wayland session set XDG_CURRENT_DESKTOP=sway and XDG_SESSION_TYPE=wayland")
         raise Refusal("unsupported or ambiguous Wayland desktop; use render for image output")
     return matches.pop()
 
@@ -42,18 +44,13 @@ def select(fit):
     if desktop == "gnome":
         gnome.require_session()
         backend = gnome.GnomeBackend()
-        backend.read()
         return socket, desktop, backend, gnome.GnomeSession, gnome.OWNER
     if desktop == "hyprland":
         requested = "omarchy" if "omarchy" in os.environ.get("XDG_CURRENT_DESKTOP", "").casefold().split(":") else "auto"
         backend = hyprland.Hyprland(requested, fit)
-        # Native selection is verified before considering the desktop ready.
-        # No fallback from an identified but unresponsive Omarchy shell.
-        backend.read()
         owner = f"xplanet-hyprland-{backend.backend}-managed-v2\n".encode("ascii")
         return socket, desktop, backend, hyprland.HyprlandSession, owner
     backend = layer.LayerBackend(desktop)
-    backend.display()
     return socket, desktop, backend, layer.LayerSession, layer.OWNER
 
 

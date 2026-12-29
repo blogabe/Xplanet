@@ -273,9 +273,10 @@ def run(args: argparse.Namespace, session: CacheSession, stopped: Callable[[], b
                     current = session.publish(original, current, frame)
                     print(f"Xplanet {session.label}: frame ready ({current})", flush=True)
             except RenderFailure as exc:
+                detail = f": {exc}" if str(exc) else ""
                 if current is None:
-                    raise Refusal("initial render failed; wallpaper was not changed") from exc
-                print(f"Xplanet {session.label}: render failed; retaining last good frame", file=sys.stderr, flush=True)
+                    raise Refusal(f"initial render failed; wallpaper was not changed{detail}") from exc
+                print(f"Xplanet {session.label}: render failed; retaining last good frame{detail}", file=sys.stderr, flush=True)
             deadline = time.monotonic() + args.interval
             while not stopped():
                 remaining = deadline - time.monotonic()
@@ -316,7 +317,7 @@ def wayland_socket() -> str:
     if (sys.platform != "linux" or os.geteuid() == 0
             or os.environ.get("XDG_SESSION_TYPE") != "wayland"
             or not TOKEN.fullmatch(name)):
-        raise Refusal("requires a local non-root Wayland session")
+        raise Refusal("requires a local non-root Wayland session (XDG_SESSION_TYPE=wayland; for console-launched Sway set XDG_CURRENT_DESKTOP=sway in the real session)")
     info = (runtime_dir() / name).lstat()
     if not stat.S_ISSOCK(info.st_mode) or info.st_uid != os.getuid():
         raise Refusal("unsafe Wayland socket")

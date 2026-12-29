@@ -9,7 +9,9 @@ from unittest.mock import patch
 import desktop_wayland as cli
 from plasma_wallpaper import OWNER, PICTURE, Picture, PlasmaSession
 from test_managed_plasma import Backend
-from wayland_session import Refusal
+from wayland_session import Refusal, cache_locked
+from test_gnome_wallpaper import Mock as GnomeMock, frame
+import gnome_wallpaper as gnome
 
 
 class DetectionTests(unittest.TestCase):
@@ -40,6 +42,52 @@ class DetectionTests(unittest.TestCase):
         with patch("desktop_wayland.select", side_effect=Refusal("not ready")), redirect_stderr(io.StringIO()) as out:
             self.assertEqual(cli.main(["probe"]), 1)
         self.assertIn("not ready", out.getvalue())
+
+    def test_real_route_recovers_gnome_after_hotplug(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        cache = root / "cache"
+        backend = GnomeMock()
+        with cache_locked(cache, owner=gnome.OWNER) as fd:
+            s = gnome.GnomeSession(backend, cache, fd)
+            s.publish(s.open(), None, frame(1))
+        backend.display = None
+        with patch("desktop_wayland.wayland_socket", return_value="wayland-1"), \
+                patch("desktop_wayland.desktop_name", return_value="gnome"), \
+                patch("desktop_wayland.gnome.require_session"), \
+                patch("desktop_wayland.gnome.GnomeBackend", return_value=backend), \
+                patch("wayland_session.runtime_dir", return_value=root):
+            self.assertEqual(cli.main(["restore", "--cache", str(cache)]), 0)
+        self.assertEqual(backend.users, [None, "file:///old-dark"])
+        self.assertFalse((cache / gnome.FRAME).exists())
+
+    def competing_runs(self, desktop, sockets):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        first, second = root / "first", root / "second"
+        def args(cache):
+            return ["run", "--cache", str(cache), "--renderer", "/unused",
+                    "--scene", "/unused", "--project-root", "/unused"]
+        backend = GnomeMock() if desktop == "gnome" else Backend()
+        session_type, owner = ((gnome.GnomeSession, gnome.OWNER) if desktop == "gnome"
+                               else (PlasmaSession, OWNER))
+        selection = [(sock, desktop, backend, session_type, owner) for sock in sockets]
+        def attempt_second(parsed, _session):
+            self.assertEqual(parsed.cache, first, "competing invocation reached the wallpaper session")
+            with redirect_stderr(io.StringIO()) as out:
+                self.assertEqual(cli.main(args(second)), 1)
+            self.assertIn("another Xplanet session owns", out.getvalue())
+            self.assertFalse(second.exists())
+        with patch("desktop_wayland.select", side_effect=selection), \
+                patch("desktop_wayland.foreground", side_effect=attempt_second) as foreground, \
+                patch("wayland_session.runtime_dir", return_value=root):
+            self.assertEqual(cli.main(args(first)), 0)
+        foreground.assert_called_once()
+        self.assertTrue(first.exists())
+
+    def test_display_lock_blocks_second_different_cache(self):
+        self.competing_runs("plasma", ["wayland-1", "wayland-1"])
+
+    def test_gnome_settings_lock_blocks_second_display_session(self):
+        self.competing_runs("gnome", ["wayland-1", "wayland-2"])
 
     def test_existing_plasma_receipt_restores_through_new_route(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()

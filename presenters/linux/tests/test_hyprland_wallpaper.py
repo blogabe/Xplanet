@@ -358,6 +358,35 @@ class OmarchyTests(TransactionTestsMixin, unittest.TestCase):
         self.assertEqual(managed.frames(), [])
         self.assertEqual(managed.open().image, self.original.as_uri())
 
+    def test_unified_restore_waits_for_pending_omarchy_switch(self):
+        import desktop_wayland as cli
+        managed = self.managed()
+        original = managed.open()
+        with patch("hyprland_wallpaper.command", side_effect=Refusal("ambiguous")):
+            with self.assertRaisesRegex(Refusal, "ambiguous"):
+                managed.publish(original, None, png(1))
+        name = frame_name(png(1))
+        self.late = (2, self.cache / name)
+        calls = 0
+        def busy():
+            nonlocal calls
+            calls += 1
+            if calls <= 2:
+                raise Refusal("Omarchy shell switch busy")
+            return self.read()
+        # This is the actual route and real settled()/restore() logic. A
+        # preliminary read from select() would refuse before reaching it.
+        with patch.object(self.backend, "read", side_effect=busy), \
+                patch("desktop_wayland.wayland_socket", return_value="wayland-1"), \
+                patch("desktop_wayland.desktop_name", return_value="hyprland"), \
+                patch("desktop_wayland.hyprland.Hyprland", return_value=self.backend), \
+                patch("desktop_wayland.session_lock", side_effect=lambda *_: nullcontext()), \
+                patch("desktop_wayland.cache_locked", return_value=nullcontext(self.fd)):
+            self.assertEqual(cli.main(["restore", "--cache", str(self.cache)]), 0)
+        self.assertEqual(self.now, self.original)
+        self.assertIsNone(managed.receipt())
+        self.assertEqual(managed.frames(), [])
+
     def test_short_shell_restart_recovers_before_refresh(self):
         managed = self.managed()
         original = managed.open()
@@ -431,7 +460,7 @@ class BackendChoiceTests(unittest.TestCase):
     def test_command_timeout_is_refused(self):
         import subprocess
         from hyprland_wallpaper import command
-        with patch("hyprland_wallpaper.subprocess.run", side_effect=subprocess.TimeoutExpired("hyprctl", 5)):
+        with patch("wayland_session.subprocess.run", side_effect=subprocess.TimeoutExpired("hyprctl", 5)):
             with self.assertRaisesRegex(Refusal, "usable reply"):
                 command("hyprctl", "hyprpaper", "listactive")
 

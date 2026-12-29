@@ -7,7 +7,6 @@ experimental pending native guest qualification.
 """
 from __future__ import annotations
 
-import argparse
 import fcntl
 import hashlib
 from dataclasses import dataclass, asdict, replace
@@ -16,7 +15,6 @@ import os
 from pathlib import Path
 import re
 import shutil
-import subprocess
 import stat
 import time
 import sys
@@ -367,17 +365,6 @@ class Hyprland:
             if self.read() != wanted:
                 raise Refusal("hyprpaper did not confirm the requested image")
             return wanted
-
-
-def probe(backend: str) -> dict:
-    owner = Hyprland(backend)
-    display = owner.display()
-    picture = owner.read()
-    owner.check_original(picture)
-    return {"backend": owner.backend, "display": display.name,
-            "width": display.width, "height": display.height,
-            "scale": display.scale, "transform": display.transform,
-            "static_picture": True}
 
 
 MAX_FRAMES = 4

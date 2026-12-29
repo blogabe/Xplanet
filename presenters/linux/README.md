@@ -30,6 +30,10 @@ session and reports the adapter and display, but does not change settings
 or prove that the rendered frame is visible. An unidentified or ambiguous
 desktop is refused.
 
+From a Sway session started at a text console, set `XDG_CURRENT_DESKTOP=sway`
+and `XDG_SESSION_TYPE=wayland` if the display manager has not set them;
+Xplanet still verifies the actual live Wayland and compositor IPC sockets.
+
 The refresh interval is 300 seconds after each attempt; the explicit
 `--interval SECONDS` option changes it. Match scene dimensions to the
 display, and account for the desktop's native scaling. The renderer must
@@ -86,8 +90,9 @@ explicit value equal to its default. Recovery resets originally unset
 keys and restores explicitly chosen values only if Xplanet still owns
 the corresponding key. Changing either wallpaper externally stops
 the refresh without overwriting the user's choice. If restoration is
-unconfirmed, keep the same cache and retry after unlocking the settings
-or returning to the supported display layout.
+unconfirmed, keep the same cache and retry after unlocking the settings.
+Restoring GNOME's user-wide settings does not require the original display
+layout; a connected second display cannot prevent recovery.
 
 ## Hyprland and Omarchy
 
@@ -126,7 +131,8 @@ Requires `swaybg` and the compositor's working local IPC (swaymsg or
 niri). Xplanet owns only its own layer-shell surfaces, not your wallpaper
 settings. It uses fit (the complete image with possible bars), reuses
 two bounded frame files, starts a new swaybg before stopping the old
-one, and ties both child lifetimes to the foreground process. Process
+one, and ties both child lifetimes to the foreground process. A reported
+image-load failure rejects the new process and keeps the previous frame. Process
 liveness is **not** a presentation acknowledgment; the protocol does
 not specify ordering within one layer. Native visual tests establish
 compatibility only for the tested combinations.
@@ -156,7 +162,7 @@ after repeated rapid refreshes.
 | GNOME 50 and 51 | Real repaint after each atomic rename, both light/dark settings and switch, explicit default versus unset, lock screen and memory plateau. |
 | Omarchy ARM64 and stable x64 | Shell/link agreement, native transition under theme lock, shell restart, theme switch and switch back, dropped/late request and logout recovery. |
 | Plain Hyprland | Test swaybg over an existing hyprpaper process before changing the adapter; if it fails, independently qualify hyprpaper for its documented fit and restoration limits. |
-| Sway and Niri | Actual visual ordering, repeated handovers under load, existing wallpaper intact, config reload, compositor restart, failed replacement, no owned swaybg after parent death, Niri overview. |
+| Sway and Niri | Actual visual ordering, repeated handovers under load, existing wallpaper intact, config reload, compositor restart, failed replacement (including a live process reporting image-load failure), no owned swaybg after parent death, idle screen-off/wake, Niri overview. |
 
 Only the tested desktop/version combinations may be advertised as
 supported. Repeat two visible refreshes and normal/abrupt stop recovery

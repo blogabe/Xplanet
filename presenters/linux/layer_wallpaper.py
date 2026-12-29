@@ -7,9 +7,10 @@ import json
 import os
 from pathlib import Path
 import shutil
+import resource
 import signal
 import subprocess
-import time
+import tempfile
 
 from wayland_session import (CacheSession, MAX_BYTES, Refusal, RenderFailure, TOKEN,
                              command, new_file, peer_pid, read_regular, runtime_dir,
@@ -17,6 +18,7 @@ from wayland_session import (CacheSession, MAX_BYTES, Refusal, RenderFailure, TO
 
 OWNER = b"xplanet-wayland-layer-managed-v1\n"
 SLOTS = ("frame-a.png", "frame-b.png")
+MAX_LOG = 64 * 1024
 OVERLAY_DESKTOPS = {"sway": ("SWAYSOCK", "swaymsg"),
                     "niri": ("NIRI_SOCKET", "niri")}
 
@@ -118,24 +120,47 @@ def spawn_swaybg(argv):
         # close the race where it dies before the registration.
         if prctl(1, signal.SIGKILL, 0, 0, 0) != 0 or os.getppid() != parent:
             os._exit(127)
+        # swaybg is a reader of our image, not a file producer. Limit its
+        # private diagnostic log, even if it keeps emitting after handoff.
+        resource.setrlimit(resource.RLIMIT_FSIZE, (MAX_LOG, MAX_LOG))
 
-    return subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                            stderr=subprocess.DEVNULL, preexec_fn=bind_lifetime,
-                            close_fds=True)
+    log = tempfile.TemporaryFile(mode="w+b")
+    try:
+        child = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                 stderr=log, preexec_fn=bind_lifetime, close_fds=True)
+    except BaseException:
+        log.close()
+        raise
+    child.xplanet_stderr = log
+    return child
+
+
+def load_failure(child):
+    # pread never moves the file offset shared with the writer.
+    data = os.pread(child.xplanet_stderr.fileno(), MAX_LOG, 0)
+    for line in data.splitlines():
+        if b"failed to load" in line.lower():
+            return "swaybg Failed to load image"
+    if len(data) >= MAX_LOG:
+        return "swaybg diagnostic log reached its limit"
+    return None
 
 
 def stop_child(child):
     if child is None:
         return
-    if child.poll() is None:
-        child.terminate()
-        try:
-            child.wait(timeout=2)
-        except subprocess.TimeoutExpired:
-            child.kill()
-            child.wait(timeout=2)
-    else:
-        child.wait()
+    try:
+        if child.poll() is None:
+            child.terminate()
+            try:
+                child.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait(timeout=2)
+        else:
+            child.wait()
+    finally:
+        child.xplanet_stderr.close()
 
 
 class LayerSession(CacheSession):
@@ -155,7 +180,7 @@ class LayerSession(CacheSession):
     def publish(self, original, current, data):
         if self.backend.display() != original:
             raise Refusal("display changed; stopping overlay")
-        if current and self.child.poll() is None:
+        if current and self.child.poll() is None and not load_failure(self.child):
             if read_regular(current, MAX_BYTES, dir_fd=self.fd, verify_private=True) == data:
                 return current
         verify_png(data)
@@ -171,15 +196,20 @@ class LayerSession(CacheSession):
             raise RenderFailure("swaybg could not start") from exc
         try:
             try:
-                status = candidate.wait(timeout=1)
+                candidate.wait(timeout=1)
             except subprocess.TimeoutExpired:
-                status = None
-            if status is not None or candidate.poll() is not None:
-                if self.child is not None and self.child.poll() is not None:
-                    raise Refusal("both swaybg processes exited; stopping overlay")
-                raise RenderFailure("replacement swaybg exited before handoff")
+                pass
+            def ready():
+                failure = load_failure(candidate)
+                if failure or candidate.poll() is not None:
+                    if self.child is not None and (self.child.poll() is not None or load_failure(self.child)):
+                        raise Refusal(f"{failure or 'replacement swaybg exited'}; no usable previous overlay")
+                    raise RenderFailure(failure or "replacement swaybg exited before handoff")
+            ready()
             if self.backend.display() != original:
                 raise Refusal("display changed during overlay handoff")
+            # Catch a failure during the display recheck as well as startup.
+            ready()
             # Liveness is not a presentation acknowledgment. Ordering of
             # same-layer surfaces is compositor-specific and must be qualified
             # visually, not inferred from the successful wait above.

@@ -1,3 +1,4 @@
+from argparse import Namespace
 import os
 import json
 from pathlib import Path
@@ -9,14 +10,17 @@ import time
 import unittest
 from unittest.mock import patch
 
-from layer_wallpaper import LayerSession, Output, OWNER, spawn_swaybg
-from wayland_session import cache_locked, Refusal, RenderFailure
+from layer_wallpaper import LayerSession, Output, OWNER, spawn_swaybg, stop_child, load_failure
+from wayland_session import cache_locked, Refusal, RenderFailure, run
 from test_gnome_wallpaper import frame
 
 
 class Child:
-    def __init__(self, failed=False):
+    def __init__(self, failed=False, message=b""):
         self.status = 1 if failed else None
+        self.xplanet_stderr = tempfile.TemporaryFile(mode="w+b")
+        self.xplanet_stderr.write(message)
+        self.xplanet_stderr.flush()
 
     def poll(self):
         return self.status
@@ -34,6 +38,7 @@ class Backend:
     desktop = "sway"
     output = Output("DP-1", 1920, 1080, 1, "normal")
     fail = False
+    message = b""
 
     def require_swaybg(self):
         pass
@@ -42,7 +47,7 @@ class Backend:
         return self.output
 
     def launch(self, output, path):
-        return Child(self.fail)
+        return Child(self.fail, self.message)
 
 
 class LayerTests(unittest.TestCase):
@@ -80,6 +85,38 @@ class LayerTests(unittest.TestCase):
         self.assertEqual((self.cache / first).read_bytes(), frame(1))
         self.session.restore()
 
+    def test_live_child_reporting_failed_to_load_never_replaces_old(self):
+        output = self.session.open()
+        first = self.session.publish(output, None, frame(1))
+        old = self.session.child
+        broken = Child(message=b"00:00:00.001 [ERROR] Failed to load image /unreadable.png\n")
+        with patch.object(self.backend, "launch", return_value=broken):
+            with self.assertRaisesRegex(RenderFailure, "Failed to load"):
+                self.session.publish(output, first, frame(2))
+        self.assertIs(self.session.child, old)
+        self.assertIsNone(old.poll())
+        self.assertIsNotNone(broken.poll())
+        self.assertTrue(broken.xplanet_stderr.closed)
+        self.assertEqual((self.cache / first).read_bytes(), frame(1))
+        self.session.restore()
+
+    def test_initial_live_load_failure_never_commits(self):
+        output = self.session.open()
+        self.backend.message = b"Failed to load image"
+        with self.assertRaisesRegex(RenderFailure, "Failed to load"):
+            self.session.publish(output, None, frame(1))
+        self.assertIsNone(self.session.child)
+        self.session.restore()
+
+    def test_initial_failure_reports_image_load_diagnostic(self):
+        self.backend.message = b"Failed to load image"
+        with patch("wayland_session.render", return_value=frame(1)), \
+                patch("wayland_session.log_identity"):
+            with self.assertRaisesRegex(Refusal, "initial render failed.*Failed to load"):
+                run(Namespace(interval=1), self.session, lambda: False)
+        self.assertIsNone(self.session.child)
+        self.assertFalse(any(self.cache.glob("frame-*.png")))
+
     def test_display_change_never_launches(self):
         output = self.session.open()
         self.backend.output = Output("DP-2", 1920, 1080, 1, "normal")
@@ -112,6 +149,19 @@ class LifetimeTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 spawn_swaybg(["mock"])
             libc.return_value.prctl.assert_called_once_with(1, signal.SIGKILL, 0, 0, 0)
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux swaybg child lifecycle")
+    def test_real_live_child_reports_stderr_without_exiting(self):
+        code = "import sys,time; print('Failed to load image',file=sys.stderr,flush=True);time.sleep(60)"
+        child = spawn_swaybg([sys.executable, "-c", code])
+        try:
+            with self.assertRaises(subprocess.TimeoutExpired):
+                child.wait(timeout=1)
+            self.assertIsNone(child.poll())
+            self.assertIn("Failed to load", load_failure(child))
+        finally:
+            stop_child(child)
+        self.assertTrue(child.xplanet_stderr.closed)
 
     @unittest.skipUnless(sys.platform == "linux", "Linux parent-death signal")
     def test_both_real_children_die_with_parent_during_handoff(self):

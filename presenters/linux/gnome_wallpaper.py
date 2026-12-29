@@ -73,7 +73,7 @@ class GnomeSettings:
                     writable=[self.obj.is_writable(key) for key in KEYS],
                     options=self.obj.get_string("picture-options"))
 
-    def display(self, wayland):
+    def display(self, wayland, *, require_single=True):
         bus = self.gio.bus_get_sync(self.gio.BusType.SESSION, None)
         flags = self.gio.DBusCallFlags.NO_AUTO_START
 
@@ -89,6 +89,11 @@ class GnomeSettings:
                     self.glib.Variant("(s)", (owner,)))
         if pid != peer_pid(runtime_dir() / wayland):
             raise Refusal("GNOME display service does not own this Wayland socket")
+        # Restoration concerns user-wide settings, not the current geometry.
+        # Always verify the real display service/socket, but do not require a
+        # single monitor to recover settings after hotplug.
+        if not require_single:
+            return []
         state = call(owner, "/org/gnome/Mutter/DisplayConfig", DISPLAY, "GetCurrentState")
         return display_identity(state)
 
@@ -130,9 +135,11 @@ def rpc(request):
 
 
 def _rpc(request, wayland, settings):
-    display = settings.display(wayland)
     action = request["action"]
-    if action == "read":
+    if action not in ("read", "read-settings", "apply", "restore"):
+        raise Refusal("unknown GNOME settings action")
+    display = settings.display(wayland, require_single=action in ("read", "apply"))
+    if action in ("read", "read-settings"):
         return dict(settings=settings.state(), display=display)
     if action == "apply":
         if request["display"] != display:
@@ -140,8 +147,6 @@ def _rpc(request, wayland, settings):
         settings.set_both(request["expected"], request["uri"])
     elif action == "restore":
         settings.restore_key(request["index"], request["uri"], request["original"])
-    else:
-        raise Refusal("unknown GNOME settings action")
     return dict(settings=GnomeSettings().state(), display=display)
 
 
@@ -174,6 +179,9 @@ class GnomeBackend:
 
     def read(self):
         return self.call("read")
+
+    def read_settings(self):
+        return self.call("read-settings")["settings"]
 
     def apply(self, expected, uri):
         return self.call("apply", display=expected["display"], expected=expected["settings"], uri=uri)
@@ -269,17 +277,17 @@ class GnomeSession(CacheSession):
         original = self.receipt()
         if original is not None:
             for index, value in enumerate(original):
-                state = self.backend.read()["settings"]
+                state = self.backend.read_settings()
                 if state["values"][index] == self.uri:
                     self.backend.restore_key(index, self.uri, value)
-            state = self.backend.read()["settings"]
+            state = self.backend.read_settings()
             if self.uri in state["values"] or self.uri in state["users"]:
                 raise Refusal("GNOME still references the managed frame; keep recovery files")
             self.remove(RECEIPT)
         # If there is no receipt, only remove a pending frame we prepared,
         # never a potentially referenced picture without checking the keys.
         self.remove(PENDING)
-        state = self.backend.read()["settings"]
+        state = self.backend.read_settings()
         if self.uri not in state["values"] and self.uri not in state["users"]:
             self.remove(FRAME)
         os.fsync(self.fd)

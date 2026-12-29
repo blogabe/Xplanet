@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch, Mock as MagicMock
 import zlib
 from pathlib import Path
 
@@ -36,9 +37,14 @@ class Mock:
         self.options = "zoom"
         self.fail = False
 
+    def read_settings(self):
+        return dict(values=list(self.values), users=list(self.users),
+                    writable=list(self.writable), options=self.options)
+
     def read(self):
-        return dict(display=list(self.display), settings=dict(values=list(self.values),
-                    users=list(self.users), writable=list(self.writable), options=self.options))
+        if self.display is None:
+            raise xp.Refusal("requires exactly one active, non-mirrored GNOME display")
+        return dict(display=list(self.display), settings=self.read_settings())
 
     def apply(self, expected, uri):
         assert self.read() == expected
@@ -118,6 +124,66 @@ class Check(unittest.TestCase):
             xp.display_identity((1, physical, [logical, logical], {}))
         with self.assertRaises(xp.Refusal):
             xp.display_identity((1, physical, [(0, 0, 1., 0, True, [spec, spec], {})], {}))
+
+    def test_restore_with_additional_display_and_service_owner_validation(self):
+        original = self.session.open()
+        current = self.session.publish(original, None, frame(1))
+        self.mock.display = None
+        with self.assertRaisesRegex(xp.Refusal, "exactly one"):
+            self.session.publish(original, current, frame(2))
+        self.assertTrue(self.session.restore())
+        self.assertEqual(self.mock.users, [None, "file:///old-dark"])
+        self.assertFalse((self.cache / xp.RECEIPT).exists())
+
+        # Exercise the actual helper's service check. A recovery read must
+        # succeed without asking for geometry; probe/run still require it.
+        settings = xp.GnomeSettings.__new__(xp.GnomeSettings)
+        settings.gio, settings.glib = MagicMock(), MagicMock()
+        bus = settings.gio.bus_get_sync.return_value
+        def call(_dest, _path, _iface, method, *_args):
+            result = MagicMock()
+            result.unpack.return_value = {"GetNameOwner": (":1.2",),
+                "GetConnectionUnixProcessID": (123,),
+                "GetCurrentState": (1, [], [(), ()], {})}[method]
+            return result
+        bus.call_sync.side_effect = call
+        with patch("gnome_wallpaper.peer_pid", return_value=123), \
+                patch("gnome_wallpaper.runtime_dir", return_value=self.root):
+            self.assertEqual(settings.display("wayland-1", require_single=False), [])
+            self.assertNotIn("GetCurrentState", [c.args[3] for c in bus.call_sync.call_args_list])
+            with self.assertRaisesRegex(xp.Refusal, "exactly one"):
+                settings.display("wayland-1")
+            # The RPC actions themselves must opt out of geometry checks
+            # during recovery, including both read and per-key restore.
+            snapshot = self.mock.read_settings()
+            with patch.object(settings, "state", return_value=snapshot), \
+                    patch.object(settings, "restore_key") as restore, \
+                    patch("gnome_wallpaper.GnomeSettings", return_value=settings):
+                self.assertEqual(xp._rpc({"action": "read-settings"}, "wayland-1", settings)["settings"], snapshot)
+                self.assertEqual(xp._rpc({"action": "restore", "index": 0, "uri": self.session.uri,
+                                         "original": None}, "wayland-1", settings)["settings"], snapshot)
+                restore.assert_called_once_with(0, self.session.uri, None)
+                with self.assertRaisesRegex(xp.Refusal, "exactly one"):
+                    xp._rpc({"action": "read"}, "wayland-1", settings)
+        with patch("gnome_wallpaper.peer_pid", return_value=124), \
+                patch("gnome_wallpaper.runtime_dir", return_value=self.root):
+            with self.assertRaisesRegex(xp.Refusal, "does not own"):
+                settings.display("wayland-1", require_single=False)
+
+    def test_recheck_after_staging_before_picture_replacement(self):
+        original = self.session.open()
+        current = self.session.publish(original, None, frame(1))
+        write = xp.new_file
+        def change_during_stage(fd, name, data):
+            write(fd, name, data)
+            if name == xp.PENDING:
+                self.mock.values[1] = self.mock.users[1] = "file:///manual-after-stage"
+        with patch("gnome_wallpaper.new_file", side_effect=change_during_stage):
+            with self.assertRaisesRegex(xp.Refusal, "selection changed"):
+                self.session.publish(original, current, frame(2))
+        self.assertEqual((self.cache / xp.FRAME).read_bytes(), frame(1))
+        self.session.restore()
+        self.assertEqual(self.mock.users, [None, "file:///manual-after-stage"])
 
     def test_locked_or_disabled_refused(self):
         self.mock.writable[1] = False
