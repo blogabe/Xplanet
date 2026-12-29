@@ -1,6 +1,7 @@
 from argparse import Namespace
 from pathlib import Path
 import tempfile
+import json
 import unittest
 from unittest.mock import patch
 
@@ -46,6 +47,28 @@ class SessionTests(unittest.TestCase):
         self.backend = Backend()
         fd = self.enterContext(cache_locked(self.cache, owner=OWNER))
         self.session = Session(self.backend, self.cache, fd)
+
+    def test_malformed_receipt_and_prior_session_preserved(self):
+        original = self.session.open()
+        name = self.session.publish(original, None, b"frame")
+        receipt = self.cache / RECEIPT
+        valid = json.loads(receipt.read_text())
+        with self.assertRaisesRegex(Refusal, "prior session"):
+            self.session.open()
+        for corrupt in ({**valid, "current": "../unrelated.png"},
+                        {**valid, "pending": name},
+                        {**valid, "original": {**valid["original"], "plugin": "slideshow"}}):
+            with self.subTest(corrupt=corrupt):
+                raw = json.dumps(corrupt).encode()
+                receipt.write_bytes(raw)
+                before = self.backend.now
+                with self.assertRaisesRegex(Refusal, "invalid Plasma restore receipt"):
+                    self.session.restore()
+                self.assertEqual(self.backend.now, before)
+                self.assertEqual(receipt.read_bytes(), raw)
+                self.assertEqual((self.cache / name).read_bytes(), b"frame")
+        receipt.write_text(json.dumps(valid))
+        self.assertTrue(self.session.restore())
 
     def test_two_slots_and_clean_restore(self):
         original = self.session.open()

@@ -13,12 +13,20 @@ Wayland wallpaper on Linux, and render-only on Windows.
 | **TotalMarker** | Integrated manual and scheduled refresh with Python 3.11+. | Standalone Python 3.11+ refresh and health checks. Aurora overlay works on its own; compositing a night map needs Pillow. | Code is bundled, but native setup and feed automation aren’t qualified. Existing marker and arc files can still be rendered. |
 | **Configurator** | TOML editing, validation, preview, and replay/export. Review and Apply selects the scene for the next managed start or restart. | Use the editor and preview/export separately from wallpaper. **Apply doesn’t switch the running Wayland scene**; restart the foreground loop with the saved TOML. | No qualified native Configurator workflow. The renderer still accepts TOML scenes. |
 
+The complete portable archives include the seasonal maps and companion
+textures. All six renderer builds include CSPICE; you supply the kernels.
+Standalone 8K file output does not extend the wallpaper helper’s limits.
+
+The opt-in [meteor shower overlay](meteor-showers.md) refreshes on live
+custom Earth scenes in macOS one-shot desktop sessions and in the Wayland
+foreground loop. Standalone renders use separately generated overlays;
+this does not add Windows feed automation.
+
 ## Linux wallpaper support
 
 The new foreground route is not yet tested on native desktops. The
 previous Plasma route was tested on Debian 13.8 (x64 and ARM64).
-The following adapters are included in the draft; the support list will
-be updated after native tests.
+The following desktop adapters have not yet been tested with the new route.
 
 | Desktop | New route status |
 |---|---|
@@ -31,14 +39,5 @@ be updated after native tests.
 Other Wayland desktops and X11 are not supported by this route.
 See the [Linux wallpaper guide](../presenters/linux/README.md) for
 dependencies, limits, and recovery.
-
-The complete portable archives include the seasonal maps and companion
-textures. All six renderer builds include CSPICE; you supply the kernels.
-Standalone 8K file output does not extend the wallpaper helper’s limits.
-
-The opt-in [meteor shower overlay](meteor-showers.md) refreshes on live
-custom Earth scenes in macOS one-shot desktop sessions and in the Wayland
-foreground loop. Standalone renders use separately generated overlays;
-this does not add Windows feed automation.
 
 [Portable install](portable-install.md) · [Wayland limits](../presenters/linux/README.md) · [TotalMarker](totalmarker-standalone.md) · [Configurator](configurator/user-guide.md) · [Release qualification](release-verification.md)

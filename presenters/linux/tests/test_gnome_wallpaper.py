@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import json
 import struct
 import subprocess
 import sys
@@ -68,6 +69,71 @@ class Check(unittest.TestCase):
         self.mock = Mock()
         fd = self.enterContext(cache_locked(self.cache, owner=xp.OWNER))
         self.session = xp.GnomeSession(self.mock, self.cache, fd)
+
+    def test_receipt_refuses_unknown_and_self_referential_values(self):
+        original = self.session.open()
+        self.session.publish(original, None, frame(1))
+        receipt = self.cache / xp.RECEIPT
+        valid = json.loads(receipt.read_text())
+        with self.assertRaisesRegex(xp.Refusal, "prior GNOME session"):
+            self.session.open()
+        for corrupt in ({**valid, "version": 99},
+                        {**valid, "uri": "file:///unrelated"},
+                        {**valid, "original": [self.session.uri, None]},
+                        {**valid, "original": ["file:///old"]}):
+            with self.subTest(corrupt=corrupt):
+                raw = json.dumps(corrupt).encode()
+                receipt.write_bytes(raw)
+                before = self.mock.read()
+                with self.assertRaisesRegex(xp.Refusal, "invalid GNOME restore receipt"):
+                    self.session.restore()
+                self.assertEqual(self.mock.read(), before)
+                self.assertEqual(receipt.read_bytes(), raw)
+                self.assertEqual((self.cache / xp.FRAME).read_bytes(), frame(1))
+        receipt.write_text(json.dumps(valid))
+        self.assertTrue(self.session.restore())
+
+    def test_other_cache_managed_frame_cannot_be_adopted(self):
+        from wayland_session import cache_locked
+        other = self.root / "other"
+        with cache_locked(other, owner=xp.OWNER) as fd:
+            prior = xp.GnomeSession(self.mock, other, fd)
+            prior.publish(prior.open(), None, frame(1))
+        with self.assertRaisesRegex(xp.Refusal, "restore the existing Xplanet GNOME cache"):
+            self.session.open()
+        self.assertEqual(self.mock.values, [(other / xp.FRAME).as_uri()] * 2)
+        self.assertFalse((self.cache / xp.RECEIPT).exists())
+
+    def test_changed_display_or_policy_retains_previous_picture(self):
+        original = self.session.open()
+        current = self.session.publish(original, None, frame(1))
+        for field, new in (("display", ["DP-2", 1920, 1080]), ("options", "none"),
+                           ("writable", [True, False])):
+            before = getattr(self.mock, field)
+            setattr(self.mock, field, new)
+            with self.subTest(field=field), self.assertRaisesRegex(xp.Refusal, "display or wallpaper policy changed"):
+                self.session.publish(original, current, frame(2))
+            self.assertEqual((self.cache / xp.FRAME).read_bytes(), frame(1))
+            setattr(self.mock, field, before)
+        self.assertTrue(self.session.restore())
+
+    def test_settings_helper_requires_real_gnome_session(self):
+        env = {"XDG_CURRENT_DESKTOP": "ubuntu:GNOME",
+               "DBUS_SESSION_BUS_ADDRESS": "unix:path=/mock",
+               "GSETTINGS_BACKEND": "dconf"}
+        # Simulate only the verified Wayland socket boundary. All other
+        # environment checks are real; no settings interface may open on refusal.
+        with patch("gnome_wallpaper.wayland_socket", return_value="wayland-1"), \
+                patch("gnome_wallpaper.GnomeSettings") as settings:
+            with patch.dict(os.environ, env, clear=True):
+                self.assertEqual(xp.require_session(), "wayland-1")
+            for bad in ({"XDG_CURRENT_DESKTOP": "KDE"},
+                        {"DBUS_SESSION_BUS_ADDRESS": ""},
+                        {"GSETTINGS_BACKEND": "keyfile"}):
+                with self.subTest(bad=bad), patch.dict(os.environ, {**env, **bad}, clear=True), \
+                        self.assertRaisesRegex(xp.Refusal, "logged-in GNOME Wayland session and real dconf"):
+                    xp.rpc({"action": "read"})
+            settings.assert_not_called()
 
     def test_same_file_replaced_and_restore_exact_user_values(self):
         self.mock.users[1] = self.mock.values[1] = "file:///default-dark"

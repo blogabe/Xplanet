@@ -42,7 +42,9 @@ class ProbeTests(unittest.TestCase):
 
     def test_static_paths_only(self):
         self.assertEqual(static_path(str(self.link)), self.image)
-        for path in ("relative.png", str(self.root / "missing.png"), str(self.root),
+        video = self.root / "moving.mp4"
+        video.write_bytes(b"existing video fixture")
+        for path in ("relative.png", str(video), str(self.root / "missing.png"), str(self.root),
                      str(self.image) + "\n"):
             with self.subTest(path=path), self.assertRaises(Refusal):
                 static_path(path)
@@ -161,6 +163,43 @@ class TransactionTestsMixin:
 
     def managed(self):
         return HyprlandSession(self.backend, self.cache, self.fd)
+
+    def test_invalid_receipt_refuses_without_changing_wallpaper(self):
+        managed = self.managed()
+        original = managed.open()
+        name = managed.publish(original, None, png(7))
+        receipt = self.cache / "restore.json"
+        valid = json.loads(receipt.read_text())
+        for corrupt in ({**valid, "current": "../unrelated.png"},
+                        {**valid, "pending": name},
+                        {**valid, "attempted": True},
+                        {**valid, "original": {**valid["original"], "image": (self.cache / name).as_uri()}}):
+            with self.subTest(corrupt=corrupt):
+                raw = json.dumps(corrupt).encode()
+                receipt.write_bytes(raw)
+                before = self.now
+                with self.assertRaisesRegex(Refusal, "invalid Hyprland restore receipt"):
+                    managed.restore(explicit=True)
+                self.assertEqual(self.now, before)
+                self.assertEqual(receipt.read_bytes(), raw)
+                self.assertEqual((self.cache / name).read_bytes(), png(7))
+        receipt.write_text(json.dumps(valid))
+        self.assertTrue(managed.restore(explicit=True))
+
+    def test_open_refuses_prior_receipt_and_managed_image_without_receipt(self):
+        managed = self.managed()
+        original = managed.open()
+        name = managed.publish(original, None, png(1))
+        receipt = self.cache / "restore.json"
+        raw = receipt.read_bytes()
+        with self.assertRaisesRegex(Refusal, "prior session"):
+            managed.open()
+        self.assertEqual(receipt.read_bytes(), raw)
+        receipt.unlink()
+        with self.assertRaisesRegex(Refusal, "managed cache frame"):
+            managed.open()
+        self.assertEqual(self.now, self.cache / name)
+        self.assertEqual((self.cache / name).read_bytes(), png(1))
 
     def test_immutable_frames_dedupe_and_clean_restore(self):
         managed = self.managed()
@@ -436,11 +475,21 @@ class BackendChoiceTests(unittest.TestCase):
 
     def test_session_refuses_root_nonwayland_and_missing_signature(self):
         env = {"HYPRLAND_INSTANCE_SIGNATURE": "instance", "XDG_SESSION_TYPE": "wayland", "WAYLAND_DISPLAY": "wayland-1"}
-        with patch("hyprland_wallpaper.sys.platform", "linux"):
+        with patch("hyprland_wallpaper.sys.platform", "linux"), \
+                patch("hyprland_wallpaper.shutil.which", return_value="/mock/hyprctl"), \
+                patch("hyprland_wallpaper.check_instance") as check:
+            with patch.dict(os.environ, env, clear=True), patch("hyprland_wallpaper.os.geteuid", return_value=1000):
+                self.assertEqual(session(), ("/mock/hyprctl", "instance"))
+            check.assert_called_once_with("/mock/hyprctl", "instance", "wayland-1")
+            check.reset_mock()
             for uid, values in ((0, env), (1000, {**env, "XDG_SESSION_TYPE": "x11"}),
-                                (1000, {**env, "HYPRLAND_INSTANCE_SIGNATURE": ""})):
-                with patch.dict(os.environ, values, clear=True), patch("hyprland_wallpaper.os.geteuid", return_value=uid), self.assertRaises(Refusal):
+                                (1000, {**env, "HYPRLAND_INSTANCE_SIGNATURE": ""}),
+                                (1000, {**env, "WAYLAND_DISPLAY": ""})):
+                with self.subTest(uid=uid, values=values), patch.dict(os.environ, values, clear=True), \
+                        patch("hyprland_wallpaper.os.geteuid", return_value=uid), \
+                        self.assertRaisesRegex(Refusal, "local non-root Hyprland"):
                     session()
+            check.assert_not_called()
 
     def test_backend_cache_marker_refuses_wrong_owner(self):
         with tempfile.TemporaryDirectory() as directory:
