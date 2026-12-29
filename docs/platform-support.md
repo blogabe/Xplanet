@@ -8,10 +8,29 @@ Wayland wallpaper on Linux, and render-only on Windows.
 |---|---|---|---|
 | **Renderer** | Native `xplanet2` | Native `xplanet2` | Native `xplanet2.exe` |
 | **Launcher / setup** | Full `xp` workflow. Apple silicon: Homebrew and `xp update` from a Git checkout. Intel: no-Brew archive, upgraded side by side. | `xp render`, `preview`, and portable setup. No Homebrew or macOS lifecycle commands. | No native `xp` workflow. Invoke the renderer from PowerShell. |
-| **Desktop / wallpaper** | Managed start, restart, stop, and refresh via the macOS presenter. On Intel, use the no-Homebrew Sequoia archive. See the qualification record for measured results and Gatekeeper coverage. | [Opt-in foreground Wayland loop](../presenters/linux/README.md) on one display. Plasma was previously qualified; GNOME, Hyprland/Omarchy, Sway, and Niri await native qualification. No X11 fallback. | No managed wallpaper. The Windows helper is a prototype, not part of the supported install. |
+| **Desktop / wallpaper** | Managed start, restart, stop, and refresh via the macOS presenter. On Intel, use the no-Homebrew Sequoia archive. See the qualification record for measured results and Gatekeeper coverage. | [Opt-in foreground Wayland loop](../presenters/linux/README.md) on one display. See the Linux wallpaper support table below. No X11 fallback. | No managed wallpaper. The Windows helper is a prototype, not part of the supported install. |
 | **Automation** | Optional launchd jobs for wallpaper and selected feeds or map refreshes. | No Xplanet login service. The foreground wallpaper loop refreshes while it runs; schedule feeds separately with cron or systemd. | No scheduled jobs supplied or registered. |
 | **TotalMarker** | Integrated manual and scheduled refresh with Python 3.11+. | Standalone Python 3.11+ refresh and health checks. Aurora overlay works on its own; compositing a night map needs Pillow. | Code is bundled, but native setup and feed automation aren’t qualified. Existing marker and arc files can still be rendered. |
 | **Configurator** | TOML editing, validation, preview, and replay/export. Review and Apply selects the scene for the next managed start or restart. | Use the editor and preview/export separately from wallpaper. **Apply doesn’t switch the running Wayland scene**; restart the foreground loop with the saved TOML. | No qualified native Configurator workflow. The renderer still accepts TOML scenes. |
+
+## Linux wallpaper support
+
+The new foreground route is not yet tested on native desktops. The
+previous Plasma route was tested on Debian 13.8 (x64 and ARM64).
+The following adapters are included in the draft; the support list will
+be updated after native tests.
+
+| Desktop | New route status |
+|---|---|
+| KDE Plasma | Not yet tested |
+| GNOME | Not yet tested |
+| Hyprland / Omarchy | Not yet tested |
+| Sway | Not yet tested |
+| Niri | Not yet tested |
+
+Other Wayland desktops and X11 are not supported by this route.
+See the [Linux wallpaper guide](../presenters/linux/README.md) for
+dependencies, limits, and recovery.
 
 The complete portable archives include the seasonal maps and companion
 textures. All six renderer builds include CSPICE; you supply the kernels.

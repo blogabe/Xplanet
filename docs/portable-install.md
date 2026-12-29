@@ -71,8 +71,7 @@ refresh, and wallpaper restoration. On Linux, the
 [Wayland foreground route](../presenters/linux/README.md)
 is single-display and opt-in. It does not install a login job. Use the
 archive's `bin/xp desktop-wayland` and `bin/xplanet2` as documented.
-Plasma has earlier native qualification; GNOME, Hyprland/Omarchy, Sway,
-and Niri remain candidates until their native tests pass.
+See [platform support](platform-support.md) for tested desktops.
 
 ## Windows
 

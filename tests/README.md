@@ -67,7 +67,7 @@ example with the real shipped files. Reproduce it in a complete checkout:
 PYTHONPATH=scripts:. TZ=UTC python3 -B -m tests.run_docs
 ```
 
-The full PR lane adds the existing macOS, Plasma, Configurator UI and style,
+The full PR lane adds the existing macOS, Wayland wallpaper, Configurator UI and style,
 and renderer integration checks. Main-branch pushes and manual dispatches
 retain their full suites. The release qualification process and published
 renderer pin are unchanged.

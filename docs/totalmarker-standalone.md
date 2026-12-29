@@ -48,8 +48,9 @@ plists do not apply to this workflow.
 
 In a Git checkout, run `PYTHONPATH=scripts:. python3 -B -m tests.run_portable`
 for the portable subset. `xplanet.sh test` runs the supported macOS suite and is
-not the Linux entry point. Hosted CI currently covers macOS only; Linux standalone
-support is distinct from continuous Linux validation.
+not the Linux entry point. Hosted CI also runs Ubuntu documentation,
+Wayland transaction, and paired renderer checks; it does not run the full
+standalone TotalMarker suite on Linux.
 
 ## Standalone aurora overlay
 
