@@ -28,158 +28,149 @@ def frame(value, *, dimensions=(3, 2), compressed=None):
 
 
 class Mock:
+    display = ["DP-1", 1920, 1080]
     def __init__(self):
-        self.current = ("file:///old-light", "file:///old-dark")
-        self.calls = 0
-        self.success = True
+        self.values = ["file:///default-light", "file:///old-dark"]
+        self.users = [None, "file:///old-dark"]
+        self.writable = [True, True]
+        self.options = "zoom"
+        self.fail = False
 
     def read(self):
-        return self.current
+        return dict(display=list(self.display), settings=dict(values=list(self.values),
+                    users=list(self.users), writable=list(self.writable), options=self.options))
 
-    def set_both(self, uri):
-        self.calls += 1
-        if self.success:
-            self.current = (uri, uri)
+    def apply(self, expected, uri):
+        assert self.read() == expected
+        self.values[0] = self.users[0] = uri
+        if self.fail:
+            raise xp.Refusal("interrupted apply")
+        self.values[1] = self.users[1] = uri
+        return self.read()
+
+    def restore_key(self, index, uri, original):
+        assert self.values[index] == uri
+        self.users[index] = original
+        self.values[index] = original if original is not None else "file:///default-light"
 
 
 class Check(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory(prefix="xp-gnome-headless.")
-        self.addCleanup(self.tmp.cleanup)
-        self.location = Path(self.tmp.name)
-        self.source = self.location / "new.png"
-        self.cache = self.location / "private cache"
+        from wayland_session import cache_locked
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.cache = self.root / "cache"
         self.mock = Mock()
+        fd = self.enterContext(cache_locked(self.cache, owner=xp.OWNER))
+        self.session = xp.GnomeSession(self.mock, self.cache, fd)
 
-    def publish(self, value):
-        self.source.write_bytes(frame(value))
-        return xp.publish(self.source, self.cache, self.mock)
-
-    def names(self):
-        return sorted(p.name for p in self.cache.glob("frame-*.png"))
-
-    def test_repeat_updating_retains_only_current_and_previous(self):
+    def test_same_file_replaced_and_restore_exact_user_values(self):
+        self.mock.users[1] = self.mock.values[1] = "file:///default-dark"
+        original = self.session.open()
+        current = None
         for i in range(1, 21):
-            previous = self.mock.read()[0]
-            digest = self.publish(i)
-            self.assertTrue((self.cache / f"frame-{digest}.png").is_file())
-            self.assertEqual(len(self.names()), min(i, 2))
-            if i > 1:
-                self.assertIsNotNone(xp.keep_name(previous, self.cache))
-                self.assertIn(xp.keep_name(previous, self.cache), self.names())
-        self.assertEqual(self.mock.calls, 20)
-        self.assertEqual(self.publish(20), digest)
-        self.assertEqual(self.mock.calls, 20)
-        self.assertEqual(len(self.names()), 1)
+            current = self.session.publish(original, current, frame(i))
+            self.assertEqual(current, xp.FRAME)
+            self.assertEqual((self.cache / xp.FRAME).read_bytes(), frame(i))
+            self.assertEqual(self.mock.values, [self.session.uri] * 2)
+        self.session.restore()
+        self.assertEqual(self.mock.users, [None, "file:///default-dark"])
+        self.assertFalse((self.cache / xp.FRAME).exists())
+        self.assertFalse((self.cache / xp.RECEIPT).exists())
 
-    def test_malformed_frames_never_change_settings_or_files(self):
-        self.publish(1)
+    def test_malformed_frames_never_mutate(self):
         before = self.mock.read()
-        files = self.names()
-        for defect in (
-            b"not a PNG", frame(3)[:-1], frame(3) + b"extra", frame(4, dimensions=(99999, 1)),
-            frame(3, compressed=b"invalid compressed stream"),
-            frame(3, compressed=zlib.compress(bytes(1000))),
-            frame(3, compressed=zlib.compress(bytes([5]) + bytes(19))),
-            frame(3, compressed=zlib.compress(bytes(20)) + zlib.compress(bytes(20))),
-        ):
-            self.source.write_bytes(defect)
+        for data in (b"not a PNG", frame(3)[:-1], frame(3) + b"extra",
+                     frame(4, dimensions=(99999, 1)),
+                     frame(3, compressed=b"invalid compressed stream"),
+                     frame(3, compressed=zlib.compress(bytes(1000))),
+                     frame(3, compressed=zlib.compress(bytes([5]) + bytes(19))),
+                     frame(3, compressed=zlib.compress(bytes(20) + bytes(20)))):
             with self.assertRaises(xp.Refusal):
-                xp.publish(self.source, self.cache, self.mock)
-        self.assertEqual(self.mock.read(), before)
-        self.assertEqual(self.names(), files)
-        self.assertEqual(self.mock.calls, 1)
-
-    def test_failed_backend_retains_old_and_recovers_without_accumulating(self):
-        self.publish(1)
-        before = self.mock.read()
-        for i in range(2, 12):
-            self.mock.success = False
-            with self.assertRaisesRegex(xp.Refusal, "did not confirm"):
-                self.publish(i)
+                self.session.publish(self.session.open(), None, data)
             self.assertEqual(self.mock.read(), before)
-            self.assertEqual(len(self.names()), 2)
-            self.assertIn(xp.keep_name(before[0], self.cache), self.names())
-        self.mock.success = True
-        self.publish(13)
-        self.assertEqual(len(self.names()), 2)
+            self.assertFalse((self.cache / xp.FRAME).exists())
 
-    def test_handles_partial_report_and_distinct_light_dark_inputs(self):
-        self.publish(1)
-        first = self.mock.read()[0]
-        self.publish(2)
-        second = self.mock.read()[0]
-        self.mock.current = (first, second)
-        self.publish(3)
-        self.assertEqual(len(self.names()), 3)
-        self.assertIn(xp.keep_name(first, self.cache), self.names())
-        self.assertIn(xp.keep_name(second, self.cache), self.names())
-        self.publish(4)
-        self.assertEqual(len(self.names()), 2)
+    def test_partial_apply_recoverable(self):
+        self.mock.fail = True
+        with self.assertRaisesRegex(xp.Refusal, "interrupted"):
+            self.session.publish(self.session.open(), None, frame(1))
+        self.assertTrue((self.cache / xp.RECEIPT).exists())
+        self.session.restore()
+        self.assertEqual(self.mock.users, [None, "file:///old-dark"])
 
-    def test_no_inheritance_of_preexisting_cache_dir(self):
-        self.cache.mkdir(mode=0o700)
-        unrelated = self.cache / ("frame-" + "a" * 64 + ".png")
-        unrelated.write_text("keep this")
-        with self.assertRaisesRegex(xp.Refusal, "not an Xplanet cache"):
-            self.publish(1)
-        self.assertEqual(unrelated.read_text(), "keep this")
-        self.assertEqual(self.mock.calls, 0)
+    def test_changed_one_key_is_not_overwritten(self):
+        original = self.session.open()
+        current = self.session.publish(original, None, frame(1))
+        self.mock.values[1] = self.mock.users[1] = "file:///manual"
+        with self.assertRaisesRegex(xp.Refusal, "selection changed"):
+            self.session.publish(original, current, frame(2))
+        self.assertEqual((self.cache / xp.FRAME).read_bytes(), frame(1))
+        self.session.restore()
+        self.assertEqual(self.mock.users, [None, "file:///manual"])
 
-    def test_refuses_other_publisher_and_symlinked_input(self):
-        with xp.cache_locked(self.cache):
-            with self.assertRaisesRegex(xp.Refusal, "holds the cache lock"):
-                self.publish(1)
-        target = self.location / "target"
-        self.source.rename(target)
-        self.source.symlink_to(target)
+    def test_locked_or_disabled_refused(self):
+        self.mock.writable[1] = False
+        with self.assertRaises(xp.Refusal):
+            self.session.open()
+        self.mock.writable[1] = True
+        self.mock.options = "none"
+        with self.assertRaises(xp.Refusal):
+            self.session.open()
+
+    def test_symlink_frame_is_not_replaced(self):
+        target = self.root / "unrelated"
+        target.write_bytes(b"keep")
+        (self.cache / xp.FRAME).symlink_to(target)
         with self.assertRaises(OSError):
-            xp.publish(self.source, self.cache, self.mock)
-        self.assertEqual(self.mock.calls, 0)
+            self.session.publish(self.session.open(), None, frame(1))
+        self.assertEqual(target.read_bytes(), b"keep")
 
-    def test_interrupted_temp_is_reclaimed_on_next_valid_frame(self):
-        self.publish(1)
-        tmp = self.cache / ".pending"
-        tmp.write_bytes(b"interrupted")
-        tmp.chmod(0o600)
-        self.publish(2)
-        self.assertFalse(tmp.exists())
-        self.assertEqual(len(self.names()), 2)
+    def test_interrupted_restore_keeps_receipt(self):
+        original = self.session.open()
+        self.session.publish(original, None, frame(1))
+        restore = self.mock.restore_key
+        def fail(index, uri, value):
+            if index == 1:
+                raise xp.Refusal("interrupted")
+            return restore(index, uri, value)
+        self.mock.restore_key = fail
+        with self.assertRaises(xp.Refusal):
+            self.session.restore()
+        self.assertTrue((self.cache / xp.RECEIPT).exists())
+        self.assertTrue((self.cache / xp.FRAME).exists())
+        self.mock.restore_key = restore
+        self.session.restore()
+        self.assertEqual(self.mock.users, [None, "file:///old-dark"])
 
-    def test_undecodable_existing_digest_not_replaced(self):
-        self.publish(10)
-        existing = next(self.cache.glob("frame-*.png"))
-        existing.write_bytes(b"unexpected")
-        with self.assertRaisesRegex(xp.Refusal, "immutable name"):
-            self.publish(10)
-        self.assertEqual(existing.read_bytes(), b"unexpected")
-        self.assertEqual(self.mock.calls, 1)
-
+    @unittest.skipUnless(os.environ.get("XP_TEST_ONLY") == "1"
+                         and os.environ.get("GSETTINGS_BACKEND") == "keyfile",
+                         "requires isolated Gio schema via check.sh")
     def test_actual_gio_settings_with_isolated_keyfile_backend(self):
-        self.assertEqual(os.environ.get("GSETTINGS_BACKEND"), "keyfile")
-        self.assertTrue(os.environ.get("XP_TEST_ONLY"))
         settings = xp.GnomeSettings()
-        self.source.write_bytes(frame(10))
-        digest = xp.publish(self.source, self.cache, settings)
-        expected = (self.cache / f"frame-{digest}.png").as_uri()
         for key in xp.KEYS:
-            read = subprocess.check_output(["gsettings", "get", xp.SCHEMA, key], text=True)
-            self.assertEqual(read.strip(), f"'{expected}'")
-        self.assertEqual(settings.read(), (expected, expected))
+            settings.obj.reset(key)
+        settings.obj.set_string(xp.KEYS[1], "file:///mock-dark.png")
+        settings.gio.Settings.sync()
+        original = settings.state()
+        self.assertEqual(original["users"], [None, "file:///mock-dark.png"])
+        uri = "file:///test-managed.png"
+        settings.set_both(original, uri)
+        self.assertEqual(settings.state()["values"], [uri, uri])
+        for i, value in enumerate(original["users"]):
+            settings.restore_key(i, uri, value)
+        self.assertEqual(settings.state()["users"], original["users"])
 
-    def test_public_cli_never_allows_test_backend_application(self):
-        self.source.write_bytes(frame(10))
-        cmd = [sys.executable, str(HERE.parent / "gnome_wallpaper.py")]
+    def test_public_helper_refuses_non_live_environment(self):
         result = subprocess.run(
-            [*cmd, "--apply", str(self.source), "--cache", str(self.cache)],
-            capture_output=True, text=True,
-            env={**os.environ, "XDG_CURRENT_DESKTOP": "GNOME", "XDG_SESSION_TYPE": "wayland",
-                 "DBUS_SESSION_BUS_ADDRESS": "unix:path=/nonexistent/xplanet-not-connected"},
+            [sys.executable, str(HERE.parent / "gnome_wallpaper.py"), "--settings-helper"],
+            input='{"action":"read"}', capture_output=True, text=True,
+            env={**os.environ, "GSETTINGS_BACKEND": "keyfile"},
         )
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("logged-in GNOME Wayland session", result.stderr)
-        self.assertFalse(self.cache.exists())
-        checked = subprocess.check_output([*cmd, "--check-frame", str(self.source)], text=True)
+        source = self.root / "test.png"
+        source.write_bytes(frame(1))
+        checked = subprocess.check_output(
+            [sys.executable, str(HERE.parent / "gnome_wallpaper.py"), "--check-frame", str(source)], text=True)
         self.assertRegex(checked.strip(), r"^[0-9a-f]{64}$")
 
 

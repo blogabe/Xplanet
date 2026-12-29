@@ -8,36 +8,17 @@ import os
 from pathlib import Path
 import shutil
 import signal
-import socket
-import stat
-import struct
 import subprocess
 import time
 
 from wayland_session import (CacheSession, MAX_BYTES, Refusal, RenderFailure, TOKEN,
-                             command, new_file, read_regular, runtime_dir,
+                             command, new_file, peer_pid, read_regular, runtime_dir,
                              verify_png, wayland_socket)
 
 OWNER = b"xplanet-wayland-layer-managed-v1\n"
 SLOTS = ("frame-a.png", "frame-b.png")
 OVERLAY_DESKTOPS = {"sway": ("SWAYSOCK", "swaymsg"),
                     "niri": ("NIRI_SOCKET", "niri")}
-
-
-def peer_pid(path: Path) -> int:
-    """Bind the IPC connection to the same compositor as the Wayland socket."""
-    if not path.is_absolute() or path.resolve() != path or not path.is_relative_to(runtime_dir()):
-        raise Refusal("expected a local compositor socket")
-    info = path.lstat()
-    if not stat.S_ISSOCK(info.st_mode) or info.st_uid != os.getuid():
-        raise Refusal("unsafe compositor socket")
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
-        conn.settimeout(2)
-        conn.connect(str(path))
-        pid, uid, _gid = struct.unpack("3i", conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
-    if uid != os.getuid() or pid <= 1:
-        raise Refusal("could not identify the local compositor")
-    return pid
 
 
 @dataclass(frozen=True)

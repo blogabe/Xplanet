@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 import resource
 import signal
+import socket
 import stat
 import struct
 import subprocess
@@ -362,3 +363,18 @@ def foreground(args, session):
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, stop_requested)
     run(args, session, lambda: stopped)
+
+def peer_pid(path: Path) -> int:
+    """Bind the IPC connection to the same compositor as the Wayland socket."""
+    if not path.is_absolute() or path.resolve() != path or not path.is_relative_to(runtime_dir()):
+        raise Refusal("expected a local compositor socket")
+    info = path.lstat()
+    if not stat.S_ISSOCK(info.st_mode) or info.st_uid != os.getuid():
+        raise Refusal("unsafe compositor socket")
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+        conn.settimeout(2)
+        conn.connect(str(path))
+        pid, uid, _gid = struct.unpack("3i", conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+    if uid != os.getuid() or pid <= 1:
+        raise Refusal("could not identify the local compositor")
+    return pid

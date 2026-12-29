@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from gnome_wallpaper import cache_locked
+from wayland_session import cache_locked
 from managed_plasma import OWNER, RECEIPT, RenderFailure, Session, run
 from plasma_wallpaper import PICTURE, Picture, Plasma, Refusal
 

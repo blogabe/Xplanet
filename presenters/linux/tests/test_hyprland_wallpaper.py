@@ -14,7 +14,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from gnome_wallpaper import cache_locked
+from wayland_session import cache_locked
 from hyprland_wallpaper import (Display, Hyprland, HyprlandPicture, Refusal, check_instance,
                                 hyprpaper_picture, omarchy_picture, session_lock, static_path, choose_backend, session)
 from managed_hyprland import HyprlandSession, main as launcher_main
@@ -221,7 +221,7 @@ class TransactionTestsMixin:
         original = managed.open()
         name = frame_name(png(1))
         # Crash with durable prepared intent but no IPC attempt.
-        from gnome_wallpaper import new_file
+        from wayland_session import new_file
         new_file(self.fd, name, png(1))
         managed.save(original, None, name)
         self.assertTrue(managed.restore(explicit=True))
