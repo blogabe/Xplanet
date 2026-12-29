@@ -1,6 +1,4 @@
 import json
-import io
-from contextlib import redirect_stdout, redirect_stderr
 import socket
 import os
 import struct
@@ -14,9 +12,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from wayland_session import cache_locked
+from wayland_session import cache_locked, session_lock
 from hyprland_wallpaper import (Display, Hyprland, HyprlandPicture, Refusal, check_instance,
-                                hyprpaper_picture, omarchy_picture, session_lock, static_path, choose_backend, session)
+                                hyprpaper_picture, omarchy_picture, static_path, choose_backend, session)
 from hyprland_wallpaper import HyprlandSession
 from wayland_session import RenderFailure, run
 

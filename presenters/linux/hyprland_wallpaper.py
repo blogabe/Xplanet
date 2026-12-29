@@ -23,7 +23,7 @@ from urllib.parse import unquote, urlsplit
 
 from wayland_session import (CacheSession, FRAME_NAME, MAX_BYTES, RECEIPT, Refusal,
                              command, new_file, private, read_regular, runtime_dir,
-                             session_lock, verify_png)
+                             verify_png)
 
 STATIC_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".jxl", ".avif"}
 TOKEN = re.compile(r"[A-Za-z0-9._-]{1,128}\Z")

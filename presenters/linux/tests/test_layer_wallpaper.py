@@ -1,5 +1,4 @@
 from argparse import Namespace
-import os
 import json
 from pathlib import Path
 import signal
