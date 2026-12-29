@@ -33,12 +33,8 @@ class RenderFailure(Exception):
 
 
 class Session:
-    def __init__(self, backend: Plasma, cache: Path, fd: int, *,
-                 picture_type=Picture, picture_plugin=PICTURE, label="Plasma",
-                 route="desktop-plasma", retain_pending=False):
-        self.picture_type, self.picture_plugin = picture_type, picture_plugin
-        self.label, self.route = label, route
-        self.retain_pending = retain_pending
+    def __init__(self, backend: Plasma, cache: Path, fd: int, *, label="Plasma"):
+        self.label = label
         self.backend, self.cache, self.fd = backend, cache, fd
         self.slots = {name: (cache / name).as_uri() for name in SLOTS}
 
@@ -52,7 +48,9 @@ class Session:
         os.unlink(name, dir_fd=self.fd)
 
     def save(self, original: Picture, current: str | None, pending: str | None) -> None:
-        body = dict(original=asdict(original), current=current, pending=pending)
+        self.write_receipt(dict(original=asdict(original), current=current, pending=pending))
+
+    def write_receipt(self, body: dict) -> None:
         self.remove(DRAFT)
         new_file(self.fd, DRAFT, json.dumps(body).encode("utf-8"))
         os.replace(DRAFT, RECEIPT, src_dir_fd=self.fd, dst_dir_fd=self.fd)
@@ -67,9 +65,9 @@ class Session:
             state = json.loads(raw)
             if set(state) != {"original", "current", "pending"}:
                 raise ValueError
-            original = self.picture_type.parse(json.dumps(state["original"]))
+            original = Picture.parse(json.dumps(state["original"]))
             current, pending = state["current"], state["pending"]
-            if (original.plugin != self.picture_plugin or original.image in self.slots.values()
+            if (original.plugin != PICTURE or original.image in self.slots.values()
                     or current not in (None, *SLOTS) or pending not in (None, *SLOTS)
                     or (current is not None and current == pending)):
                 raise ValueError
@@ -78,21 +76,19 @@ class Session:
             raise Refusal(f"invalid {self.label} restore receipt") from exc
 
     def state(self, original: Picture, slot: str | None) -> Picture:
-        return self.picture_type(original.activity, original.desktop, original.plugin,
+        return Picture(original.activity, original.desktop, original.plugin,
                        self.slots[slot] if slot is not None else original.image)
 
     def open(self) -> Picture:
         if self.receipt() is not None:
-            raise Refusal(f"a prior session needs explicit restore; use {self.route} restore with this same cache")
+            raise Refusal("a prior session needs explicit restore; use desktop-plasma restore --cache with this same cache")
         original = self.backend.read()
-        if original.plugin != self.picture_plugin or original.image in self.slots.values():
+        if original.plugin != PICTURE or original.image in self.slots.values():
             raise Refusal("the active wallpaper is not an unmanaged static picture")
         if self.backend.live_image() != original.image:
             raise Refusal("live and stored wallpapers disagree")
         self.backend.check_original(original)
         target = json.dumps([original.activity, original.desktop]).encode("utf-8")
-        if len(target) > 256:
-            raise Refusal("wallpaper target identity exceeds receipt bounds")
         try:
             binding = read_regular(TARGET, 256, dir_fd=self.fd, verify_private=True)
         except FileNotFoundError:
@@ -122,23 +118,19 @@ class Session:
         self.save(original, next_slot, None)
         return next_slot
 
-    def restore(self, *, automatic=False) -> bool:
+    def restore(self) -> bool:
         receipt = self.receipt()
         if receipt is None:
             return False
         original, current, pending = receipt
-        if self.retain_pending and pending is not None and automatic:
-            raise Refusal("unconfirmed wallpaper change; keep the cache and recover explicitly after the shell settles")
         now = self.backend.read()
-        if self.retain_pending and pending is not None and now != self.state(original, pending):
-            raise Refusal("unconfirmed wallpaper change; keep the cache and verify the settled wallpaper manually")
         if self.backend.live_image() != now.image:
             raise Refusal("live and stored wallpapers disagree; restore not attempted")
         owned = [self.state(original, slot) for slot in (current, pending) if slot is not None]
         if now in owned:
             self.backend.restore(now, original)
         elif now != original:
-            raise Refusal(f"wallpaper changed outside Xplanet; restore not attempted. Keep the cache and choose the wallpaper manually in {self.label} settings")
+            raise Refusal("wallpaper changed outside Xplanet; restore not attempted. Keep the cache and choose the wallpaper manually in Plasma Settings")
         self.remove(RECEIPT)
         os.fsync(self.fd)
         # Retain the two bounded slots. Another activity might still refer to
@@ -234,7 +226,7 @@ def run(args: argparse.Namespace, session: Session, stopped: Callable[[], bool])
                     break
                 time.sleep(min(remaining, 0.25))
     finally:
-        session.restore(automatic=True)
+        session.restore()
 
 
 def absolute(value: str) -> Path:

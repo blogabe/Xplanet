@@ -2,6 +2,12 @@ import json
 import io
 from contextlib import redirect_stdout, redirect_stderr
 import socket
+import os
+import struct
+import zlib
+import hashlib
+from argparse import Namespace
+from types import SimpleNamespace
 from contextlib import nullcontext
 from pathlib import Path
 import tempfile
@@ -10,9 +16,9 @@ from unittest.mock import patch
 
 from gnome_wallpaper import cache_locked
 from hyprland_wallpaper import (Display, Hyprland, HyprlandPicture, Refusal, check_instance,
-                                hyprpaper_picture, omarchy_picture, session_lock, static_path)
-from managed_hyprland import main as launcher_main
-from managed_plasma import Session
+                                hyprpaper_picture, omarchy_picture, session_lock, static_path, choose_backend, session)
+from managed_hyprland import HyprlandSession, same_pixels, main as launcher_main
+from managed_plasma import RenderFailure, run
 
 
 class ProbeTests(unittest.TestCase):
@@ -114,19 +120,34 @@ class ProbeTests(unittest.TestCase):
 # model actual IPC replies, not the visible wallpaper surface.
 
 
-class TransactionTests(unittest.TestCase):
+def png(value, *, filtered=False, compression=6):
+    def chunk(kind, payload):
+        return struct.pack(">I", len(payload)) + kind + payload + struct.pack(">I", zlib.crc32(kind + payload))
+    row = bytes([1, value, value, value, 0, 0, 0]) if filtered else bytes([0] + [value] * 6)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 2, 1, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(row, compression)) + chunk(b"IEND", b""))
+
+
+def frame_name(data):
+    return "frame-" + hashlib.sha256(data).hexdigest() + ".png"
+
+
+class TransactionTestsMixin:
+    backend_name = "hyprpaper"
+
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.original = self.root / "original.png"
-        self.original.touch()
+        self.original.write_bytes(png(0))
         self.display = Display("Virtual-1", 1280, 800, 1, 0)
         self.backend = Hyprland.__new__(Hyprland)
         self.backend.ctl = "hyprctl"
         self.backend.shell = "omarchy-shell"
         self.backend.signature = "instance123"
+        self.backend.fit_requested = "contain"
         self.backend.fit = "contain"
-        self.backend.backend = "hyprpaper"
-        self.backend.plugin = "hyprpaper:contain"
+        self.backend.backend = self.backend_name
+        self.backend.plugin = "omarchy" if self.backend_name == "omarchy" else "hyprpaper:contain"
         self.cache = self.root / "cache"
         self.fd = self.enterContext(cache_locked(self.cache, owner=b"test-hyprland\n"))
         self.now = self.original
@@ -134,111 +155,242 @@ class TransactionTests(unittest.TestCase):
         self.enterContext(patch.object(self.backend, "display", return_value=self.display))
         self.enterContext(patch.object(self.backend, "read", side_effect=self.read))
         self.enterContext(patch("hyprland_wallpaper.command", side_effect=self.ipc))
+        self.enterContext(patch("hyprland_wallpaper.omarchy_lock", side_effect=nullcontext))
         self.calls = []
         self.failure = False
+        self.late = None
+        self.theme = "a" * 64 if self.backend_name == "omarchy" else None
 
     def read(self):
-        return HyprlandPicture(self.backend.signature, self.target, self.backend.plugin, self.now.as_uri())
+        if self.late:
+            count, path = self.late
+            self.late = (count - 1, path) if count > 1 else None
+            if count == 1:
+                self.now = path
+        return HyprlandPicture(self.backend.signature, self.target, self.backend.plugin, self.now.as_uri(), self.theme)
 
     def ipc(self, *argv):
         self.calls.append(argv)
-        if self.backend.backend == "omarchy":
-            self.now = Path(argv[-2])
-        else:
-            self.now = Path(argv[-1].split(", ")[1])
+        path = Path(argv[-2]) if self.backend.backend == "omarchy" else Path(argv[-1].split(", ")[1])
+        self.now = path
         if self.failure:
             raise Refusal("simulated ambiguous apply")
         return "ok"
 
-    def session(self):
-        return Session(self.backend, self.cache, self.fd, picture_type=HyprlandPicture,
-                       picture_plugin=self.backend.plugin, label="Hyprland", route="desktop-hyprland",
-                       retain_pending=self.backend.backend == "omarchy")
+    def managed(self):
+        return HyprlandSession(self.backend, self.cache, self.fd)
 
-    def test_hyprpaper_two_slots_restore_and_manual_change(self):
-        session = self.session()
-        original = session.open()
-        a = session.publish(original, None, b"one")
-        b = session.publish(original, a, b"two")
-        self.assertNotEqual(a, b)
-        self.assertEqual(self.calls[0][-1], f"Virtual-1, {self.cache/a}, contain")
-        self.assertTrue(session.restore())
+    def test_immutable_frames_dedupe_and_clean_restore(self):
+        managed = self.managed()
+        original = managed.open()
+        a = managed.publish(original, None, png(1))
+        self.assertEqual(a, frame_name(png(1)))
+        # Different PNG filters and compression, identical decoded pixels.
+        self.assertEqual(managed.publish(original, a, png(1, filtered=True, compression=1)), a)
+        self.assertEqual(len(self.calls), 1)
+        b = managed.publish(original, a, png(2))
+        c = managed.publish(original, b, png(3))
+        self.assertEqual(len({a, b, c}), 3)
+        self.assertFalse((self.cache / a).exists())
+        self.assertTrue((self.cache / b).exists())
+        self.assertTrue((self.cache / c).exists())
+        self.assertTrue(managed.restore())
         self.assertEqual(self.now, self.original)
-        original = session.open()
-        a = session.publish(original, None, b"three")
-        self.now = self.root / "manual.png"
-        with self.assertRaisesRegex(Refusal, "selection changed"):
-            session.publish(original, a, b"four")
-        with self.assertRaisesRegex(Refusal, "outside Xplanet"):
-            session.restore()
-        self.assertEqual(self.now.name, "manual.png")
+        self.assertEqual(managed.frames(), [])
+        self.assertIsNone(managed.receipt())
+        self.assertTrue(self.original.is_file())
 
-    def test_uncertain_write_has_restore_receipt(self):
-        session = self.session()
-        original = session.open()
+    def test_manual_change_left_alone_and_cache_reusable(self):
+        managed = self.managed()
+        original = managed.open()
+        a = managed.publish(original, None, png(1))
+        manual = self.root / "manual.png"
+        manual.write_bytes(png(9))
+        self.now = manual
+        with self.assertRaisesRegex(Refusal, "selection changed"):
+            managed.publish(original, a, png(2))
+        self.assertTrue(managed.restore())
+        self.assertEqual(self.now, manual)
+        self.assertEqual(managed.frames(), [])
+        self.assertIsNone(managed.receipt())
+        self.assertEqual(managed.open().image, manual.as_uri())
+
+    def test_crash_before_and_after_ipc(self):
+        managed = self.managed()
+        original = managed.open()
+        name = frame_name(png(1))
+        # Crash with durable prepared intent but no IPC attempt.
+        from gnome_wallpaper import new_file
+        new_file(self.fd, name, png(1))
+        managed.save(original, None, name)
+        self.assertTrue(managed.restore(explicit=True))
+        self.assertEqual(self.calls, [])
+        self.assertEqual(managed.frames(), [])
+        original = managed.open()
         self.failure = True
         with self.assertRaisesRegex(Refusal, "ambiguous"):
-            session.publish(original, None, b"one")
+            managed.publish(original, None, png(2))
         self.failure = False
-        self.assertTrue(session.restore())
+        self.assertTrue(managed.restore(explicit=True))
         self.assertEqual(self.now, self.original)
+        self.assertEqual(managed.frames(), [])
 
-    def test_omarchy_uses_native_switch_and_restores(self):
-        self.backend.backend = "omarchy"
-        self.backend.plugin = "omarchy"
-        with patch("hyprland_wallpaper.omarchy_lock", side_effect=nullcontext):
-            session = self.session()
-            original = session.open()
-            a = session.publish(original, None, b"one")
-            self.assertEqual(self.calls[-1], ("omarchy-shell", "shell", "switchBackground", str(self.cache/a), ""))
-            self.assertTrue(session.restore())
-            self.assertEqual(self.now, self.original)
-
-    def test_omarchy_unconfirmed_queued_switch_keeps_receipt(self):
-        self.backend.backend = "omarchy"
-        self.backend.plugin = "omarchy"
-        with patch("hyprland_wallpaper.omarchy_lock", side_effect=nullcontext):
-            session = self.session()
-            original = session.open()
-            # Native request may be queued even though the live link still names the original.
-            with patch("hyprland_wallpaper.command", side_effect=Refusal("ambiguous")):
-                with self.assertRaisesRegex(Refusal, "ambiguous"):
-                    session.publish(original, None, b"one")
-            with self.assertRaisesRegex(Refusal, "unconfirmed"):
-                session.restore(automatic=True)
-            with self.assertRaisesRegex(Refusal, "unconfirmed"):
-                session.restore()
-            self.assertIsNotNone(session.receipt())
-            self.assertTrue((self.cache / "frame-a.png").exists())
-            # Only once the queued image is verified live may explicit restore proceed.
-            self.now = self.cache / "frame-a.png"
-            self.assertTrue(session.restore())
-            self.assertEqual(self.now, self.original)
-
-    def test_oversize_target_refused_without_receipt(self):
-        self.backend.signature = "x" * 128
-        self.target = "y" * 128 + ":1280x800:1.0:0"
-        session = self.session()
-        with self.assertRaisesRegex(Refusal, "receipt bounds"):
-            session.open()
-        self.assertFalse((self.cache / "target.json").exists())
-        self.assertIsNone(session.receipt())
+    def test_explicit_recovery_after_login_same_display(self):
+        managed = self.managed()
+        original = managed.open()
+        managed.publish(original, None, png(1))
+        self.backend.signature = "new-session"
+        with self.assertRaisesRegex(Refusal, "compositor changed"):
+            managed.restore()
+        self.assertTrue(managed.restore(explicit=True))
+        self.assertEqual(self.now, self.original)
+        self.assertEqual(managed.frames(), [])
 
     def test_display_changed_before_update(self):
-        session = self.session()
-        original = session.open()
+        managed = self.managed()
+        original = managed.open()
         self.target = "Virtual-1:1920x1080:1.0:0"
         with self.assertRaisesRegex(Refusal, "selection changed"):
-            session.publish(original, None, b"one")
+            managed.publish(original, None, png(1))
         self.assertEqual(self.calls, [])
 
+    def test_initial_and_later_render_failure(self):
+        managed = self.managed()
+        with patch("managed_plasma.render", side_effect=RenderFailure), patch("managed_plasma.log_identity"):
+            with self.assertRaisesRegex(Refusal, "initial render failed"):
+                run(Namespace(interval=1), managed, lambda: False)
+        self.assertEqual(self.now, self.original)
+        self.assertEqual(self.calls, [])
+        stopped = False
+        def fail(*_):
+            nonlocal stopped
+            self.assertEqual(self.now, self.cache / frame_name(png(1)))
+            stopped = True
+            raise RenderFailure
+        with patch("managed_plasma.render", return_value=png(1)) as renderer, patch("managed_plasma.log_identity"):
+            values = iter([0, 0, 1, 2])
+            clock = SimpleNamespace(monotonic=lambda: next(values),
+                                    sleep=lambda _: setattr(renderer, "side_effect", fail))
+            with patch("managed_plasma.time", clock):
+                # Omarchy's separate settling calls use time too; stub only the bounded readiness witness here.
+                with patch.object(self.backend, "settled", side_effect=lambda **_: self.read()):
+                    run(Namespace(interval=1), managed, lambda: stopped)
+        self.assertEqual(self.now, self.original)
+
+
+class HyprpaperTests(TransactionTestsMixin, unittest.TestCase):
     def test_comma_in_original_refused_before_any_write(self):
         self.original = self.root / "a,b.png"
         self.original.touch()
         self.now = self.original
         with self.assertRaisesRegex(Refusal, "commas"):
-            self.session().open()
+            self.managed().open()
         self.assertEqual(self.calls, [])
+
+    def test_restore_fit_is_saved_and_reused(self):
+        for fit in ("cover", "contain", "tile"):
+            with self.subTest(fit=fit):
+                self.backend.fit_requested = None
+                self.backend.fit, self.backend.plugin = fit, f"hyprpaper:{fit}"
+                managed = self.managed()
+                original = managed.open()
+                a = managed.publish(original, None, png(1))
+                self.assertEqual(self.calls[-1][-1], f"Virtual-1, {self.cache/a}, {fit}")
+                self.backend.fit, self.backend.plugin = "cover", "hyprpaper:cover"
+                self.assertTrue(managed.restore(explicit=True))
+                self.assertEqual(self.calls[-1][-1], f"Virtual-1, {self.original}, {fit}")
+
+
+class OmarchyTests(TransactionTestsMixin, unittest.TestCase):
+    backend_name = "omarchy"
+
+    def test_theme_change_with_same_image_does_not_restore_or_delete_live(self):
+        managed = self.managed()
+        original = managed.open()
+        name = managed.publish(original, None, png(1))
+        self.theme = "b" * 64
+        with self.assertRaisesRegex(Refusal, "selection changed"):
+            managed.publish(original, name, png(2))
+        self.assertTrue(managed.restore())
+        self.assertEqual(self.now, self.cache / name)
+        self.assertTrue(self.now.is_file())
+        self.assertIsNone(managed.receipt())
+        # User chooses a new unmanaged image before the next start.
+        self.now = self.original
+        self.assertEqual(managed.open().image, self.original.as_uri())
+        self.assertEqual(managed.frames(), [])
+
+    def test_late_selection_is_confirmed(self):
+        managed = self.managed()
+        original = managed.open()
+        def delayed(*argv):
+            self.calls.append(argv)
+            self.late = (3, Path(argv[-2]))
+            return "ok"
+        with patch("hyprland_wallpaper.command", side_effect=delayed):
+            a = managed.publish(original, None, png(1))
+        self.assertEqual(self.now, self.cache / a)
+        self.assertEqual(self.calls[-1], ("omarchy-shell", "shell", "switchBackground", str(self.cache/a), ""))
+        self.assertTrue(managed.restore())
+
+    def test_unconfirmed_queued_switch_keeps_receipt_then_recovers(self):
+        managed = self.managed()
+        original = managed.open()
+        with patch("hyprland_wallpaper.command", side_effect=Refusal("ambiguous")):
+            with self.assertRaisesRegex(Refusal, "ambiguous"):
+                managed.publish(original, None, png(1))
+        name = frame_name(png(1))
+        with patch.object(self.backend, "settled", side_effect=Refusal("unconfirmed")):
+            with self.assertRaisesRegex(Refusal, "unconfirmed"):
+                managed.restore()
+        self.assertIsNotNone(managed.receipt())
+        self.assertTrue((self.cache / name).exists())
+        # A later request really settles, then restoration is safe.
+        self.late = (3, self.cache / name)
+        self.assertTrue(managed.restore(explicit=True))
+        self.assertEqual(self.now, self.original)
+        self.assertEqual(managed.frames(), [])
+
+
+class BackendChoiceTests(unittest.TestCase):
+    def test_omarchy_detection_never_falls_through(self):
+        with patch.dict(os.environ, {"OMARCHY_PATH": "/opt/omarchy"}, clear=True), patch("hyprland_wallpaper.shutil.which", return_value=None):
+            self.assertEqual(choose_backend("auto"), "omarchy")
+            with self.assertRaises(Refusal):
+                choose_backend("hyprpaper")
+            with patch("hyprland_wallpaper.session", return_value=("hyprctl", "instance")), patch.dict(os.environ, {"WAYLAND_DISPLAY": "wayland-1"}):
+                with self.assertRaisesRegex(Refusal, "native shell"):
+                    Hyprland("auto")
+        with patch.dict(os.environ, {}, clear=True), patch("hyprland_wallpaper.shutil.which", return_value=None):
+            self.assertEqual(choose_backend("auto"), "hyprpaper")
+
+    def test_session_refuses_root_nonwayland_and_missing_signature(self):
+        env = {"HYPRLAND_INSTANCE_SIGNATURE": "instance", "XDG_SESSION_TYPE": "wayland", "WAYLAND_DISPLAY": "wayland-1"}
+        with patch("hyprland_wallpaper.sys.platform", "linux"):
+            for uid, values in ((0, env), (1000, {**env, "XDG_SESSION_TYPE": "x11"}),
+                                (1000, {**env, "HYPRLAND_INSTANCE_SIGNATURE": ""})):
+                with patch.dict(os.environ, values, clear=True), patch("hyprland_wallpaper.os.geteuid", return_value=uid), self.assertRaises(Refusal):
+                    session()
+
+    def test_backend_cache_marker_refuses_wrong_owner(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cache = Path(directory).resolve() / "cache"
+            with cache_locked(cache, owner=b"xplanet-hyprland-omarchy-managed-v2\n"):
+                pass
+            with self.assertRaisesRegex(Refusal, "cache format"):
+                with cache_locked(cache, owner=b"xplanet-hyprland-hyprpaper-managed-v2\n"):
+                    self.fail("wrong backend opened the cache")
+
+    def test_command_timeout_is_refused(self):
+        import subprocess
+        from hyprland_wallpaper import command
+        with patch("hyprland_wallpaper.subprocess.run", side_effect=subprocess.TimeoutExpired("hyprctl", 5)):
+            with self.assertRaisesRegex(Refusal, "usable reply"):
+                command("hyprctl", "hyprpaper", "listactive")
+
+    def test_pixel_equality_ignores_compression_and_filters(self):
+        self.assertTrue(same_pixels(png(7), png(7, filtered=True, compression=1)))
+        self.assertFalse(same_pixels(png(7), png(8, filtered=True)))
 
 
 if __name__ == "__main__":

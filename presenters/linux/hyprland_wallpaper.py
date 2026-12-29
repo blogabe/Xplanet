@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import fcntl
+import hashlib
 from dataclasses import dataclass
 import json
 import os
@@ -19,14 +20,15 @@ import subprocess
 import stat
 import time
 import sys
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from urllib.parse import unquote, urlsplit
 
-from gnome_wallpaper import Refusal
+from gnome_wallpaper import Refusal, read_regular
 
 STATIC_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".jxl", ".avif"}
 TOKEN = re.compile(r"[A-Za-z0-9._-]{1,128}\Z")
-FITS = ("cover", "contain", "tile", "fill")
+FITS = ("cover", "contain", "tile")
+BACKENDS = ("auto", "omarchy", "hyprpaper")
 
 
 def command(*argv: str) -> str:
@@ -109,7 +111,7 @@ class Display:
             raise Refusal("requires exactly one active, non-mirrored Hyprland display") from exc
 
 
-def static_path(raw: str) -> Path:
+def local_path(raw: str) -> Path:
     if not raw or any(ord(char) < 32 or ord(char) == 127 for char in raw):
         raise Refusal("wallpaper path is not a plain, single-line local image")
     path = Path(raw)
@@ -120,7 +122,14 @@ def static_path(raw: str) -> Path:
     except (OSError, RuntimeError) as exc:
         raise Refusal("the active wallpaper is no longer available") from exc
     if (str(path) != str(path).strip() or any(ord(char) < 32 or ord(char) == 127 for char in str(path))
-            or not path.is_file() or path.suffix.casefold() not in STATIC_SUFFIXES):
+            or not path.is_file()):
+        raise Refusal("requires an existing local wallpaper file")
+    return path
+
+
+def static_path(raw: str) -> Path:
+    path = local_path(raw)
+    if path.suffix.casefold() not in STATIC_SUFFIXES:
         raise Refusal("requires a static, restorable local wallpaper")
     return path
 
@@ -131,7 +140,7 @@ def hyprpaper_picture(ctl: str, display: Display) -> Path:
     rows = raw.splitlines()
     if len(rows) != 1 or not rows[0].startswith(prefix):
         raise Refusal("hyprpaper did not report one active image for the attached display")
-    return static_path(rows[0][len(prefix):])
+    return local_path(rows[0][len(prefix):])
 
 
 def omarchy_picture(shell: str, home: Path) -> Path:
@@ -141,11 +150,23 @@ def omarchy_picture(shell: str, home: Path) -> Path:
         raise Refusal("Omarchy desktop is not ready")
     if command(shell, "shell", "themeIntroBusy") != "ready":
         raise Refusal("Omarchy is changing the background; retry when settled")
-    selected = static_path(command(shell, "shell", "selectedBackground"))
+    selected = local_path(command(shell, "shell", "selectedBackground"))
     link = home / ".local/state/omarchy/current/background"
-    if not link.is_symlink() or static_path(str(link)) != selected:
+    if not link.is_symlink() or local_path(str(link)) != selected:
         raise Refusal("Omarchy's selected image and background link disagree")
     return selected
+
+
+def omarchy_theme(home: Path) -> str:
+    # Theme identity is independent of the selected image. A theme can
+    # legitimately remember the same path; never restore an old theme over it.
+    try:
+        raw = read_regular(home / ".local/state/omarchy/current/theme.name", 4096)
+    except OSError as exc:
+        raise Refusal("Omarchy current theme is not available") from exc
+    if not raw.strip():
+        raise Refusal("Omarchy current theme is not available")
+    return hashlib.sha256(raw).hexdigest()
 
 
 @dataclass(frozen=True)
@@ -156,6 +177,7 @@ class HyprlandPicture:
     desktop: str
     plugin: str
     image: str
+    theme: str | None = None
 
     @classmethod
     def parse(cls, raw: str) -> HyprlandPicture:
@@ -163,7 +185,9 @@ class HyprlandPicture:
             item = cls(**json.loads(raw))
             if (not TOKEN.fullmatch(item.activity)
                     or not re.fullmatch(r"[A-Za-z0-9._-]{1,128}:[0-9]+x[0-9]+:[0-9.]+:[0-7]", item.desktop)
-                    or item.plugin not in ("omarchy", *(f"hyprpaper:{fit}" for fit in FITS))):
+                    or item.plugin not in ("omarchy", *(f"hyprpaper:{fit}" for fit in FITS))
+                    or (item.plugin == "omarchy" and (not isinstance(item.theme, str) or not re.fullmatch(r"[0-9a-f]{64}", item.theme)))
+                    or (item.plugin != "omarchy" and item.theme is not None)):
                 raise ValueError
             uri_path(item.image)
             return item
@@ -220,25 +244,70 @@ def session_lock(signature: str):
         os.close(fd)
 
 
+def choose_backend(requested: str) -> str:
+    # OMARCHY_PATH is authoritative, even when its shell is missing. Also
+    # refuse generic hyprpaper on a session exposing the native shell.
+    omarchy = bool(os.environ.get("OMARCHY_PATH") or shutil.which("omarchy-shell"))
+    if requested == "auto":
+        return "omarchy" if omarchy else "hyprpaper"
+    if requested == "hyprpaper" and omarchy:
+        raise Refusal("use the Omarchy native backend; do not fight its shell")
+    if requested not in BACKENDS:
+        raise Refusal("unknown Hyprland wallpaper backend")
+    return requested
+
+
 class Hyprland:
     def __init__(self, backend: str, fit: str | None = None):
         self.ctl, self.signature = session()
         self.wayland = os.environ["WAYLAND_DISPLAY"]
-        self.backend = backend
-        if backend == "omarchy":
+        self.backend = choose_backend(backend)
+        if self.backend == "omarchy":
             if fit is not None:
-                raise Refusal("Omarchy controls wallpaper fit; omit --original-fit")
+                raise Refusal("Omarchy controls wallpaper fit; omit --restore-fit")
             self.shell = shutil.which("omarchy-shell")
             if not self.shell:
                 raise Refusal("Omarchy's native shell is required")
             self.plugin = "omarchy"
         else:
-            if shutil.which("omarchy-shell"):
-                raise Refusal("use the Omarchy native backend; do not fight its shell")
-            if fit not in FITS:
-                raise Refusal("hyprpaper requires --original-fit to preserve the user-confirmed current fit mode")
-            self.fit = fit
-            self.plugin = f"hyprpaper:{fit}"
+            self.fit_requested = fit
+            self.fit = fit or "cover"
+            if self.fit not in FITS:
+                raise Refusal("hyprpaper 0.8.5 can set cover, contain, or tile only")
+            self.plugin = f"hyprpaper:{self.fit}"
+
+    def adopt_restore_fit(self, plugin: str) -> None:
+        if self.backend == "omarchy":
+            if plugin != "omarchy":
+                raise Refusal("restore receipt belongs to a different wallpaper owner")
+            return
+        if not plugin.startswith("hyprpaper:") or plugin.split(":", 1)[1] not in FITS:
+            raise Refusal("restore receipt belongs to a different wallpaper owner")
+        fit = plugin.split(":", 1)[1]
+        if self.fit_requested is not None and self.fit_requested != fit:
+            raise Refusal("--restore-fit disagrees with saved restore receipt")
+        self.fit, self.plugin = fit, plugin
+
+    def cleanup_guard(self):
+        return omarchy_lock() if self.backend == "omarchy" else nullcontext()
+
+    def settled(self, timeout: float = 10, *, wanted_image=None, stable_seconds=0.1) -> HyprlandPicture:
+        # Never hold the native theme lock while waiting for a queued script
+        # that may need that lock. Require repeated matching observations.
+        deadline, previous, stable_since = time.monotonic() + timeout, None, None
+        while time.monotonic() < deadline:
+            try:
+                current = self.read()
+                if wanted_image is not None and current.image != wanted_image:
+                    previous, stable_since = None, None
+                elif current == previous and time.monotonic() - stable_since >= stable_seconds:
+                    return current
+                elif current != previous:
+                    previous, stable_since = current, time.monotonic()
+            except Refusal:
+                previous, stable_since = None, None
+            time.sleep(0.1)
+        raise Refusal("unconfirmed wallpaper selection; keep the recovery receipt")
 
     def display(self) -> Display:
         check_instance(self.ctl, self.signature, self.wayland)
@@ -250,9 +319,16 @@ class Hyprland:
 
     def read(self) -> HyprlandPicture:
         display = self.display()
-        image = (omarchy_picture(self.shell, Path.home()) if self.backend == "omarchy"
-                 else hyprpaper_picture(self.ctl, display))
-        return HyprlandPicture(self.signature, self.target(display), self.plugin, image.as_uri())
+        if self.backend == "omarchy":
+            home = Path.home()
+            theme = omarchy_theme(home)
+            image = omarchy_picture(self.shell, home)
+            if omarchy_theme(home) != theme:
+                raise Refusal("Omarchy theme changed before confirmation")
+        else:
+            theme = None
+            image = hyprpaper_picture(self.ctl, display)
+        return HyprlandPicture(self.signature, self.target(display), self.plugin, image.as_uri(), theme)
 
     def live_image(self) -> str:
         # Omarchy verifies the selection against its persistent native link;
@@ -264,18 +340,18 @@ class Hyprland:
         if self.backend == "hyprpaper" and "," in str(original_path):
             raise Refusal("hyprpaper IPC cannot safely restore commas in image paths")
 
-    def replace(self, expected: HyprlandPicture, candidate: Path) -> HyprlandPicture:
+    def replace(self, expected: HyprlandPicture, candidate: Path, *, before_request=lambda: None) -> HyprlandPicture:
         desired = static_path(str(candidate))
-        return self._write(expected, desired)
+        return self._write(expected, desired, before_request=before_request)
 
     def restore(self, expected: HyprlandPicture, original: HyprlandPicture) -> HyprlandPicture:
-        if (original.activity, original.desktop, original.plugin) != (expected.activity, expected.desktop, expected.plugin):
+        if (original.activity, original.desktop, original.plugin, original.theme) != (expected.activity, expected.desktop, expected.plugin, expected.theme):
             raise Refusal("Hyprland restore target changed")
         self.check_original(original)
         return self._write(expected, uri_path(original.image))
 
-    def _write(self, expected: HyprlandPicture, candidate: Path) -> HyprlandPicture:
-        wanted = HyprlandPicture(expected.activity, expected.desktop, expected.plugin, candidate.as_uri())
+    def _write(self, expected: HyprlandPicture, candidate: Path, *, before_request=lambda: None) -> HyprlandPicture:
+        wanted = HyprlandPicture(expected.activity, expected.desktop, expected.plugin, candidate.as_uri(), expected.theme)
         if self.backend == "omarchy":
             with omarchy_lock():
                 if self.read() != expected:
@@ -283,6 +359,7 @@ class Hyprland:
                 # Same native shell request used by Omarchy's own command,
                 # with no video intro for Xplanet's static frames. The lock
                 # also prevents a normal concurrent theme switch.
+                before_request()
                 if command(self.shell, "shell", "switchBackground", str(candidate), "") != "ok":
                     raise Refusal("Omarchy did not accept the requested image")
                 deadline = time.monotonic() + 10
@@ -304,6 +381,7 @@ class Hyprland:
                 raise Refusal("Hyprland wallpaper or display changed before apply")
             if "," in str(candidate):
                 raise Refusal("hyprpaper IPC cannot safely represent commas in image paths")
+            before_request()
             if command(self.ctl, "hyprpaper", "wallpaper", f"{display.name}, {candidate}, {self.fit}") != "ok":
                 raise Refusal("hyprpaper did not accept the requested image")
             if self.read() != wanted:
@@ -312,18 +390,11 @@ class Hyprland:
 
 
 def probe(backend: str) -> dict:
-    ctl, _ = session()
-    display = Display.parse(command(ctl, "-j", "monitors"))
-    if backend == "omarchy":
-        shell = shutil.which("omarchy-shell")
-        if not shell:
-            raise Refusal("Omarchy's native shell is required")
-        omarchy_picture(shell, Path.home())
-    else:
-        if shutil.which("omarchy-shell"):
-            raise Refusal("use the Omarchy native backend; do not fight its shell")
-        hyprpaper_picture(ctl, display)
-    return {"backend": backend, "display": display.name,
+    owner = Hyprland(backend)
+    display = owner.display()
+    picture = owner.read()
+    owner.check_original(picture)
+    return {"backend": owner.backend, "display": display.name,
             "width": display.width, "height": display.height,
             "scale": display.scale, "transform": display.transform,
             "static_picture": True}
@@ -331,7 +402,7 @@ def probe(backend: str) -> dict:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--backend", choices=("hyprpaper", "omarchy"), required=True)
+    parser.add_argument("--backend", choices=BACKENDS, default="auto")
     parser.add_argument("--probe", action="store_true", required=True)
     args = parser.parse_args()
     try:
