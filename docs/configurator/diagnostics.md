@@ -22,7 +22,7 @@ use, compares it with the executable on PATH, and reports what the scene
 validator and advertised desktop capabilities establish. This is read-only
 and does not identify a running process. It does not render a frame, run a
 provider refresh, activate the desktop, or install anything. Reactivity,
-legacy scene resources, and Plasma's explicit foreground arguments may need
+legacy scene resources, and Wayland's explicit foreground arguments may need
 a separate platform check. An invalid desktop selection is not replaced
 with a PATH fallback. With no desktop config, PATH is marked as a fallback;
 `--renderer` tests only the explicit choice.

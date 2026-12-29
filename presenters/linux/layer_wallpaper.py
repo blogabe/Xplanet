@@ -175,6 +175,8 @@ class LayerSession(CacheSession):
             except subprocess.TimeoutExpired:
                 status = None
             if status is not None or candidate.poll() is not None:
+                if self.child is not None and self.child.poll() is not None:
+                    raise Refusal("both swaybg processes exited; stopping overlay")
                 raise RenderFailure("replacement swaybg exited before handoff")
             if self.backend.display() != original:
                 raise Refusal("display changed during overlay handoff")

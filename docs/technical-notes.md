@@ -396,7 +396,7 @@ Santa's position and trail on the Earth scene. The route is bundled, so there ar
 no network requests, and your scene file is not changed.
 
 It needs a live custom or stock Earth scene in an ordinary one-shot macOS
-session, or the Plasma foreground loop. Reviewed, reactive, and warm sessions,
+session, or the Wayland foreground loop. Reviewed, reactive, and warm sessions,
 `xp preview`, and `xp render` do not show it. If the overlay cannot be prepared,
 that refresh shows normal Earth. If the renderer itself fails, there is no such
 fallback; it is an ordinary failed refresh.

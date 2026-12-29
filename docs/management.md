@@ -825,15 +825,12 @@ job to your own plist and checkout. Confirm the job is no longer loaded
 before moving only its verified plist out of `~/Library/LaunchAgents`.
 Do not bulk-remove files by label prefix or use sudo to bypass a refusal.
 
-For Plasma, use Ctrl-C in the foreground session; it installs no login
-service. If the session was interrupted, use
-`./scripts/xplanet.sh desktop-plasma restore --cache PATH` from the same
-Plasma session with the exact private cache used for that run. If ownership
-no longer matches, keep the cache and choose your wallpaper manually
-instead of forcing restoration. Remove the cache only after no active
-desktop uses a frame in it. See the [Plasma guide](../presenters/linux/PLASMA-WAYLAND.md)
-for the restore workflow. For an experimental Hyprland foreground run,
-use the matching [Hyprland recovery guide](../presenters/linux/HYPRLAND-WAYLAND.md#foreground-trial).
+For Linux Wayland, use Ctrl-C in the foreground session; it installs no
+login service. If interrupted, run
+`./scripts/xplanet.sh desktop-wayland restore --cache PATH` from the
+matching desktop with the exact cache used for that run. Never force
+restoration or delete a still-referenced frame. See the
+[Wayland recovery guide](../presenters/linux/README.md).
 
 On either platform, back up personal TOMLs, saved scenes, custom maps, and
 other assets before removing or moving a checkout. The renderer and any
@@ -842,7 +839,7 @@ or permission reset.
 
 The managed macOS process logs one launcher commit, reported renderer
 version, and renderer commit at the start of each session in
-`logs/xplanet.log`. Plasma prints the same startup line in its foreground
+`logs/xplanet.log`. The Wayland presenter prints the same startup line in its foreground
 terminal. An unpacked portable release can report the recorded commit when
 the included checksum manifest matches the corresponding files; otherwise
 an unverified commit is reported as `unknown`. The values are not added to

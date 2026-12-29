@@ -344,7 +344,7 @@ def session_lock(identity: str):
 
 def command(*argv: str, error="wallpaper owner did not return a usable reply") -> str:
     try:
-        result = subprocess.run(argv, check=True, capture_output=True, timeout=5,
+        result = subprocess.run(list(argv), check=True, capture_output=True, timeout=5,
                                 text=True, stdin=subprocess.DEVNULL)
     except (OSError, UnicodeError, subprocess.SubprocessError) as exc:
         raise Refusal(error) from exc

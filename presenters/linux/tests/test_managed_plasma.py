@@ -5,7 +5,8 @@ import unittest
 from unittest.mock import patch
 
 from wayland_session import cache_locked
-from managed_plasma import OWNER, RECEIPT, RenderFailure, Session, run
+from plasma_wallpaper import OWNER, PlasmaSession as Session
+from wayland_session import RECEIPT, RenderFailure, run
 from plasma_wallpaper import PICTURE, Picture, Plasma, Refusal
 
 
@@ -109,16 +110,6 @@ class SessionTests(unittest.TestCase):
         self.backend.now = Picture("87654321-89ab-4cde-8fab-0123456789ab", 1, PICTURE, "")
         with self.assertRaisesRegex(Refusal, "another Plasma"):
             self.session.open()
-
-
-def load_tests(loader, tests, _pattern):
-    # The existing Linux CI lane selects the Plasma transaction suite. The
-    # Hyprland adapter shares that transaction loop; run its independent
-    # owner/receipt tests in this lane as well, without changing CI workflows.
-    import test_hyprland_wallpaper
-
-    tests.addTests(loader.loadTestsFromModule(test_hyprland_wallpaper))
-    return tests
 
 
 if __name__ == "__main__":

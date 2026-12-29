@@ -19,7 +19,7 @@ need renderer 2.2.4 or later.
 2. In `config/totalmarker.toml`, set `[meteor_showers]` and
    `enabled = true`. The default is off.
 3. For a live custom Earth scene on macOS, use the normal one-shot desktop
-   session. On Plasma Wayland, use the existing foreground desktop loop
+   session. On supported Wayland desktops, use the existing foreground desktop loop
    with your project Earth scene. Enabling the feature for the first time
    may require restarting the macOS session. This does not register a new
    job. Reviewed, reactive, and warm macOS sessions and scenes with replay

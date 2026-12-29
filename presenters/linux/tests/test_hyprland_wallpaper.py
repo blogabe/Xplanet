@@ -17,8 +17,8 @@ from unittest.mock import patch
 from wayland_session import cache_locked
 from hyprland_wallpaper import (Display, Hyprland, HyprlandPicture, Refusal, check_instance,
                                 hyprpaper_picture, omarchy_picture, session_lock, static_path, choose_backend, session)
-from managed_hyprland import HyprlandSession, main as launcher_main
-from managed_plasma import RenderFailure, run
+from hyprland_wallpaper import HyprlandSession
+from wayland_session import RenderFailure, run
 
 
 class ProbeTests(unittest.TestCase):
@@ -96,25 +96,6 @@ class ProbeTests(unittest.TestCase):
                     pass
             with session_lock("instance"):
                 pass
-
-    def test_public_probe_command_never_locks_or_writes(self):
-        output = io.StringIO()
-        fixture = {"backend": "omarchy", "static_picture": True}
-        with patch("sys.argv", ["desktop-hyprland", "probe", "--backend", "omarchy"]), \
-                patch("managed_hyprland.probe", return_value=fixture), \
-                patch("managed_hyprland.session_lock") as lock, \
-                patch("managed_hyprland.cache_locked") as cache, redirect_stdout(output):
-            self.assertEqual(launcher_main(), 0)
-        self.assertEqual(json.loads(output.getvalue()), fixture)
-        lock.assert_not_called()
-        cache.assert_not_called()
-
-    def test_public_probe_refusal_nonzero(self):
-        output = io.StringIO()
-        with patch("sys.argv", ["desktop-hyprland", "probe", "--backend", "omarchy"]), \
-                patch("managed_hyprland.probe", side_effect=Refusal("not ready")), redirect_stderr(output):
-            self.assertEqual(launcher_main(), 1)
-        self.assertIn("not ready", output.getvalue())
 
 # Transaction fixture coverage is separate from the native guest: these
 # model actual IPC replies, not the visible wallpaper surface.

@@ -115,7 +115,7 @@ class GnomeSettings:
             raise Refusal("GNOME could not restore the saved wallpaper setting")
         self.obj.apply()
         self.gio.Settings.sync()
-        user = self.obj.get_user_value(key)
+        user = GnomeSettings().obj.get_user_value(key)
         if (user.unpack() if user is not None else None) != original:
             raise Refusal("GNOME did not confirm the original user setting")
 
@@ -142,7 +142,7 @@ def _rpc(request, wayland, settings):
         settings.restore_key(request["index"], request["uri"], request["original"])
     else:
         raise Refusal("unknown GNOME settings action")
-    return dict(settings=settings.state(), display=display)
+    return dict(settings=GnomeSettings().state(), display=display)
 
 
 class GnomeBackend:

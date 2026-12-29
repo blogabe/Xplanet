@@ -5,6 +5,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -96,6 +97,49 @@ class LayerTests(unittest.TestCase):
         for desktop, rows in (("sway", [sway, sway]), ("niri", {"DP-1": niri, "DP-2": niri})):
             with self.assertRaises(Refusal):
                 Output.parse(desktop, json.dumps(rows))
+
+
+class LifetimeTests(unittest.TestCase):
+    def test_registration_race_refuses_child_if_parent_changed(self):
+        def fake_popen(*args, **kwargs):
+            kwargs["preexec_fn"]()
+        with patch("layer_wallpaper.ctypes.CDLL") as libc, \
+                patch("layer_wallpaper.os.getpid", return_value=42), \
+                patch("layer_wallpaper.os.getppid", return_value=1), \
+                patch("layer_wallpaper.os._exit", side_effect=SystemExit(127)), \
+                patch("layer_wallpaper.subprocess.Popen", side_effect=fake_popen):
+            libc.return_value.prctl.return_value = 0
+            with self.assertRaises(SystemExit):
+                spawn_swaybg(["mock"])
+            libc.return_value.prctl.assert_called_once_with(1, signal.SIGKILL, 0, 0, 0)
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux parent-death signal")
+    def test_both_real_children_die_with_parent_during_handoff(self):
+        script = ("from layer_wallpaper import spawn_swaybg; import sys,time;"
+                  "a=spawn_swaybg([sys.executable,'-c','import time;time.sleep(60)']);"
+                  "b=spawn_swaybg([sys.executable,'-c','import time;time.sleep(60)']);"
+                  "print(a.pid,b.pid,flush=True);time.sleep(60)")
+        with subprocess.Popen([sys.executable, "-B", "-c", script],
+                              stdout=subprocess.PIPE, text=True) as parent:
+            try:
+                line = parent.stdout.readline()
+                children = [int(x) for x in line.split()]
+                self.assertEqual(len(children), 2)
+                parent.kill()
+                parent.wait(timeout=3)
+                deadline = time.monotonic() + 5
+                def gone(pid):
+                    try:
+                        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] == "Z"
+                    except FileNotFoundError:
+                        return True
+                while time.monotonic() < deadline and not all(gone(pid) for pid in children):
+                    time.sleep(.05)
+                self.assertTrue(all(gone(pid) for pid in children))
+            finally:
+                if parent.poll() is None:
+                    parent.kill()
+                    parent.wait(timeout=3)
 
 
 if __name__ == "__main__":

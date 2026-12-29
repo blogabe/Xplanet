@@ -108,6 +108,17 @@ class Check(unittest.TestCase):
         self.session.restore()
         self.assertEqual(self.mock.users, [None, "file:///manual"])
 
+    def test_display_state_refuses_multiple_or_mirrored_monitors(self):
+        spec = ("DP-1", "vendor", "model", "serial")
+        mode = ("1920x1080@60", 1920, 1080, 60., 1., [1.], {"is-current": True})
+        physical = [(spec, [mode], {})]
+        logical = (0, 0, 1., 0, True, [spec], {})
+        self.assertEqual(xp.display_identity((1, physical, [logical], {}))[2:4], [1920, 1080])
+        with self.assertRaises(xp.Refusal):
+            xp.display_identity((1, physical, [logical, logical], {}))
+        with self.assertRaises(xp.Refusal):
+            xp.display_identity((1, physical, [(0, 0, 1., 0, True, [spec, spec], {})], {}))
+
     def test_locked_or_disabled_refused(self):
         self.mock.writable[1] = False
         with self.assertRaises(xp.Refusal):
@@ -155,10 +166,10 @@ class Check(unittest.TestCase):
         self.assertEqual(original["users"], [None, "file:///mock-dark.png"])
         uri = "file:///test-managed.png"
         settings.set_both(original, uri)
-        self.assertEqual(settings.state()["values"], [uri, uri])
+        self.assertEqual(xp.GnomeSettings().state()["values"], [uri, uri])
         for i, value in enumerate(original["users"]):
             settings.restore_key(i, uri, value)
-        self.assertEqual(settings.state()["users"], original["users"])
+        self.assertEqual(xp.GnomeSettings().state()["users"], original["users"])
 
     def test_public_helper_refuses_non_live_environment(self):
         result = subprocess.run(
