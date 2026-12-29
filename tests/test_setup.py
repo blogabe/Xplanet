@@ -616,6 +616,15 @@ class SetupTests(Sandbox):
                 process.wait()
             os.close(master)
 
+    @staticmethod
+    def _completion_setup_answers(env):
+        # Linux without launchctl skips the automation question entirely.
+        answer = "y\n\nn\nn\nn\nn\n"
+        if not (sys.platform.startswith("linux") and
+                shutil.which("launchctl", path=env["PATH"]) is None):
+            answer += "n\n"
+        return answer
+
     def test_completion_offer_is_opt_in_copies_to_selected_fpath_and_preserves_existing(self):
         scripts, env, _ = self._shell_fixture()
         home = self.base / "completion home"
@@ -624,7 +633,7 @@ class SetupTests(Sandbox):
         zshrc = home / ".zshrc"
         zshrc.write_bytes(b"# do not edit or source\n")
         env.update(HOME=str(home), FPATH=str(directory), ZDOTDIR=str(home))
-        answer = "y\n\nn\nn\nn\nn\nn\n"
+        answer = self._completion_setup_answers(env)
         target = directory / "_xplanet.sh"
         for mode in ("--dry-run", "--check", "--help"):
             inspected = self._inspect(scripts, env, mode, input=str(directory) + "\n")
@@ -654,7 +663,7 @@ class SetupTests(Sandbox):
 
     def test_completion_offer_leaves_missing_linked_and_unwritable_paths_alone(self):
         scripts, env, _ = self._shell_fixture()
-        answer = "y\n\nn\nn\nn\nn\nn\n"
+        answer = self._completion_setup_answers(env)
         directory = self.base / "completion real directory"
         directory.mkdir()
         alias = self.base / "completion alias"

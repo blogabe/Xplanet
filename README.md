@@ -118,7 +118,7 @@ The stock scene uses the renderer package's Earth texture. To use this
 checkout's monthly Earth maps, first select a custom scene. Copy
 `config/xplanet.example.toml` to `config/xplanet.toml` if it is missing, then
 set `day = "images/earth.png"` in its `[maps]` table (replace `solid_rgb` if
-present). Edit these existing tables in `config/launcher.toml`:
+present). Edit or add these tables in `config/launcher.toml`:
 
 ```toml
 [desktop]

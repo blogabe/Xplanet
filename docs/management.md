@@ -654,12 +654,13 @@ To preview only the old cache files eligible for surgical cleanup:
 ```
 
 To clean and resume in one command, use `./scripts/xplanet.sh restart --cleanup`.
-Review the preview and type `CLEANUP` before anything stops. The launcher stops
-the desktop, rechecks the plan, applies it, and starts the desktop again. If no
-files qualify, it performs an ordinary restart. Cancelling leaves the desktop
-alone. If the cleanup fails after stop, the launcher still attempts to start
-the desktop and reports the failure. Alternatively, run `cleanup` from Terminal
-after `stop`, then run `start` yourself.
+Review the preview and type `CLEANUP` before anything changes. A running Xplanet 2
+desktop is replaced first; the launcher then rechecks the plan and cleans the old
+cache files. With a stopped desktop or the legacy 1.6.2 route, cleanup runs before
+start. If no files qualify, it performs an ordinary restart. Cancelling leaves the
+desktop alone. If cleanup fails, the replacement stays running, or the launcher
+still attempts to start a stopped desktop, and reports the failure. Alternatively,
+run `cleanup` from Terminal after `stop`, then run `start` yourself.
 
 The command only removes user-owned cache files at least 24 hours old. It matches
 BMPs to a known Xplanet temporary wallpaper path (including the current checkout’s

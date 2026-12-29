@@ -443,7 +443,8 @@ PNG is required for macOS wallpaper. Updates preserve legacy choices from
 the installed Homebrew receipt.
 --defaults      Select formula defaults. Xplanet 2 runs noninteractive preparation
                 without any refresh, job registration or desktop start.
---keep-options  Legacy 1.6.2 only: keep receipt choices without a menu.
+--keep-options  Skip update confirmation for Xplanet 2; keep legacy 1.6.2
+                receipt choices without a menu.
 FORMULA OPTIONS Legacy 1.6.2 only: exact --with/--without flags from
                 brew options blogabe/xplanet/xplanet.
                 These select from formula defaults, not from personal preferences.
