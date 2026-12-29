@@ -77,6 +77,7 @@ Explore and configure
   render       Render the current scene at its configured size
                Output: output/preview/earth-render.png
                TOML only: either command accepts --at YYYY-MM-DDTHH:MM:SSZ
+  santa        Offline Santa replay (use santa --help)
 
 Install and maintain
   bootstrap    Clone into ~/.xplanet, then run install (Homebrew required)
@@ -104,7 +105,6 @@ Refresh data (Python TotalMarker)
   aurora       Update NOAA aurora and select the night map, if configured
                --overlay-only writes a transparent PNG; --prepare is offline
   label        Refresh update labels without fetching (alias: labels)
-  santa        Offline Santa replay (use santa --help)
 
 Inspect and troubleshoot
   log-view     Read stderr; count repeat resize notices without changing logs

@@ -402,6 +402,11 @@ session, or the Wayland foreground loop. Reviewed, reactive, and warm sessions,
 that refresh shows normal Earth. If the renderer itself fails, there is no such
 fallback; it is an ordinary failed refresh.
 
+For a separate offline replay, run
+`./scripts/xplanet.sh santa --output-dir /absolute/path/to/new-directory`
+(or add `--watch` to update the PNG until the replay ends). Use
+`./scripts/xplanet.sh santa --help` for options. This does not start the desktop.
+
 The earlier `run-totalmarker santa` feed command is retired; it had no live provider.
 Older configuration keys and saved records are still read for compatibility;
 a valid pending journal from an older install can still complete recovery.

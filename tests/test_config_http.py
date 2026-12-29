@@ -225,16 +225,22 @@ class FetchTests(Sandbox):
         class Wire:
             status = 200
             def __init__(self, body, length):
-                self.headers = {"Content-Length": str(length)}
+                self.headers = {} if length is None else {"Content-Length": str(length)}
                 self.body = body
             def read(self, size): return self.body[:size]
             def __enter__(self): return self
             def __exit__(self, *args): pass
-        for body, length, limit in [(b"x", 2, 100), (b"x" * 11, 11, 10)]:
+        for body, length, limit in [(b"x", 2, 100), (b"x" * 11, 11, 10),
+                                    (b"x" * 11, None, 10), (b"x" * 11, 5, 10),
+                                    (b"", -1, 10), (b"", "not-an-integer", 10)]:
             transport = HTTPTransport()
             with patch.object(transport.opener, "open", return_value=Wire(body, length)):
                 with self.assertRaises(DownloadError):
                     transport._request("https://cloud.example.invalid/map.jpg", {}, 1, limit)
+        # Valid complete and bounded bodies are still accepted.
+        transport = HTTPTransport()
+        with patch.object(transport.opener, "open", return_value=Wire(b"ok", 2)):
+            self.assertEqual(transport._request("https://cloud.example.invalid/map.jpg", {}, 1, 2).body, b"ok")
 
     def test_response_and_settings_representations_do_not_reveal_sensitive_fields(self):
         response = Response(200, {"Authorization": "Basic DUMMY_HEADER"},
