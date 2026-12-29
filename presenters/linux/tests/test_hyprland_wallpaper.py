@@ -17,7 +17,7 @@ from unittest.mock import patch
 from gnome_wallpaper import cache_locked
 from hyprland_wallpaper import (Display, Hyprland, HyprlandPicture, Refusal, check_instance,
                                 hyprpaper_picture, omarchy_picture, session_lock, static_path, choose_backend, session)
-from managed_hyprland import HyprlandSession, same_pixels, main as launcher_main
+from managed_hyprland import HyprlandSession, main as launcher_main
 from managed_plasma import RenderFailure, run
 
 
@@ -154,6 +154,7 @@ class TransactionTestsMixin:
         self.target = self.backend.target(self.display)
         self.enterContext(patch.object(self.backend, "display", return_value=self.display))
         self.enterContext(patch.object(self.backend, "read", side_effect=self.read))
+        self.previous_gone = self.enterContext(patch.object(self.backend, "previous_instance_gone", return_value=True))
         self.enterContext(patch("hyprland_wallpaper.command", side_effect=self.ipc))
         self.enterContext(patch("hyprland_wallpaper.omarchy_lock", side_effect=nullcontext))
         self.calls = []
@@ -175,7 +176,7 @@ class TransactionTestsMixin:
         self.now = path
         if self.failure:
             raise Refusal("simulated ambiguous apply")
-        return "ok"
+        return "ok" if self.backend.backend == "omarchy" else ""
 
     def managed(self):
         return HyprlandSession(self.backend, self.cache, self.fd)
@@ -185,8 +186,8 @@ class TransactionTestsMixin:
         original = managed.open()
         a = managed.publish(original, None, png(1))
         self.assertEqual(a, frame_name(png(1)))
-        # Different PNG filters and compression, identical decoded pixels.
-        self.assertEqual(managed.publish(original, a, png(1, filtered=True, compression=1)), a)
+        # Identical file bytes need no native selection or rewrite.
+        self.assertEqual(managed.publish(original, a, png(1)), a)
         self.assertEqual(len(self.calls), 1)
         b = managed.publish(original, a, png(2))
         c = managed.publish(original, b, png(3))
@@ -235,6 +236,15 @@ class TransactionTestsMixin:
         self.assertEqual(self.now, self.original)
         self.assertEqual(managed.frames(), [])
 
+    def test_differently_encoded_equal_pixels_refresh_harmlessly(self):
+        managed = self.managed()
+        original = managed.open()
+        a = managed.publish(original, None, png(1))
+        b = managed.publish(original, a, png(1, filtered=True, compression=1))
+        self.assertNotEqual(a, b)
+        self.assertEqual(len(self.calls), 2)
+        self.assertTrue(managed.restore())
+
     def test_explicit_recovery_after_login_same_display(self):
         managed = self.managed()
         original = managed.open()
@@ -243,6 +253,7 @@ class TransactionTestsMixin:
         with self.assertRaisesRegex(Refusal, "compositor changed"):
             managed.restore()
         self.assertTrue(managed.restore(explicit=True))
+        self.previous_gone.assert_called_once_with("instance123")
         self.assertEqual(self.now, self.original)
         self.assertEqual(managed.frames(), [])
 
@@ -286,6 +297,17 @@ class HyprpaperTests(TransactionTestsMixin, unittest.TestCase):
         with self.assertRaisesRegex(Refusal, "commas"):
             self.managed().open()
         self.assertEqual(self.calls, [])
+
+    def test_empty_success_still_requires_readback(self):
+        managed = self.managed()
+        original = managed.open()
+        # A command can exit successfully without selecting the candidate.
+        with patch("hyprland_wallpaper.command", return_value=""):
+            with self.assertRaisesRegex(Refusal, "did not confirm"):
+                managed.publish(original, None, png(1))
+        self.assertEqual(self.now, self.original)
+        self.assertTrue(managed.restore(explicit=True))
+        self.assertEqual(managed.frames(), [])
 
     def test_restore_fit_is_saved_and_reused(self):
         for fit in ("cover", "contain", "tile"):
@@ -331,6 +353,44 @@ class OmarchyTests(TransactionTestsMixin, unittest.TestCase):
             a = managed.publish(original, None, png(1))
         self.assertEqual(self.now, self.cache / a)
         self.assertEqual(self.calls[-1], ("omarchy-shell", "shell", "switchBackground", str(self.cache/a), ""))
+        self.assertTrue(managed.restore())
+
+    def test_abandoned_request_after_logout_recovers_only_when_old_instance_gone(self):
+        managed = self.managed()
+        original = managed.open()
+        with patch("hyprland_wallpaper.command", side_effect=Refusal("ambiguous")):
+            with self.assertRaisesRegex(Refusal, "ambiguous"):
+                managed.publish(original, None, png(1))
+        name = frame_name(png(1))
+        self.assertEqual(self.now, self.original)
+        self.backend.signature = "new-session"
+        self.previous_gone.return_value = False
+        with self.assertRaisesRegex(Refusal, "still running"):
+            managed.restore(explicit=True)
+        self.assertIsNotNone(managed.receipt())
+        self.assertTrue((self.cache / name).exists())
+        self.previous_gone.return_value = True
+        self.assertTrue(managed.restore(explicit=True))
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.now, self.original)
+        self.assertIsNone(managed.receipt())
+        self.assertEqual(managed.frames(), [])
+        self.assertEqual(managed.open().image, self.original.as_uri())
+
+    def test_short_shell_restart_recovers_before_refresh(self):
+        managed = self.managed()
+        original = managed.open()
+        a = managed.publish(original, None, png(1))
+        calls = 0
+        def restarting():
+            nonlocal calls
+            calls += 1
+            if calls <= 2:
+                raise Refusal("shell restarting")
+            return self.read()
+        with patch.object(self.backend, "read", side_effect=restarting):
+            b = managed.publish(original, a, png(2))
+        self.assertEqual(self.now, self.cache / b)
         self.assertTrue(managed.restore())
 
     def test_unconfirmed_queued_switch_keeps_receipt_then_recovers(self):
@@ -381,6 +441,12 @@ class BackendChoiceTests(unittest.TestCase):
                 with cache_locked(cache, owner=b"xplanet-hyprland-hyprpaper-managed-v2\n"):
                     self.fail("wrong backend opened the cache")
 
+    def test_native_command_accepts_empty_success_but_not_error(self):
+        from hyprland_wallpaper import command
+        self.assertEqual(command("/bin/sh", "-c", "exit 0"), "")
+        with self.assertRaises(Refusal):
+            command("/bin/sh", "-c", "exit 1")
+
     def test_command_timeout_is_refused(self):
         import subprocess
         from hyprland_wallpaper import command
@@ -388,9 +454,17 @@ class BackendChoiceTests(unittest.TestCase):
             with self.assertRaisesRegex(Refusal, "usable reply"):
                 command("hyprctl", "hyprpaper", "listactive")
 
-    def test_pixel_equality_ignores_compression_and_filters(self):
-        self.assertTrue(same_pixels(png(7), png(7, filtered=True, compression=1)))
-        self.assertFalse(same_pixels(png(7), png(8, filtered=True)))
+    def test_previous_compositor_absence_is_verified(self):
+        backend = Hyprland.__new__(Hyprland)
+        backend.ctl, backend.signature, backend.wayland = "hyprctl", "new", "wayland-1"
+        new = {"instance": "new", "wl_socket": "wayland-1"}
+        old = {"instance": "old", "wl_socket": "wayland-2"}
+        with patch("hyprland_wallpaper.check_instance"):
+            for rows, expected in (([new, old], False), ([new], True)):
+                with patch("hyprland_wallpaper.command", return_value=json.dumps(rows)):
+                    self.assertEqual(backend.previous_instance_gone("old"), expected)
+            with patch("hyprland_wallpaper.command", return_value=json.dumps([old])), self.assertRaises(Refusal):
+                backend.previous_instance_gone("old")
 
 
 if __name__ == "__main__":

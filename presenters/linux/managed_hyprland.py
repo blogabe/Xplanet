@@ -10,9 +10,7 @@ import os
 from pathlib import Path
 import signal
 import stat
-import struct
 import sys
-import zlib
 
 from gnome_wallpaper import (FRAME_NAME, MAX_BYTES, Refusal, cache_locked,
                             new_file, private, read_regular, verify_png)
@@ -20,60 +18,6 @@ from hyprland_wallpaper import BACKENDS, FITS, Hyprland, HyprlandPicture, probe,
 from managed_plasma import RECEIPT, Session, absolute, interval, run
 
 MAX_FRAMES = 4
-
-
-def filtered_pixels(data: bytes):
-    """Return the bounded, already validated PNG row stream and dimensions."""
-    verify_png(data)
-    width, height, _, color = struct.unpack_from(">IIBB", data, 16)
-    pos, chunks = 8, []
-    while pos < len(data):
-        size, kind = struct.unpack_from(">I4s", data, pos)
-        if kind == b"IDAT":
-            chunks.append(memoryview(data)[pos + 8:pos + 8 + size])
-        pos += size + 12
-    # verify_png checked the full inflated length, dimensions and filters.
-    return (width, height, 3 if color == 2 else 4), zlib.decompress(b"".join(chunks))
-
-
-def unpack_rows(shape, raw):
-    width, height, channels = shape
-    stride = width * channels
-    previous = bytearray(stride)
-    for y in range(height):
-        offset = y * (stride + 1)
-        kind = raw[offset]
-        row = bytearray(raw[offset + 1:offset + 1 + stride])
-        if kind:
-            for i, value in enumerate(row):
-                left = row[i - channels] if i >= channels else 0
-                up = previous[i]
-                diagonal = previous[i - channels] if i >= channels else 0
-                if kind == 1:
-                    predictor = left
-                elif kind == 2:
-                    predictor = up
-                elif kind == 3:
-                    predictor = (left + up) // 2
-                else:
-                    p = left + up - diagonal
-                    a, b, c = abs(p - left), abs(p - up), abs(p - diagonal)
-                    predictor = left if a <= b and a <= c else up if b <= c else diagonal
-                row[i] = (value + predictor) & 255
-        yield row
-        previous = row
-
-
-def same_pixels(first: bytes, second: bytes) -> bool:
-    if first == second:
-        return True
-    a, left = filtered_pixels(first)
-    b, right = filtered_pixels(second)
-    if a != b:
-        return False
-    if left == right:
-        return True  # e.g. different compression or ancillary chunks
-    return all(x == y for x, y in zip(unpack_rows(a, left), unpack_rows(b, right), strict=True))
 
 
 class HyprlandSession(Session):
@@ -158,13 +102,23 @@ class HyprlandSession(Session):
 
     def publish(self, original, current, data):
         expected = self.state(original, current)
-        if self.backend.read() != expected:
+        try:
+            observed = self.backend.read()
+        except Refusal:
+            if self.backend.backend != "omarchy":
+                raise
+            # A brief shell restart is not a manual wallpaper change.
+            observed = self.backend.settled()
+        if observed != expected:
             raise Refusal("desktop selection changed; wallpaper ownership was not taken")
         if current:
             old = read_regular(current, MAX_BYTES, dir_fd=self.fd, verify_private=True)
             if hashlib.sha256(old).hexdigest() != current[6:-4]:
                 raise Refusal("managed frame no longer matches its content identity")
-            if same_pixels(old, data):
+            # Same renderer and scene emit deterministic file PNGs. Byte
+            # equality is sufficient; a different encoding may harmlessly
+            # refresh identical pixels rather than decoding them in Python.
+            if old == data:
                 self.prune({current})
                 return current
         verify_png(data)
@@ -196,6 +150,14 @@ class HyprlandSession(Session):
             return False
         original, current, pending, attempted = record
         self.backend.adopt_restore_fit(original.plugin)
+        if self.backend.signature != original.activity:
+            if not explicit:
+                raise Refusal("compositor changed; run explicit restore in the logged-in session")
+            if not self.backend.previous_instance_gone(original.activity):
+                raise Refusal("original compositor still running; keep its recovery receipt")
+            # The old compositor and queue are gone. Neither a never-sent
+            # request nor an abandoned one can block recovery in this session.
+            attempted = False
         # A queued Omarchy selection must actually become current, not just
         # produce an old settled image while the pending script still waits.
         wanted = ((self.cache / pending).as_uri()

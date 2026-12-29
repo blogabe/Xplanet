@@ -288,6 +288,25 @@ class Hyprland:
             raise Refusal("--restore-fit disagrees with saved restore receipt")
         self.fit, self.plugin = fit, plugin
 
+    def previous_instance_gone(self, signature: str) -> bool:
+        # A different compositor can coexist with the original. Only a
+        # verified logout/relogin (old instance gone) abandons its queue.
+        if signature == self.signature:
+            return False
+        check_instance(self.ctl, self.signature, self.wayland)
+        try:
+            rows = json.loads(command(self.ctl, "-j", "instances"))
+            if not isinstance(rows, list) or any(not isinstance(row, dict)
+                    or not isinstance(row.get("instance"), str) for row in rows):
+                raise ValueError
+            matches = [row for row in rows if row["instance"] == self.signature
+                       and row.get("wl_socket") == self.wayland]
+            if len(matches) != 1:
+                raise ValueError
+            return not any(row["instance"] == signature for row in rows)
+        except (ValueError, TypeError) as exc:
+            raise Refusal("could not establish that the previous compositor exited") from exc
+
     def cleanup_guard(self):
         return omarchy_lock() if self.backend == "omarchy" else nullcontext()
 
@@ -382,8 +401,9 @@ class Hyprland:
             if "," in str(candidate):
                 raise Refusal("hyprpaper IPC cannot safely represent commas in image paths")
             before_request()
-            if command(self.ctl, "hyprpaper", "wallpaper", f"{display.name}, {candidate}, {self.fit}") != "ok":
-                raise Refusal("hyprpaper did not accept the requested image")
+            # Current hyprctl prints nothing on successful hyprpaper IPC.
+            # command() checks the exit code; the readback verifies the result.
+            command(self.ctl, "hyprpaper", "wallpaper", f"{display.name}, {candidate}, {self.fit}")
             if self.read() != wanted:
                 raise Refusal("hyprpaper did not confirm the requested image")
             return wanted

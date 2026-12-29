@@ -59,7 +59,9 @@ label scaling are not equivalent to the macOS presenter.
 The interval defaults to 300 seconds after each attempt. The renderer writes
 a bounded complete PNG (8-bit RGB/RGBA, non-interlaced, 64 MiB encoded,
 24 million pixels). Each changed image has an immutable content-addressed
-file; equal decoded pixels do not cause another wallpaper update. Keep the
+file; identical PNG bytes do not cause another wallpaper update. The fixed
+renderer emits deterministic PNGs for repeat renders; a different encoding
+of identical pixels may harmlessly refresh the wallpaper. Keep the
 previous frame through the native transition and remove older unreferenced
 frames on later refreshes. Configurator Apply does not retarget this loop.
 Use separate TotalMarker feed scheduling, as for Plasma; the existing render
@@ -91,9 +93,12 @@ settled selection as its persistent background link; hyprpaper must report
 the requested image on the same display. If a queued Omarchy request cannot
 be confirmed within the bounded wait, do not issue a competing restore or
 delete its frame. Wait for the pending selection to settle and retry explicit
-restore. If it never becomes the selected image, leave the receipt and cache
-in place and verify manually that the shell has no queued reference before
-choosing a stock background. A changed display also refuses recovery until
+restore. If it never becomes the selected image, log out and back in, then
+run `restore` again. The launcher verifies that the original compositor
+instance has exited; a second concurrently running compositor is not enough.
+After logout the abandoned queue no longer blocks recovery. An unmanaged
+wallpaper is left alone and an owned image is restored only on the matching
+display. A changed display also refuses recovery until
 the matching display is back. Never force a restore over someone else's
 selection. Successful restoration or a verified external change removes
 unreferenced frames only after the native transition; old theme references
