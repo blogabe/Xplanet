@@ -227,9 +227,7 @@ def input_issues(rows, root):
                 f"{label} overlay {display} is missing or unreadable; check the scene reference"
             )
         if arc:
-            message += (
-                " (the renderer may skip missing arcs with a warning)"
-            )
+            message += " (the renderer may skip missing arcs with a warning)"
         overlays.append(message)
     if not errors or len(overlays) < len(errors):
         overlays.append(
