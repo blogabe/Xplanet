@@ -246,7 +246,8 @@ Set `ok` under `[labels.colors]` to a named color or a quoted `0xRRGGBB`
 value. If you preferred the old compact blue-gray, use `ok = "0xA0B4C8"`.
 The `warning` and `error` settings only change the standard label.
 To match the bottom-left Earth caption to healthy update rows, use the same
-color in the scene's `[label].color` and `ok = "0xE6EEF5"` in
+color in the scene's `[label].color_rgb = [230, 238, 245]` and
+`ok = "0xE6EEF5"` in
 TotalMarker TOML (1.6.2 only: `XPLANET_LABEL_COLOR=0xE6EEF5` in `xp.def`).
 
 ### Explore a scene without changing the desktop
