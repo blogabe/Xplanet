@@ -82,13 +82,16 @@ jobs:
         run: |
           export TOTALMARKER_PYTHON="$(command -v python)"
           ./scripts/xplanet.sh test
+      - name: Native macOS presenter fixture gates
+        if: matrix.python == '3.11'
+        run: sh presenters/macos/tests/check.sh
   plasma_wallpaper:
     needs: classify
     # Unclassified changes never opt out of the full suite.
     if: ${{ !cancelled() && (needs.classify.result != 'success' || needs.classify.outputs.plan != 'docs') }}
     name: Wayland wallpaper transactions (offline)
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -104,6 +107,21 @@ jobs:
             sudo apt-get install -y python3-gi
           fi
           sh presenters/linux/tests/check.sh
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.11'
+      - name: Run portable suite on Linux
+        env:
+          PYTHONPATH: scripts:.
+          TZ: UTC
+        run: |
+          if [[ ! -x /bin/zsh ]]; then
+            sudo apt-get update -q
+            sudo apt-get install -y zsh
+          fi
+          python -B -m tests.run_portable
+      - name: Windows wallpaper host-side fixture gates
+        run: sh presenters/windows/tests/check-apply.sh
 
   configurator_ui:
     needs: classify
