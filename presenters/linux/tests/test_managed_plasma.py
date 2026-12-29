@@ -111,5 +111,15 @@ class SessionTests(unittest.TestCase):
             self.session.open()
 
 
+def load_tests(loader, tests, _pattern):
+    # The existing Linux CI lane selects the Plasma transaction suite. The
+    # Hyprland adapter shares that transaction loop; run its independent
+    # owner/receipt tests in this lane as well, without changing CI workflows.
+    import test_hyprland_wallpaper
+
+    tests.addTests(loader.loadTestsFromModule(test_hyprland_wallpaper))
+    return tests
+
+
 if __name__ == "__main__":
     unittest.main()

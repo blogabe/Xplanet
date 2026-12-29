@@ -37,20 +37,47 @@ def command(*argv: str) -> str:
         raise Refusal("wallpaper owner did not return a usable reply") from exc
     if len(result.stdout) > 65536:
         raise Refusal("wallpaper owner returned an oversized reply")
-    return result.stdout.strip()
+    return result.stdout.rstrip("\r\n")
 
 
 def session() -> tuple[str, str]:
     signature = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE", "")
+    wayland = os.environ.get("WAYLAND_DISPLAY", "")
     if (sys.platform != "linux" or os.geteuid() == 0
             or os.environ.get("XDG_SESSION_TYPE") != "wayland"
-            or not os.environ.get("WAYLAND_DISPLAY")
+            or not TOKEN.fullmatch(wayland)
             or not TOKEN.fullmatch(signature)):
         raise Refusal("requires the local non-root Hyprland Wayland session")
     ctl = shutil.which("hyprctl")
     if not ctl:
         raise Refusal("hyprctl is required")
+    check_instance(ctl, signature, wayland)
     return ctl, signature
+
+
+def runtime_dir() -> Path:
+    runtime = Path(os.environ.get("XDG_RUNTIME_DIR", ""))
+    if not runtime.is_absolute() or runtime.resolve() != runtime:
+        raise Refusal("expected a canonical private Wayland runtime directory")
+    info = runtime.stat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
+        raise Refusal("unsafe Wayland runtime directory")
+    return runtime
+
+
+def check_instance(ctl: str, signature: str, wayland: str) -> None:
+    runtime = runtime_dir()
+    try:
+        for socket in (runtime / wayland, runtime / "hypr" / signature / ".socket.sock"):
+            info = socket.lstat()
+            if not stat.S_ISSOCK(info.st_mode) or info.st_uid != os.getuid():
+                raise ValueError
+        rows = json.loads(command(ctl, "-j", "instances"))
+        if not isinstance(rows, list) or len([row for row in rows if isinstance(row, dict)
+                and row.get("instance") == signature and row.get("wl_socket") == wayland]) != 1:
+            raise ValueError
+    except (OSError, ValueError, TypeError) as exc:
+        raise Refusal("Wayland socket and Hyprland instance do not match") from exc
 
 
 @dataclass(frozen=True)
@@ -92,7 +119,8 @@ def static_path(raw: str) -> Path:
         path = path.resolve(strict=True)
     except (OSError, RuntimeError) as exc:
         raise Refusal("the active wallpaper is no longer available") from exc
-    if not path.is_file() or path.suffix.casefold() not in STATIC_SUFFIXES:
+    if (str(path) != str(path).strip() or any(ord(char) < 32 or ord(char) == 127 for char in str(path))
+            or not path.is_file() or path.suffix.casefold() not in STATIC_SUFFIXES):
         raise Refusal("requires a static, restorable local wallpaper")
     return path
 
@@ -109,6 +137,8 @@ def hyprpaper_picture(ctl: str, display: Display) -> Path:
 def omarchy_picture(shell: str, home: Path) -> Path:
     if command(shell, "shell", "ping") != "ok":
         raise Refusal("Omarchy shell is not responding")
+    if command(shell, "shell", "desktopReady") != "true":
+        raise Refusal("Omarchy desktop is not ready")
     if command(shell, "shell", "themeIntroBusy") != "ready":
         raise Refusal("Omarchy is changing the background; retry when settled")
     selected = static_path(command(shell, "shell", "selectedBackground"))
@@ -154,12 +184,7 @@ def uri_path(uri: str) -> Path:
 @contextmanager
 def omarchy_lock():
     # Omarchy 4.6.3 uses this per-user lock for native theme/bg changes.
-    runtime = Path(os.environ.get("XDG_RUNTIME_DIR", ""))
-    if not runtime.is_absolute() or runtime.resolve() != runtime:
-        raise Refusal("expected a canonical private Wayland runtime directory")
-    info = runtime.stat()
-    if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
-        raise Refusal("unsafe Wayland runtime directory")
+    runtime = runtime_dir()
     fd = os.open(runtime / "omarchy-theme-set.lock", os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
     try:
         st = os.fstat(fd)
@@ -174,9 +199,31 @@ def omarchy_lock():
         os.close(fd)
 
 
+@contextmanager
+def session_lock(signature: str):
+    # Separate cache paths must not acquire the same display simultaneously.
+    if not TOKEN.fullmatch(signature):
+        raise Refusal("invalid Hyprland instance")
+    path = runtime_dir() / f"xplanet-hyprland-{signature}.lock"
+    fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    try:
+        info = os.fstat(fd)
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                or stat.S_IMODE(info.st_mode) != 0o600 or info.st_nlink != 1):
+            raise Refusal("unsafe Xplanet Hyprland session lock")
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise Refusal("another Xplanet Hyprland session owns this display") from exc
+        yield
+    finally:
+        os.close(fd)
+
+
 class Hyprland:
     def __init__(self, backend: str, fit: str | None = None):
         self.ctl, self.signature = session()
+        self.wayland = os.environ["WAYLAND_DISPLAY"]
         self.backend = backend
         if backend == "omarchy":
             if fit is not None:
@@ -194,6 +241,7 @@ class Hyprland:
             self.plugin = f"hyprpaper:{fit}"
 
     def display(self) -> Display:
+        check_instance(self.ctl, self.signature, self.wayland)
         return Display.parse(command(self.ctl, "-j", "monitors"))
 
     @staticmethod
@@ -288,7 +336,7 @@ def main() -> int:
     args = parser.parse_args()
     try:
         print(json.dumps(probe(args.backend)))
-    except Refusal as exc:
+    except (OSError, ValueError, Refusal) as exc:
         print(f"Xplanet Hyprland: {exc}", file=sys.stderr)
         return 1
     return 0

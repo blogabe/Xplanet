@@ -71,6 +71,8 @@ refresh, and wallpaper restoration. On Linux, the
 [Plasma Wayland foreground route](../presenters/linux/PLASMA-WAYLAND.md#opt-in-foreground-trial)
 is single-display and opt-in. It does not install a login job. Use the
 archive's `bin/xp` and `bin/xplanet2` in the documented command.
+A separate [Hyprland wallpaper trial](../presenters/linux/HYPRLAND-WAYLAND.md)
+is pending native guest qualification; it is not the Plasma route.
 
 ## Windows
 

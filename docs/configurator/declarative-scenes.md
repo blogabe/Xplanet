@@ -225,8 +225,10 @@ selection. Only then, from the checkout root, run
 `rmdir .state/xplanet/toml-selection.lock.d`. This removes an empty stale
 lock only. If it fails, stop and inspect rather than remove it recursively.
 
-Plasma's `desktop-plasma run --scene` uses the file you pass, not this
-selection. See the [Plasma guide](../../presenters/linux/PLASMA-WAYLAND.md).
+The Linux foreground routes (`desktop-plasma run --scene` and the
+Hyprland trial) use the file you pass, not this selection. See the
+[Plasma guide](../../presenters/linux/PLASMA-WAYLAND.md) and
+[Hyprland guide](../../presenters/linux/HYPRLAND-WAYLAND.md).
 
 To share a standalone scene and its explicitly approved assets, use
 [scene packs](scene-packs.md). To list local scenes and packs without opening

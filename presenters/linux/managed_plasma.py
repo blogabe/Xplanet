@@ -35,9 +35,10 @@ class RenderFailure(Exception):
 class Session:
     def __init__(self, backend: Plasma, cache: Path, fd: int, *,
                  picture_type=Picture, picture_plugin=PICTURE, label="Plasma",
-                 route="desktop-plasma"):
+                 route="desktop-plasma", retain_pending=False):
         self.picture_type, self.picture_plugin = picture_type, picture_plugin
         self.label, self.route = label, route
+        self.retain_pending = retain_pending
         self.backend, self.cache, self.fd = backend, cache, fd
         self.slots = {name: (cache / name).as_uri() for name in SLOTS}
 
@@ -90,6 +91,8 @@ class Session:
             raise Refusal("live and stored wallpapers disagree")
         self.backend.check_original(original)
         target = json.dumps([original.activity, original.desktop]).encode("utf-8")
+        if len(target) > 256:
+            raise Refusal("wallpaper target identity exceeds receipt bounds")
         try:
             binding = read_regular(TARGET, 256, dir_fd=self.fd, verify_private=True)
         except FileNotFoundError:
@@ -119,12 +122,16 @@ class Session:
         self.save(original, next_slot, None)
         return next_slot
 
-    def restore(self) -> bool:
+    def restore(self, *, automatic=False) -> bool:
         receipt = self.receipt()
         if receipt is None:
             return False
         original, current, pending = receipt
+        if self.retain_pending and pending is not None and automatic:
+            raise Refusal("unconfirmed wallpaper change; keep the cache and recover explicitly after the shell settles")
         now = self.backend.read()
+        if self.retain_pending and pending is not None and now != self.state(original, pending):
+            raise Refusal("unconfirmed wallpaper change; keep the cache and verify the settled wallpaper manually")
         if self.backend.live_image() != now.image:
             raise Refusal("live and stored wallpapers disagree; restore not attempted")
         owned = [self.state(original, slot) for slot in (current, pending) if slot is not None]
@@ -227,7 +234,7 @@ def run(args: argparse.Namespace, session: Session, stopped: Callable[[], bool])
                     break
                 time.sleep(min(remaining, 0.25))
     finally:
-        session.restore()
+        session.restore(automatic=True)
 
 
 def absolute(value: str) -> Path:

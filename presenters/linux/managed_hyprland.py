@@ -3,17 +3,20 @@
 from __future__ import annotations
 
 import argparse
+import json
 import signal
 import sys
 
 from gnome_wallpaper import Refusal, cache_locked
-from hyprland_wallpaper import FITS, Hyprland, HyprlandPicture
+from hyprland_wallpaper import FITS, Hyprland, HyprlandPicture, probe, session_lock
 from managed_plasma import Session, absolute, interval, run
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     verbs = parser.add_subparsers(dest="verb", required=True)
+    check = verbs.add_parser("probe", help="inspect a static wallpaper without changing it")
+    check.add_argument("--backend", choices=("omarchy", "hyprpaper"), required=True)
     start = verbs.add_parser("run", help="take over until SIGINT or SIGTERM")
     stop = verbs.add_parser("restore", help="recover an interrupted managed session")
     for sub in (start, stop):
@@ -26,11 +29,15 @@ def main() -> int:
     start.add_argument("--interval", type=interval, default=300)
     args = parser.parse_args()
     try:
+        if args.verb == "probe":
+            print(json.dumps(probe(args.backend)))
+            return 0
         backend = Hyprland(args.backend, args.original_fit)
         owner = f"xplanet-hyprland-{backend.plugin}-managed-v1\n".encode("ascii")
-        with cache_locked(args.cache, owner=owner) as fd:
+        with session_lock(backend.signature), cache_locked(args.cache, owner=owner) as fd:
             managed = Session(backend, args.cache, fd, picture_type=HyprlandPicture,
-                              picture_plugin=backend.plugin, label="Hyprland", route="desktop-hyprland")
+                              picture_plugin=backend.plugin, label="Hyprland", route="desktop-hyprland",
+                              retain_pending=backend.backend == "omarchy")
             if args.verb == "restore":
                 managed.restore()
             else:

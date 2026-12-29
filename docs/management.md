@@ -832,7 +832,8 @@ Plasma session with the exact private cache used for that run. If ownership
 no longer matches, keep the cache and choose your wallpaper manually
 instead of forcing restoration. Remove the cache only after no active
 desktop uses a frame in it. See the [Plasma guide](../presenters/linux/PLASMA-WAYLAND.md)
-for the restore workflow.
+for the restore workflow. For an experimental Hyprland foreground run,
+use the matching [Hyprland recovery guide](../presenters/linux/HYPRLAND-WAYLAND.md#foreground-trial).
 
 On either platform, back up personal TOMLs, saved scenes, custom maps, and
 other assets before removing or moving a checkout. The renderer and any

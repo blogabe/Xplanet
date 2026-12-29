@@ -1,10 +1,18 @@
 import json
+import io
+from contextlib import redirect_stdout, redirect_stderr
+import socket
+from contextlib import nullcontext
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from hyprland_wallpaper import Display, Refusal, hyprpaper_picture, omarchy_picture, static_path
+from gnome_wallpaper import cache_locked
+from hyprland_wallpaper import (Display, Hyprland, HyprlandPicture, Refusal, check_instance,
+                                hyprpaper_picture, omarchy_picture, session_lock, static_path)
+from managed_hyprland import main as launcher_main
+from managed_plasma import Session
 
 
 class ProbeTests(unittest.TestCase):
@@ -41,21 +49,69 @@ class ProbeTests(unittest.TestCase):
                 hyprpaper_picture("hyprctl", self.display)
 
     def test_omarchy_live_and_saved_agree(self):
-        with patch("hyprland_wallpaper.command", side_effect=["ok", "ready", str(self.image)]):
+        with patch("hyprland_wallpaper.command", side_effect=["ok", "true", "ready", str(self.image)]):
             self.assertEqual(omarchy_picture("omarchy-shell", self.root), self.image)
         other = self.root / "other.jpg"
         other.touch()
-        with patch("hyprland_wallpaper.command", side_effect=["ok", "ready", str(other)]), self.assertRaises(Refusal):
+        with patch("hyprland_wallpaper.command", side_effect=["ok", "true", "ready", str(other)]), self.assertRaises(Refusal):
             omarchy_picture("omarchy-shell", self.root)
-        with patch("hyprland_wallpaper.command", side_effect=["ok", "pending"]), self.assertRaises(Refusal):
+        with patch("hyprland_wallpaper.command", side_effect=["ok", "true", "pending"]), self.assertRaises(Refusal):
             omarchy_picture("omarchy-shell", self.root)
+
+    def test_shell_ping_is_not_desktop_readiness(self):
+        with patch("hyprland_wallpaper.command", side_effect=["ok", "false"]), self.assertRaisesRegex(Refusal, "not ready"):
+            omarchy_picture("omarchy-shell", self.root)
+
+    def test_socket_and_instance_must_match(self):
+        # Short canonical path works even on Darwin's bounded UNIX socket paths.
+        root = Path(self.enterContext(tempfile.TemporaryDirectory(dir="/tmp", prefix="xp-h-"))).resolve()
+        ipc = root / "hypr" / "instance"
+        ipc.mkdir(parents=True)
+        for path in (root / "wayland-1", ipc / ".socket.sock"):
+            sock = self.enterContext(socket.socket(socket.AF_UNIX))
+            sock.bind(str(path))
+        with patch("hyprland_wallpaper.runtime_dir", return_value=root):
+            row = {"instance": "instance", "wl_socket": "wayland-1"}
+            with patch("hyprland_wallpaper.command", return_value=json.dumps([row])):
+                check_instance("hyprctl", "instance", "wayland-1")
+                with self.assertRaises(Refusal):
+                    check_instance("hyprctl", "instance", "wayland-2")
+            for rows in ([{**row, "wl_socket": "wayland-2"}], [row, row], {}):
+                with patch("hyprland_wallpaper.command", return_value=json.dumps(rows)), self.assertRaises(Refusal):
+                    check_instance("hyprctl", "instance", "wayland-1")
+
+    def test_instance_lock_prevents_different_cache_owners(self):
+        with patch("hyprland_wallpaper.runtime_dir", return_value=self.root):
+            with session_lock("instance"):
+                with self.assertRaisesRegex(Refusal, "another Xplanet"):
+                    with session_lock("instance"):
+                        self.fail("second owner acquired the lock")
+                with session_lock("another"):
+                    pass
+            with session_lock("instance"):
+                pass
+
+    def test_public_probe_command_never_locks_or_writes(self):
+        output = io.StringIO()
+        fixture = {"backend": "omarchy", "static_picture": True}
+        with patch("sys.argv", ["desktop-hyprland", "probe", "--backend", "omarchy"]), \
+                patch("managed_hyprland.probe", return_value=fixture), \
+                patch("managed_hyprland.session_lock") as lock, \
+                patch("managed_hyprland.cache_locked") as cache, redirect_stdout(output):
+            self.assertEqual(launcher_main(), 0)
+        self.assertEqual(json.loads(output.getvalue()), fixture)
+        lock.assert_not_called()
+        cache.assert_not_called()
+
+    def test_public_probe_refusal_nonzero(self):
+        output = io.StringIO()
+        with patch("sys.argv", ["desktop-hyprland", "probe", "--backend", "omarchy"]), \
+                patch("managed_hyprland.probe", side_effect=Refusal("not ready")), redirect_stderr(output):
+            self.assertEqual(launcher_main(), 1)
+        self.assertIn("not ready", output.getvalue())
 
 # Transaction fixture coverage is separate from the native guest: these
 # model actual IPC replies, not the visible wallpaper surface.
-from contextlib import nullcontext
-from gnome_wallpaper import cache_locked
-from hyprland_wallpaper import Hyprland, HyprlandPicture
-from managed_plasma import Session
 
 
 class TransactionTests(unittest.TestCase):
@@ -96,7 +152,8 @@ class TransactionTests(unittest.TestCase):
 
     def session(self):
         return Session(self.backend, self.cache, self.fd, picture_type=HyprlandPicture,
-                       picture_plugin=self.backend.plugin, label="Hyprland", route="desktop-hyprland")
+                       picture_plugin=self.backend.plugin, label="Hyprland", route="desktop-hyprland",
+                       retain_pending=self.backend.backend == "omarchy")
 
     def test_hyprpaper_two_slots_restore_and_manual_change(self):
         session = self.session()
@@ -136,6 +193,36 @@ class TransactionTests(unittest.TestCase):
             self.assertEqual(self.calls[-1], ("omarchy-shell", "shell", "switchBackground", str(self.cache/a), ""))
             self.assertTrue(session.restore())
             self.assertEqual(self.now, self.original)
+
+    def test_omarchy_unconfirmed_queued_switch_keeps_receipt(self):
+        self.backend.backend = "omarchy"
+        self.backend.plugin = "omarchy"
+        with patch("hyprland_wallpaper.omarchy_lock", side_effect=nullcontext):
+            session = self.session()
+            original = session.open()
+            # Native request may be queued even though the live link still names the original.
+            with patch("hyprland_wallpaper.command", side_effect=Refusal("ambiguous")):
+                with self.assertRaisesRegex(Refusal, "ambiguous"):
+                    session.publish(original, None, b"one")
+            with self.assertRaisesRegex(Refusal, "unconfirmed"):
+                session.restore(automatic=True)
+            with self.assertRaisesRegex(Refusal, "unconfirmed"):
+                session.restore()
+            self.assertIsNotNone(session.receipt())
+            self.assertTrue((self.cache / "frame-a.png").exists())
+            # Only once the queued image is verified live may explicit restore proceed.
+            self.now = self.cache / "frame-a.png"
+            self.assertTrue(session.restore())
+            self.assertEqual(self.now, self.original)
+
+    def test_oversize_target_refused_without_receipt(self):
+        self.backend.signature = "x" * 128
+        self.target = "y" * 128 + ":1280x800:1.0:0"
+        session = self.session()
+        with self.assertRaisesRegex(Refusal, "receipt bounds"):
+            session.open()
+        self.assertFalse((self.cache / "target.json").exists())
+        self.assertIsNone(session.receipt())
 
     def test_display_changed_before_update(self):
         session = self.session()

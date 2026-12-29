@@ -89,6 +89,8 @@ Control the desktop
   earth        Select the current month's configured Earth map link
   desktop-plasma  Run or restore an opt-in Plasma Wayland wallpaper
                   See desktop-plasma --help (Linux only)
+  desktop-hyprland  Probe, run, or restore a Hyprland wallpaper trial
+                    See desktop-hyprland --help (Linux only)
 
 Refresh data (Python TotalMarker)
   clouds       Fetch the live cloud image
@@ -163,12 +165,20 @@ if [[ "${1:-}" == santa ]]; then
 fi
 
 # This explicit Linux route never loads macOS lifecycle or Homebrew helpers.
-if [[ "${1:-}" == desktop-plasma ]]; then
-    [[ "$OSTYPE" == linux* ]] || fail "desktop-plasma requires Linux with Plasma Wayland"
+if [[ "${1:-}" == desktop-plasma || "${1:-}" == desktop-hyprland ]]; then
+    desktop_route=$1
+    [[ "$OSTYPE" == linux* ]] || {
+        [[ "$desktop_route" != desktop-plasma ]] || fail "desktop-plasma requires Linux with Plasma Wayland"
+        fail "desktop-hyprland requires Linux with Hyprland Wayland"
+    }
     shift
-    plasma_python=$(command -v python3) || fail "desktop-plasma requires Python 3.11 or later"
+    desktop_python=$(command -v python3) || fail "$desktop_route requires Python 3.11 or later"
+    case "$desktop_route" in
+        desktop-plasma) desktop_helper=managed_plasma.py ;;
+        desktop-hyprland) desktop_helper=managed_hyprland.py ;;
+    esac
     PYTHONPATH="$script_dir" XPLANET_SANTA_ROOT="$project_root" \
-        exec "$plasma_python" -B "$project_root/presenters/linux/managed_plasma.py" "$@"
+        exec "$desktop_python" -B "$project_root/presenters/linux/$desktop_helper" "$@"
 fi
 
 if (( $# > 1 )) && [[ "$1" != setup && "$1" != health && "$1" != log-trim && "$1" != log-view && "$1" != config && "$1" != diagnostics && "$1" != install && "$1" != update && "$1" != aurora && "$1" != cleanup && "$1" != restart && "$1" != preview && "$1" != render ]]; then
