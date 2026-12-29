@@ -85,6 +85,52 @@ class SetupTests(Sandbox):
         self.assertFalse((self.root / "images/earth.png").exists())
         self.assertEqual(self._inspect(scripts, env, "--check").returncode, 0)
 
+    def test_v2_stock_setup_keeps_stock_scene_and_binds_renderer(self):
+        scripts, env, products = self._shell_fixture()
+        config = self.root / "config"
+        for name in ("xp.conf", "xp.def"):
+            (config / name).unlink()
+        renderer = self.root / "package/bin/xplanet2"
+        renderer.parent.mkdir(parents=True)
+        renderer.write_text("#!/bin/sh\nprintf 'policy\\t1\\nscene\\tstock\\nlive\\ttrue\\ntransport\\tone-shot\\n'\n")
+        renderer.chmod(0o700)
+        stock = renderer.parent.parent / "share/xplanet/default.scene.toml"
+        stock.parent.mkdir(parents=True)
+        stock.write_text("fixture")
+        (config / "launcher.toml").write_text('[desktop]\nscene="stock"\nlive=true\n')
+        env["XPLANET_V2_MANAGED_BIN"] = str(renderer)
+        result = self._inspect(scripts, env, "--defaults", input="")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((config / "xplanet.toml").exists())
+        self.assertFalse((config / "xp.conf").exists())
+        self.assertFalse((config / "xp.def").exists())
+        self.assertTrue((config / "earth").is_file())
+        binding = self.root / ".state/xplanet/renderer.path"
+        self.assertEqual(binding.read_text(), str(renderer) + "\n")
+        self.assertEqual(binding.stat().st_mode & 0o777, 0o600)
+        self.assertFalse(products.exists())
+        self.assertFalse((self.root / "images/earth.png").exists())
+        self.assertEqual(self._inspect(scripts, env, "--check").returncode, 0)
+        stock.unlink()
+        result = self._inspect(scripts, env, "--check")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("no regular stock scene", result.stderr)
+
+    def test_v2_missing_custom_scene_refused_before_writing(self):
+        scripts, env, products = self._shell_fixture()
+        config = self.root / "config"
+        renderer = self.root / "mock-xplanet"
+        renderer.write_text("#!/bin/sh\nprintf 'policy\\t1\\nscene\\tconfig/missing.toml\\nlive\\ttrue\\ntransport\\tone-shot\\n'\n")
+        (config / "launcher.toml").write_text('[desktop]\nscene="config/missing.toml"\n')
+        env["XPLANET_V2_MANAGED_BIN"] = str(renderer)
+        result = self._inspect(scripts, env, "--defaults", input="")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("configured TOML scene must already exist", result.stderr)
+        self.assertFalse((config / "earth").exists())
+        self.assertFalse(products.exists())
+        self.assertFalse((self.root / ".state/xplanet/renderer.path").exists())
+
+
     def test_defaults_prepares_without_prompts_or_refreshes(self):
         scripts, env, products = self._shell_fixture()
         result = self._inspect(scripts, env, "--defaults", input="")
@@ -899,7 +945,7 @@ color = "0xE196CE"
                 self.assertEqual(products.exists(), ready)
                 self.assertEqual(config.read_bytes(), content)
 
-    def test_setup_fileless_requires_a_packaged_pair_and_never_mentions_finder_approval(self):
+    def test_setup_fileless_requires_a_packaged_pair_and_never_prompts_for_finder_approval(self):
         scripts, env, _, _, calls = self._volcano_automation_fixture()
         renderer = self.root / "mock-xplanet"
         renderer.write_text("#!/bin/sh\nprintf '%s\\n' 'Frame pipe: 1'\n")
@@ -920,6 +966,7 @@ color = "0xE196CE"
         self.assertEqual(paired.returncode, 0, paired.stdout + paired.stderr)
         self.assertIn("The desktop uses the fileless layer", paired.stdout)
         self.assertNotIn("choose Allow", paired.stdout)
+        self.assertNotIn("allow Finder", paired.stdout)
         self.assertTrue(calls.exists())
 
     def test_setup_rejects_a_stock_jpeg_map_before_registering_automation(self):

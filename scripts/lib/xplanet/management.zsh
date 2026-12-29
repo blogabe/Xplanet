@@ -9,12 +9,20 @@ management_confirm() {
 
 management_state() {
     local name count=0
-    for name in xp.def xp.conf earth totalmarker.toml; do
-        [[ -f "$project_root/config/$name" ]] && (( count += 1 ))
+    local -a required=(xp.def xp.conf earth totalmarker.toml)
+    # This is presence-only: do not run the policy reader or a renderer on
+    # menu entry. A stock or separately authored v2 scene needs no xplanet.toml.
+    if [[ -e "$project_root/config/launcher.toml" || -L "$project_root/config/launcher.toml" ]]; then
+        required=(launcher.toml earth totalmarker.toml)
+    elif [[ -e "$project_root/config/xplanet.toml" || -L "$project_root/config/xplanet.toml" ]]; then
+        required=(xplanet.toml earth totalmarker.toml)
+    fi
+    for name in "${required[@]}"; do
+        [[ -f "$project_root/config/$name" && ! -L "$project_root/config/$name" ]] && (( count += 1 ))
     done
     case $count in
         0) print -- new ;;
-        4) print -- existing ;;
+        ${#required}) print -- existing ;;
         *) print -- partial ;;
     esac
 }
@@ -244,7 +252,7 @@ manage_xplanet() {
                     management_section "${(C)command}"
                     case "$command" in
                         stop) confirmation="Remove the desktop job and stop normal/configured Xplanet processes, including finite renders?" ;;
-                        restart) confirmation="Restart: remove the desktop job, stop normal/configured Xplanet processes, then start one desktop?" ;;
+                        restart) confirmation="Restart the desktop? A running v2 desktop draws its replacement before retiring the old one; legacy restarts stop first." ;;
                         *) confirmation="Run $command?" ;;
                     esac
                     if management_confirm "$confirmation"; then

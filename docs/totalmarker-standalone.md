@@ -41,8 +41,9 @@ expiry. A failed storm agency or satellite does not stop a validated peer
 from refreshing after the layer has been initialized.
 
 Linux users manage scheduling (for example, cron or systemd timers) and Xplanet
-rendering separately. The macOS install, setup, desktop launcher, and launchd
-plists do not apply to this workflow.
+rendering separately. For Linux configuration and wallpaper, see
+[portable setup](portable-install.md) and [desktop-wayland](../presenters/linux/README.md).
+macOS Homebrew installation and launchd jobs do not apply to Linux.
 
 ## Offline tests
 

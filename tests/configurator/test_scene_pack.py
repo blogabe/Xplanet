@@ -838,8 +838,12 @@ height = 96
         target = self.root / "new.png"
         self.assertEqual(scene_pack.preview_pack(self.archive, target, renderer=renderer), target)
         self.assertEqual(target.read_bytes(), self.texture)
-        with self.assertRaisesRegex(ValueError, "Destination already exists"):
+        with (
+            patch.object(scene_pack, "_restore_pack") as restore,
+            self.assertRaisesRegex(ValueError, "Destination already exists"),
+        ):
             scene_pack.preview_pack(self.archive, target, renderer=renderer)
+        restore.assert_not_called()
         self.assertEqual(target.read_bytes(), self.texture)
         renderer.write_text(f"#!{sys.executable}\nraise SystemExit(1)\n")
         absent = self.root / "failed.png"

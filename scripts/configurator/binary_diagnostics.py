@@ -228,7 +228,7 @@ def input_issues(rows, root):
             )
         if arc:
             message += (
-                " (direct rendering may skip a missing arc, but validation blocks desktop start)"
+                " (the renderer may skip missing arcs with a warning)"
             )
         overlays.append(message)
     if not errors or len(overlays) < len(errors):

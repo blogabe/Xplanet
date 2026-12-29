@@ -761,10 +761,15 @@ else:
         self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), local_head)
 
     def test_missing_upstream_refuses_without_fetch(self):
+        self.publish("unfetched.txt", "upstream\n")
+        before = self.git(self.root, "rev-parse", "origin/main")
         self.git(self.root, "branch", "--unset-upstream")
         result = self.update()
         self.assertEqual(result.returncode, 2)
         self.assertIn("configured upstream", result.stderr)
+        self.assertEqual(self.git(self.root, "rev-parse", "origin/main"), before)
+        self.assertFalse((self.root / "unfetched.txt").exists())
+        self.assertEqual(self.brew_calls(), [])
 
     def test_branch_switch_during_fetch_cannot_advance_other_branch(self):
         original = self.git(self.root, "rev-parse", "HEAD")
@@ -883,6 +888,16 @@ else:
                          ["reinstall", "TERM 101", "TERM 202", "start"])
         self.assertEqual(json.loads(self.running.read_text()), [])
         self.assertIn("Restarting the running Xplanet display", result.stdout)
+
+    def test_verified_reinstall_reports_restart_failure(self):
+        self.change_formula()
+        self.running.write_text(json.dumps(["101"]))
+        result = self.update(MOCK_KICKSTART_FAIL="1")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("reinstalled, but the display could not be restarted", result.stderr)
+        self.assertEqual(sum(call[0] == "reinstall" for call in self.brew_calls()), 1)
+        self.assertNotIn("start", self.events.read_text().splitlines())
+
 
     def test_formula_rebuild_with_current_user_renderer_restarts(self):
         self.change_formula()
