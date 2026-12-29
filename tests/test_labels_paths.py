@@ -136,6 +136,15 @@ class ImageAndPathTests(Sandbox):
         self.assertEqual(sentinel.read_bytes(), b"untouched fixture")
         self.assertFalse((outside / "new.jpg").exists())
 
+    def test_resolve_refuses_parent_traversal_even_when_normalized_inside(self):
+        allowed = self.root / "images" / "existing"
+        allowed.parent.mkdir(exist_ok=True)
+        allowed.write_bytes(b"protected")
+        self.assertEqual(self.fs.resolve("images/existing", write=True), allowed)
+        with self.assertRaisesRegex(StorageError, "Parent traversal is not allowed"):
+            self.fs.resolve("images/unused/../existing", write=True)
+        self.assertEqual(allowed.read_bytes(), b"protected")
+
     def test_resolve_refuses_absolute_escape_and_runtime_alias_escape(self):
         outside = self.base / "outside-private"
         outside.mkdir()

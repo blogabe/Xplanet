@@ -339,7 +339,8 @@ class MeteorDraftTests(unittest.TestCase):
 
     def test_enabled_meteor_refuses_unowned_regular_marker_before_rendering(self):
         self.fs.write(draft.MARKER, b"personal marker")
-        with patch.object(draft, "render") as render:
+        with patch.object(draft, "render", side_effect=AssertionError(
+                "Unowned output must be refused before rendering")) as render:
             with self.assertRaisesRegex(StorageError, "unverified meteor output"):
                 self.refresh()
         render.assert_not_called()

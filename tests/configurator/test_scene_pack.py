@@ -733,6 +733,27 @@ height = 96
         self.assertFalse(self.output.exists())
         self.assertEqual(self._stage_leftovers(), [])
 
+    def test_manifest_asset_size_must_be_exact_integer_before_restore(self):
+        self._export()
+        original = self.archive.read_bytes()
+        files = read_stored_archive(original)
+        manifest, verified = scene_pack.verify_pack(original)
+        self.assertEqual(verified[STARS], b"")
+        self.assertEqual(manifest["assets"][STARS]["bytes"], 0)
+        # False equals zero in Python: a wrong type with the right numeric
+        # value must still fail, independently of the size-mismatch check.
+        for size in (False, 1):
+            with self.subTest(size=size):
+                changed = json.loads(files[scene_pack.MANIFEST])
+                changed["assets"][STARS]["bytes"] = size
+                self.archive.write_bytes(
+                    write_stored_archive(files | {scene_pack.MANIFEST: encode(changed)})
+                )
+                with self.assertRaisesRegex(ValueError, "Asset size does not match manifest"):
+                    self._import()
+                self.assertFalse(self.output.exists())
+                self.assertEqual(self._stage_leftovers(), [])
+
     def test_rehashed_bad_path_archive_refused(self):
         def overwrite(files):
             manifest = json.loads(files[scene_pack.MANIFEST])
