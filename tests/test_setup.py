@@ -728,7 +728,7 @@ class SetupTests(Sandbox):
                 read_until(b"REPORT:" + expanded + b" :ENDMARK")
             # The seasonal command runs when named explicitly, not via discovery.
             os.write(master, b"xplanet.sh sant\t\x07")
-            read_until(b"REPORT:xplanet.sh sant:ENDMARK")
+            read_until(b"REPORT:xplanet.sh santa :ENDMARK")
         finally:
             process.kill()
             process.wait()
