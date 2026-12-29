@@ -50,8 +50,8 @@ macOS Homebrew installation and launchd jobs do not apply to Linux.
 In a Git checkout, run `PYTHONPATH=scripts:. python3 -B -m tests.run_portable`
 for the portable subset. `xplanet.sh test` runs the supported macOS suite and is
 not the Linux entry point. Hosted CI also runs Ubuntu documentation,
-Wayland transaction, and paired renderer checks; it does not run the full
-standalone TotalMarker suite on Linux.
+Wayland transaction, paired renderer, and portable data/configuration checks.
+These do not replace testing live desktop behavior or live provider access.
 
 ## Standalone aurora overlay
 

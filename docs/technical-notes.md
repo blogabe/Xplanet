@@ -180,8 +180,9 @@ The CI workflow runs the full offline suite on macOS with Python 3.11 (the
 minimum) and 3.15 (a newer compatibility check). The two isolated Configurator
 UI shards run on macOS with Python 3.11. Hosted Ubuntu checks cover
 offline Wayland transactions, isolated Gio settings, documentation, style,
-and paired renderer integration. They do not establish native desktop
-behavior or a full Linux TotalMarker run. Use
+the portable data/configuration suite, synthetic Windows wallpaper checks,
+and paired renderer integration. The full macOS suite also checks the native
+presenter in isolation. These checks do not establish native desktop behavior. Use
 `PYTHONPATH=scripts:. python -m tests.run_portable` for the portable
 data/publication subset.
 
