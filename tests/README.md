@@ -21,9 +21,10 @@ explicitly preparing the isolated configurator runtime, run:
 PYTHONPATH=scripts:. .state/configurator/venv/bin/python -B -m unittest discover -s tests/configurator/ui -v
 ```
 
-GitHub runs the same UI suite in two parallel shards. Modules stay together
-and new modules go in shard 2 unless assigned to shard 1 for balance. The
-`configurator` check requires both shards to succeed. To reproduce one locally:
+GitHub runs the same UI suite in two separate steps before the full Python 3.11
+macOS suite, using one isolated environment. Modules stay together and new modules
+go in shard 2 unless assigned to shard 1 for balance. The macOS check requires
+both shards to succeed. To reproduce one locally:
 
 ```sh
 PYTHONPATH=scripts:. TZ=UTC .state/configurator/venv/bin/python -B -m tests.run_configurator_ui --shard 1

@@ -178,7 +178,8 @@ are reconstructed, and setup/start do not run the diagnostics command. See [supp
 `./scripts/xplanet.sh test` runs offline tests with mocked HTTP, saved fixtures, and stubbed system commands. Passing tests do not establish future provider availability, a Homebrew build, or desktop and scheduled-job behavior on another Mac.
 The CI workflow runs the full offline suite on macOS with Python 3.11 (the
 minimum) and 3.15 (a newer compatibility check). The two isolated Configurator
-UI shards run on macOS with Python 3.11. Hosted Ubuntu checks cover
+UI shards run as separate steps before the full Python 3.11 macOS suite, using
+one isolated environment. A final step verifies every expected outcome. Hosted Ubuntu checks cover
 offline Wayland transactions, isolated Gio settings, documentation, style,
 the portable data/configuration suite, synthetic Windows wallpaper checks,
 and paired renderer integration. The full macOS suite also checks the native
