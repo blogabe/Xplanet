@@ -268,14 +268,13 @@ def run(args: argparse.Namespace, session: CacheSession, stopped: Callable[[], b
         while not stopped():
             try:
                 frame = render(args, session)
+                if not stopped():
+                    current = session.publish(original, current, frame)
+                    print(f"Xplanet {session.label}: frame ready ({current})", flush=True)
             except RenderFailure as exc:
                 if current is None:
                     raise Refusal("initial render failed; wallpaper was not changed") from exc
                 print(f"Xplanet {session.label}: render failed; retaining last good frame", file=sys.stderr, flush=True)
-            else:
-                if not stopped():
-                    current = session.publish(original, current, frame)
-                    print(f"Xplanet {session.label}: frame ready ({current})", flush=True)
             deadline = time.monotonic() + args.interval
             while not stopped():
                 remaining = deadline - time.monotonic()
