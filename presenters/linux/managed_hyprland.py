@@ -12,15 +12,15 @@ import signal
 import stat
 import sys
 
-from gnome_wallpaper import (FRAME_NAME, MAX_BYTES, Refusal, cache_locked,
-                            new_file, private, read_regular, verify_png)
+from wayland_session import (FRAME_NAME, MAX_BYTES, Refusal, cache_locked,
+                             new_file, private, read_regular, verify_png,
+                             CacheSession, RECEIPT, absolute, interval, foreground)
 from hyprland_wallpaper import BACKENDS, FITS, Hyprland, HyprlandPicture, probe, session_lock, uri_path
-from managed_plasma import RECEIPT, Session, absolute, interval, run
 
 MAX_FRAMES = 4
 
 
-class HyprlandSession(Session):
+class HyprlandSession(CacheSession):
     """Immutable content-addressed frames; unlike Plasma, names are never recycled."""
 
     def __init__(self, backend, cache, fd):
@@ -219,20 +219,12 @@ def main() -> int:
         if backend.backend == "hyprpaper" and "," in str(args.cache):
             raise Refusal("hyprpaper IPC cannot represent a cache path containing a comma")
         owner = f"xplanet-hyprland-{backend.backend}-managed-v2\n".encode("ascii")
-        with session_lock(backend.signature), cache_locked(args.cache, owner=owner) as fd:
+        with session_lock(backend.wayland), cache_locked(args.cache, owner=owner) as fd:
             managed = HyprlandSession(backend, args.cache, fd)
             if args.verb == "restore":
                 managed.restore(explicit=True)
             else:
-                stopped = False
-
-                def stop_requested(_signo, _frame):
-                    nonlocal stopped
-                    stopped = True
-
-                for sig in (signal.SIGINT, signal.SIGTERM):
-                    signal.signal(sig, stop_requested)
-                run(args, managed, lambda: stopped)
+                foreground(args, managed)
     except (OSError, ValueError, Refusal) as exc:
         print(f"Xplanet Hyprland: {exc}", file=sys.stderr)
         return 1

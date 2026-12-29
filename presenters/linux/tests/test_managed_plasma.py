@@ -79,7 +79,7 @@ class SessionTests(unittest.TestCase):
         self.assertTrue((self.cache / RECEIPT).exists())
 
     def test_initial_failure_does_not_write(self):
-        with patch("managed_plasma.render", side_effect=RenderFailure), patch("managed_plasma.log_identity") as log:
+        with patch("wayland_session.render", side_effect=RenderFailure), patch("wayland_session.log_identity") as log:
             with self.assertRaisesRegex(Refusal, "initial render failed"):
                 run(Namespace(interval=1), self.session, lambda: False)
         log.assert_called_once()
@@ -93,11 +93,11 @@ class SessionTests(unittest.TestCase):
             self.assertEqual(self.backend.now.image, (self.cache / "frame-a.png").as_uri())
             stopped = True
             raise RenderFailure
-        with patch("managed_plasma.render", side_effect=[b"frame"]) as renderer, patch("managed_plasma.log_identity") as log:
+        with patch("wayland_session.render", side_effect=[b"frame"]) as renderer, patch("wayland_session.log_identity") as log:
             def next_turn(_delay):
                 renderer.side_effect = lambda *_: failure()
-            with patch("managed_plasma.time.sleep", side_effect=next_turn), patch(
-                "managed_plasma.time.monotonic", side_effect=[0, 0, 1, 2]
+            with patch("wayland_session.time.sleep", side_effect=next_turn), patch(
+                "wayland_session.time.monotonic", side_effect=[0, 0, 1, 2]
             ):
                 run(Namespace(interval=1), self.session, lambda: stopped)
         log.assert_called_once()

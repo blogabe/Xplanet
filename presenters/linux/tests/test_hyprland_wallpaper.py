@@ -87,7 +87,7 @@ class ProbeTests(unittest.TestCase):
                     check_instance("hyprctl", "instance", "wayland-1")
 
     def test_instance_lock_prevents_different_cache_owners(self):
-        with patch("hyprland_wallpaper.runtime_dir", return_value=self.root):
+        with patch("wayland_session.runtime_dir", return_value=self.root):
             with session_lock("instance"):
                 with self.assertRaisesRegex(Refusal, "another Xplanet"):
                     with session_lock("instance"):
@@ -267,7 +267,7 @@ class TransactionTestsMixin:
 
     def test_initial_and_later_render_failure(self):
         managed = self.managed()
-        with patch("managed_plasma.render", side_effect=RenderFailure), patch("managed_plasma.log_identity"):
+        with patch("wayland_session.render", side_effect=RenderFailure), patch("wayland_session.log_identity"):
             with self.assertRaisesRegex(Refusal, "initial render failed"):
                 run(Namespace(interval=1), managed, lambda: False)
         self.assertEqual(self.now, self.original)
@@ -278,11 +278,11 @@ class TransactionTestsMixin:
             self.assertEqual(self.now, self.cache / frame_name(png(1)))
             stopped = True
             raise RenderFailure
-        with patch("managed_plasma.render", return_value=png(1)) as renderer, patch("managed_plasma.log_identity"):
+        with patch("wayland_session.render", return_value=png(1)) as renderer, patch("wayland_session.log_identity"):
             values = iter([0, 0, 1, 2])
             clock = SimpleNamespace(monotonic=lambda: next(values),
                                     sleep=lambda _: setattr(renderer, "side_effect", fail))
-            with patch("managed_plasma.time", clock):
+            with patch("wayland_session.time", clock):
                 # Omarchy's separate settling calls use time too; stub only the bounded readiness witness here.
                 with patch.object(self.backend, "settled", side_effect=lambda **_: self.read()):
                     run(Namespace(interval=1), managed, lambda: stopped)

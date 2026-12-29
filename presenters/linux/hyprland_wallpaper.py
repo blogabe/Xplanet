@@ -23,23 +23,12 @@ import sys
 from contextlib import contextmanager, nullcontext
 from urllib.parse import unquote, urlsplit
 
-from gnome_wallpaper import Refusal, read_regular
+from wayland_session import Refusal, read_regular, command, runtime_dir, session_lock
 
 STATIC_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".jxl", ".avif"}
 TOKEN = re.compile(r"[A-Za-z0-9._-]{1,128}\Z")
 FITS = ("cover", "contain", "tile")
 BACKENDS = ("auto", "omarchy", "hyprpaper")
-
-
-def command(*argv: str) -> str:
-    try:
-        result = subprocess.run(argv, check=True, capture_output=True, timeout=5,
-                                text=True, stdin=subprocess.DEVNULL)
-    except (OSError, UnicodeError, subprocess.SubprocessError) as exc:
-        raise Refusal("wallpaper owner did not return a usable reply") from exc
-    if len(result.stdout) > 65536:
-        raise Refusal("wallpaper owner returned an oversized reply")
-    return result.stdout.rstrip("\r\n")
 
 
 def session() -> tuple[str, str]:
@@ -55,16 +44,6 @@ def session() -> tuple[str, str]:
         raise Refusal("hyprctl is required")
     check_instance(ctl, signature, wayland)
     return ctl, signature
-
-
-def runtime_dir() -> Path:
-    runtime = Path(os.environ.get("XDG_RUNTIME_DIR", ""))
-    if not runtime.is_absolute() or runtime.resolve() != runtime:
-        raise Refusal("expected a canonical private Wayland runtime directory")
-    info = runtime.stat()
-    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
-        raise Refusal("unsafe Wayland runtime directory")
-    return runtime
 
 
 def check_instance(ctl: str, signature: str, wayland: str) -> None:
@@ -218,27 +197,6 @@ def omarchy_lock():
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
             raise Refusal("Omarchy is changing its theme; do not overwrite it") from exc
-        yield
-    finally:
-        os.close(fd)
-
-
-@contextmanager
-def session_lock(signature: str):
-    # Separate cache paths must not acquire the same display simultaneously.
-    if not TOKEN.fullmatch(signature):
-        raise Refusal("invalid Hyprland instance")
-    path = runtime_dir() / f"xplanet-hyprland-{signature}.lock"
-    fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
-    try:
-        info = os.fstat(fd)
-        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
-                or stat.S_IMODE(info.st_mode) != 0o600 or info.st_nlink != 1):
-            raise Refusal("unsafe Xplanet Hyprland session lock")
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as exc:
-            raise Refusal("another Xplanet Hyprland session owns this display") from exc
         yield
     finally:
         os.close(fd)
