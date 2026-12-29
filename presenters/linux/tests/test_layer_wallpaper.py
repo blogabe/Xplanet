@@ -163,6 +163,30 @@ class LifetimeTests(unittest.TestCase):
             stop_child(child)
         self.assertTrue(child.xplanet_stderr.closed)
 
+    @unittest.skipUnless(sys.platform == "linux", "Linux swaybg child lifecycle")
+    def test_real_child_can_allocate_multimegabyte_picture_buffer(self):
+        # swaybg grows its shared-memory drawing file before attaching it.
+        # A process-wide file-size cap would kill the child during this
+        # ordinary allocation, even though its stderr is tiny.
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "picture-buffer"
+            size = 4 * 1024 * 1024
+            code = ("import sys,time; "
+                    "f=open(sys.argv[1],'wb'); f.write(b'x'*int(sys.argv[2])); "
+                    "f.flush(); f.close(); time.sleep(60)")
+            child = spawn_swaybg([sys.executable, "-c", code, str(target), str(size)])
+            try:
+                deadline = time.monotonic() + 5
+                while time.monotonic() < deadline and child.poll() is None:
+                    if target.exists() and target.stat().st_size == size:
+                        break
+                    time.sleep(.02)
+                self.assertIsNone(child.poll(), "picture buffer allocation killed the child")
+                self.assertEqual(target.stat().st_size, size)
+                self.assertIsNone(load_failure(child))
+            finally:
+                stop_child(child)
+
     @unittest.skipUnless(sys.platform == "linux", "Linux parent-death signal")
     def test_both_real_children_die_with_parent_during_handoff(self):
         script = ("from layer_wallpaper import spawn_swaybg; import sys,time;"

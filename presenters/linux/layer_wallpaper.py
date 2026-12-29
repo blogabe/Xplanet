@@ -7,7 +7,6 @@ import json
 import os
 from pathlib import Path
 import shutil
-import resource
 import signal
 import subprocess
 import tempfile
@@ -120,9 +119,6 @@ def spawn_swaybg(argv):
         # close the race where it dies before the registration.
         if prctl(1, signal.SIGKILL, 0, 0, 0) != 0 or os.getppid() != parent:
             os._exit(127)
-        # swaybg is a reader of our image, not a file producer. Limit its
-        # private diagnostic log, even if it keeps emitting after handoff.
-        resource.setrlimit(resource.RLIMIT_FSIZE, (MAX_LOG, MAX_LOG))
 
     log = tempfile.TemporaryFile(mode="w+b")
     try:
