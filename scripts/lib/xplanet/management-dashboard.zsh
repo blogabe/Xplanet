@@ -1,6 +1,10 @@
 # Read-only metadata and bounded saved-health snapshots; no live refresh.
 management_selection_facts() {
     load_helpers v2-policy
+    if [[ -e "$project_root/config/desktop.scene" || -L "$project_root/config/desktop.scene" ]]; then
+        management_selection='Xplanet 1.x scene (config/desktop.scene); start is refused'
+        return 0
+    fi
     if v2_desktop_requested; then
         if [[ -e "$project_root/config/desktop-v2.scene" || -L "$project_root/config/desktop-v2.scene" ]]; then
             management_selection='selected Xplanet 2 scene; start verifies the review'

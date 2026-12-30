@@ -30,6 +30,7 @@ renderer_diagnostics() (
             load_helpers display
             if v2_desktop_requested ||
                [[ -e "$project_root/config/xp.def" || -L "$project_root/config/xp.def" ||
+                  -e "$project_root/config/desktop.scene" || -L "$project_root/config/desktop.scene" ||
                   -e "$project_root/config/desktop-v2.scene" || -L "$project_root/config/desktop-v2.scene" ]]; then
                 desktop_command
                 renderer=$XPLANET_BIN selection=configured
