@@ -1,8 +1,10 @@
 """Removed options and settings are refused, and nothing on disk changes."""
 import os
+from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tempfile
 
 from .support import PROJECT, Sandbox
 
@@ -35,6 +37,12 @@ class RemovedOptionTests(Sandbox):
             tool = self.tools / name
             tool.write_text(f'#!/bin/sh\necho "{name} $*" >> "{self.calls}"\nexit 97\n')
             tool.chmod(0o700)
+        # The display lock lives outside the compared folder.
+        runtime = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, runtime)
+        getconf = self.tools / "getconf"
+        getconf.write_text(f'#!/bin/sh\nprintf "%s\\n" "{runtime.resolve()}"\n')
+        getconf.chmod(0o700)
         # A personal 1.6.2 setup with an applied legacy scene, and old installations.
         for name, text in {
             "checkout/config/xp.conf": "[earth]\nmap=day.png\n",
