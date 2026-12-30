@@ -3,23 +3,23 @@
 TotalMarker can draw a short lavender edge and a label for a meteor shower
 viewing zone on an Earth scene. It shows where the modeled radiant is high
 and the Sun is low, not a meteor trail, an observed count, or a local
-weather or moonlight forecast. In Xplanet 2.2.4, the shower name uses the
+weather or moonlight forecast. The shower name uses the
 scene’s label size plus its optional `[label].accent_size_offset`. For
 example, size 14 with offset 4 draws the name at 18 without enlarging
 other labels. All generated meteor shower names use the accent role without
 specifying an absolute size. Leave the offset unset for the base size.
 For authored marker rows, an explicit numeric `fontsize=` wins even if
-`fontrole=accent` appears on the same row. Use the paired
-2.2.4 renderer for these generated markers.
+`fontrole=accent` appears on the same row. These generated markers
+need renderer 2.2.4 or later.
 
 1. In your Earth scene, append `"markers/meteor"` to `[layers].markers`
    and `"arcs/meteor"` to `[layers].arcs`. Keep the other entries in
-   each list. Use the paired 2.2.4 renderer; absent generated files are
+   each list. Absent generated files are
    skipped before the first refresh or when there is no active shower.
 2. In `config/totalmarker.toml`, set `[meteor_showers]` and
    `enabled = true`. The default is off.
 3. For a live custom Earth scene on macOS, use the normal one-shot desktop
-   session. On Plasma Wayland, use the existing foreground desktop loop
+   session. On supported Wayland desktops, use the existing foreground desktop loop
    with your project Earth scene. Enabling the feature for the first time
    may require restarting the macOS session. This does not register a new
    job. Reviewed, reactive, and warm macOS sessions and scenes with replay

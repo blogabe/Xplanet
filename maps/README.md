@@ -17,6 +17,6 @@ for native configurations using that image lookup route.
 Optional textures may be used by personal native configurations; lack of a
 stock-scene reference does not make an asset disposable. In particular, Triton,
 Ariel, Umbriel, Titania and Oberon images exist in the Celestia collection even
-though the studio does not offer those bodies. See
+though the Configurator does not offer those bodies. See
 [resources and prerequisites](../docs/resources.md) for installed-package data,
 project assets and the difference between file presence and scene support.

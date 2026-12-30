@@ -436,13 +436,17 @@ A fresh install selects xplanet2. An existing 1.6.2 setup is not migrated.
                 Historical 2.2.0 tap only. From 2.2.1 use xplanet2;
                 see docs/management.md to switch an existing old keg.
 
-Interactive: review preselected features; Space toggles, Enter continues.
-Fresh installs show Xplanet capabilities with sensible defaults. PNG is required
-for macOS wallpaper. Updates preserve choices from the installed Homebrew receipt.
+Xplanet 2 uses one fixed recipe (including CSPICE); its install does not offer
+a feature menu or accept legacy formula switches.
+Legacy 1.6.2: review preselected features; Space toggles, Enter continues.
+PNG is required for macOS wallpaper. Updates preserve legacy choices from
+the installed Homebrew receipt.
 --defaults      Select formula defaults. Xplanet 2 runs noninteractive preparation
                 without any refresh, job registration or desktop start.
---keep-options  Keep the current Homebrew receipt choices without a menu.
-FORMULA OPTIONS Exact --with/--without flags from brew options blogabe/xplanet/xplanet.
+--keep-options  Skip update confirmation for Xplanet 2; keep legacy 1.6.2
+                receipt choices without a menu.
+FORMULA OPTIONS Legacy 1.6.2 only: exact --with/--without flags from
+                brew options blogabe/xplanet/xplanet.
                 These select from formula defaults, not from personal preferences.
 
 Update rebuilds when the recipe or required PNG choice changes; --keep-options
