@@ -11,7 +11,7 @@ DOC_PATH = re.compile(rb"docs/(?:[a-z0-9][a-z0-9.-]*/)*(?:README|[a-z0-9][a-z0-9
 CHANGE = re.compile(rb":(?:000000 100644 [0-9a-f]+ [0-9a-f]+ A|100644 100644 [0-9a-f]+ [0-9a-f]+ M)")
 SHA = re.compile(r"[0-9a-f]{40}")
 RELEASE_RECORD = b"docs/release-verification.md"
-FULL_JOBS = ("macos", "plasma_wallpaper", "configurator_ui", "configurator_style", "renderer_integration")
+FULL_JOBS = ("macos", "plasma_wallpaper", "configurator_style", "renderer_integration")
 
 
 def docs_only(diff):
@@ -58,7 +58,7 @@ def gate_errors(plan, results):
     """Only a successful classifier can authorize skipping full jobs."""
     if plan not in {"docs", "full"}:
         return ["No verified CI plan"]
-    expected = {"classify": "success", "docs": "success", "configurator": "success"}
+    expected = {"classify": "success", "docs": "success"}
     expected.update(dict.fromkeys(FULL_JOBS, "skipped" if plan == "docs" else "success"))
     return [
         f"{job}: expected {wanted}, got {results.get(job) or 'no result'}"
@@ -79,7 +79,7 @@ def main():
         return 0
     errors = gate_errors(os.environ.get("CI_PLAN"), {
         key: os.environ.get(f"RESULT_{key.upper()}")
-        for key in ("classify", "docs", "configurator", *FULL_JOBS)
+        for key in ("classify", "docs", *FULL_JOBS)
     })
     if errors:
         print("\n".join(errors), file=sys.stderr)

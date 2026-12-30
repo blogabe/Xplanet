@@ -118,6 +118,8 @@ class StormModelTests(Sandbox):
                              (("nhc", BASE), ("jtwc_west", BASE),
                               ("jtwc_south", earlier), ("jtwc_indian", BASE)), True)
         self.assertEqual(data.oldest_source_at, earlier)
+        self.assertEqual(render_bodies(data, StormStyle(), required_groups=REQUIRED),
+                         render_bodies(snapshot(sample_storm()), StormStyle(), required_groups=REQUIRED))
         label = render_storm(old, BASE, BASE, 3 * 86400,
                              ("Green", "Yellow", "Red"))
         self.assertTrue(label.startswith(old))

@@ -7,8 +7,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: configurator-style-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: configurator-style-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   configurator-style:
     runs-on: ubuntu-latest
@@ -22,6 +22,7 @@ jobs:
             /ruff.toml
             /scripts/configurator/
             /scripts/totalmarker/
+            /presenters/linux/
             /tests/
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
@@ -30,4 +31,4 @@ jobs:
         run: |
           python -m pip install --no-deps --only-binary=:all: --require-hashes -r scripts/configurator/requirements-lint.txt
           ruff format --config ruff.toml --check scripts/configurator tests/configurator
-          ruff check --config ruff.toml scripts/configurator scripts/totalmarker tests
+          ruff check --config ruff.toml scripts/configurator scripts/totalmarker tests presenters/linux

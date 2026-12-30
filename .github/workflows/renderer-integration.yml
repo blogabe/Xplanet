@@ -82,6 +82,22 @@ jobs:
           cargo +1.100.1 build --locked --release --features toml-runtime --manifest-path renderer/Cargo.toml
           python -B launcher/tests/v2_cross_repo_smoke.py \
             --renderer "$PWD/renderer/target/release/xplanet" --renderer-source "$PWD/renderer" --require-toml-runtime --require-replay
+      # Everywhere else Apply is pressed against a stand-in renderer.
+      - name: Press Apply in the Configurator with the real renderer
+        if: runner.os == 'macOS'
+        working-directory: launcher
+        env:
+          XPLANET_NATIVE_HANDOFF_TEST_RENDERER: ${{ github.workspace }}/renderer/target/release/xplanet
+          TZ: UTC
+          PYTHONPATH: scripts:.
+          PYTHONDONTWRITEBYTECODE: '1'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m venv "$RUNNER_TEMP/configurator"
+          "$RUNNER_TEMP/configurator/bin/python" -m pip install --require-hashes --only-binary=:all: -r scripts/configurator/requirements.txt
+          "$RUNNER_TEMP/configurator/bin/python" -B -m unittest \
+            tests.configurator.test_toml_handoff tests.configurator.ui.test_declarative_editor_ui
       # The current pin still identifies the published 2.2.4 renderer. A
       # manually dispatched candidate pair (and later upgraded pin) must also
       # pass the real macOS old/new matrix; a successful baseline smoke run

@@ -12,7 +12,7 @@ case "${1:-}" in
             '       scripts/xplanet.sh config --review-scene SOURCE_SCENE --candidate CANDIDATE_SCENE --renderer BINARY' \
             '       scripts/xplanet.sh config --preview-pack PACK.zip --renderer BINARY --destination NEW.png' \
             '       scripts/xplanet.sh config --prepare' \
-            '       scripts/xplanet.sh config --review-toml-handoff SCENE.toml --receipt NEW.json' \
+            '       scripts/xplanet.sh config --review-toml-handoff SCENE.toml --receipt NEW.json [--fixed-files]' \
             '       scripts/xplanet.sh config --select-toml-handoff RECEIPT.json --expect-selected custom_OR_REVIEW_ID' \
             '       scripts/xplanet.sh config --use-custom-toml --expect-selected REVIEW_ID' \
             '       scripts/xplanet.sh config --show-toml-selection' \

@@ -464,7 +464,7 @@ def is_offline_santa_table(value):
     return isinstance(value, dict) and value.keys() <= {"enabled"}
 
 
-def _toml_values(raw):
+def _toml_values(raw, source_names=None):
     import tomllib
     try:
         document = tomllib.loads(raw.decode("utf-8-sig"))
@@ -477,6 +477,8 @@ def _toml_values(raw):
         if key in values:
             raise ConfigError("A setting is supplied through more than one configuration name")
         values[key] = _scalar(value, canonical)
+        if source_names is not None:
+            source_names[canonical] = dotted
         if key not in SUPPORTED_KEYS:
             deferred[dotted] = value
 
@@ -1007,12 +1009,33 @@ def _validate_marker_detail_budgets(volcano, quake, storm):
 def load_bytes(fs, raw, path):
     """Parse an already captured config; path selects syntax, not another read."""
     values, deferred = {}, {}
+    names = {}
+    toml = path is not None and Path(path).suffix.lower() == ".toml"
     if path is not None:
-        if Path(path).suffix.lower() == ".toml":
-            values, deferred = _toml_values(raw)
+        if toml:
+            values, deferred = _toml_values(raw, names)
         else:
             values, deferred = _ini_values(raw)
+    try:
+        return _load_settings(fs, values, deferred, path)
+    except ConfigError as exc:
+        if not toml:
+            raise
+        # These canonical keys only come from the parser's fixed table and
+        # diagnostics; never substitute configuration values into errors.
+        canonical_names = {}
+        for dotted, key in TOML_KEYS.items():
+            if dotted not in TOML_LEGACY_DURATION_KEYS:
+                canonical_names.setdefault(key.lower(), dotted)
+        canonical_names.update({key.lower(): dotted for key, dotted in names.items()
+                                if key.lower() in SUPPORTED_KEYS})
+        message = re.sub(r"\b[A-Z][A-Za-z0-9]+\b",
+                         lambda match: canonical_names.get(match[0].lower(), match[0]),
+                         str(exc))
+        raise ConfigError(message) from None
 
+
+def _load_settings(fs, values, deferred, path):
     reader = _ConfigReader(values)
     get, number = reader.get, reader.number
     cloud = _read_cloud(reader)

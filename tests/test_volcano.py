@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from totalmarker.cli import main
 from totalmarker.config import VolcanoOptions, load
-from totalmarker.errors import ConfigError, FeedError
+from totalmarker.errors import ConfigError, FeedError, StorageError
 from totalmarker.features.volcano import run
 from totalmarker.http import Fetcher, Response
 from totalmarker.labels import legacy_time
@@ -312,6 +312,12 @@ class VolcanoProviderTests(Sandbox):
         self.assertEqual(result.outcome, "changed")
         self.assertNotEqual(self.fs.read(settings.volcano.marker), b"damaged")
         self.assertNotEqual(marker, b"damaged")
+        good = self.fs.read(settings.volcano.marker)
+        self.fs.write(settings.state, b"not-json")
+        with self.assertRaises(StorageError):
+            self.run_with(settings, cap_response(status=304), now=NOW + 3)
+        self.assertEqual(self.fs.read(settings.volcano.marker), good)
+        self.assertEqual(self.fs.read(settings.state), b"not-json")
 
     def test_pending_marker_recovery_finishes_state_and_label(self):
         settings = self.config()

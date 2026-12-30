@@ -13,9 +13,8 @@ Neither upstream work is relicensed by this project’s license.
 
 ## Bundled runtime assets
 
-The bundled textures include optional planetary maps. The original map guide,
-source archive notes, and the references below record attribution and terms. The retired guide URLs are recorded
-at the end of this page for provenance, not as current instructions.
+The bundled textures include optional planetary maps. The project's retired map
+guide, source archive notes, and the references below record attribution and terms.
 
 | Files / family | Source and credit | Terms / mapping limits |
 | --- | --- | --- |
@@ -47,16 +46,6 @@ These source archive notes provide attribution for the relevant map variants.
 - `earth-nightlights-hs.zip`: `2000_human_settlements_version1.tar` input and documented rescaling/colour processing; author not identified in that README.
 
 These are credits and source records, not a common redistribution license.
-
-## Retired guide references
-
-The original project guide is retired. These source-record URLs are retained as
-plain-text provenance references, not current navigation links or license grants:
-
-- Map-source guide: `https://blog.rajab.us/xplanet/maps/`
-- Original Perl marker workflow: `https://blog.rajab.us/xplanet/markerfiles/`
-
-Use the current primary-source links and terms above for the bundled assets.
 
 ## Solar-system folder names
 
