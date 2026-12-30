@@ -1298,19 +1298,25 @@ os.execv(git, [git, *args])
         self.change_formula()
         self.publish("advanced.txt", "new\n")
         old_head = self.git(self.root, "rev-parse", "HEAD")
-        selector = self.root / "config/desktop-v2.scene"
-        selected = "v1 " + "a" * 64 + "\n"
-        selector.write_text(selected)
         self.running.write_text(json.dumps(["101"]))
         receipt = self.receipt.read_bytes()
-        result = self.update()
-        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
-        self.assertIn("a TOML Configurator scene is selected", result.stderr)
-        self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), old_head)
-        self.assertEqual(selector.read_text(), selected)
-        self.assertEqual(self.receipt.read_bytes(), receipt)
-        self.assertFalse(self.events.exists())
-        self.assertFalse(any(call[0] == "reinstall" for call in self.brew_calls()))
+        selected = "v1 " + "a" * 64 + "\n"
+        for name, message in (
+            ("desktop-v2.scene", "a TOML Configurator scene is selected"),
+            ("desktop.scene", "config/desktop.scene selects an Xplanet 1.x scene"),
+        ):
+            with self.subTest(name=name):
+                selector = self.root / "config" / name
+                selector.write_text(selected)
+                result = self.update()
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn(message, result.stderr)
+                self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), old_head)
+                self.assertEqual(selector.read_text(), selected)
+                self.assertEqual(self.receipt.read_bytes(), receipt)
+                self.assertFalse(self.events.exists())
+                self.assertFalse(any(call[0] == "reinstall" for call in self.brew_calls()))
+                selector.unlink()
 
     def test_retired_png_option_migrates_only_when_png_is_mandatory(self):
         self.change_formula()

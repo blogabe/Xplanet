@@ -94,12 +94,19 @@ v2_desktop_requested() {
     return 1
 }
 
+# A scene selected with Xplanet 1.x is never replaced by another one silently.
+v2_refuse_old_selection() {
+    local old="$project_root/config/desktop.scene"
+    [[ ! -e "$old" && ! -L "$old" ]] ||
+        fail "config/desktop.scene selects an Xplanet 1.x scene, which this launcher cannot show. Nothing was changed. To use the current configuration instead, move that file out of config/ and keep it as a backup."
+}
+
 # Existing or ambiguous configuration always requires an explicit migration.
 v2_fresh_checkout() {
     local name
     [[ -d "$project_root/config" && ! -L "$project_root/config" &&
        "${project_root:A}" == "$project_root" ]] || return 1
-    for name in xp.conf xp.def xplanet.toml launcher.toml desktop-v2.scene; do
+    for name in xp.conf xp.def xplanet.toml launcher.toml desktop.scene desktop-v2.scene; do
         [[ ! -e "$project_root/config/$name" && ! -L "$project_root/config/$name" ]] || return 1
     done
     [[ ! -e "$project_root/.state/xplanet/renderer.path" &&
@@ -284,6 +291,7 @@ v2_desktop_command() {
     V2_CONFIGURATOR_RECOVERY=false
     V2_CONFIGURATOR_RECOVERY_REASON=""
     local selector="$project_root/config/desktop-v2.scene"
+    v2_refuse_old_selection
     v2_load_policy
     if [[ -e "$selector" || -L "$selector" ]]; then
         XPLANET_BIN=${XPLANET_BIN:A}

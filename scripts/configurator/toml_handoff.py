@@ -73,6 +73,11 @@ def current_renderer(root):
 def require_mode(root):
     if not any(os.path.lexists(root / name) for name in MODES):
         raise ValueError("This checkout has not opted into v2 TOML scenes.")
+    if os.path.lexists(root / "config/desktop.scene"):
+        raise ValueError(
+            "config/desktop.scene selects an Xplanet 1.x scene. Move that file out of config/ "
+            "and keep it as a backup, then review the TOML scene again."
+        )
 
 
 def read_record(raw):

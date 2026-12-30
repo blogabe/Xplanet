@@ -115,3 +115,8 @@ refuses before stopping the current desktop in these cases. Bare `config`
 opens a recovery draft without replacing the receipt. See [desktop
 selection recovery](configurator/declarative-scenes.md#select-a-toml-scene-for-the-desktop)
 to reopen and apply the intended scene.
+
+A checkout can still have a scene selected with Xplanet 1.x, named
+`config/desktop.scene` (without `-v2`). It blocks preview, render, desktop
+start, review and a renderer update until you move that file out of `config/`.
+Keep it as a backup; nothing else has to change.
