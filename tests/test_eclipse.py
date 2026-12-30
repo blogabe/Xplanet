@@ -102,7 +102,7 @@ class EclipseTests(Sandbox):
         self.assertNotIn(b"NASA predicted central path", marker)
         self.assertIn(b"11:30 UTC", marker)
         self.assertIn(b"# center path", arc)
-        with self.assertRaisesRegex(ConfigError, "EclipseNoticeEnabled"):
+        with self.assertRaisesRegex(ConfigError, "eclipse.notice_enabled"):
             self.config("EclipseNoticeEnabled=maybe\n")
 
     def test_notice_switch_reuses_saved_path_without_request(self):
@@ -337,7 +337,7 @@ class EclipseTests(Sandbox):
                 for _ in range(2):
                     stream = StringIO()
                     with redirect_stdout(stream):
-                        code = main(["--root", str(self.root), "--config", "config.ini",
+                        code = main(["--root", str(self.root), "--config", "config.toml",
                                      "eclipse"])
                     outputs.append((code, json.loads(stream.getvalue())))
         self.assertEqual([code for code, _ in outputs], [0, 1])

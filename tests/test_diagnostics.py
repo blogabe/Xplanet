@@ -16,7 +16,8 @@ from .test_volcano import NOW, cap_response
 class DiagnosticsTests(Sandbox):
     def setUp(self):
         super().setUp()
-        self.settings = replace(self.config('VolcanoCheckIntervalSeconds=100\n'), log=None)
+        settings = self.config()
+        self.settings = replace(settings, log=None, volcano=replace(settings.volcano, interval=100))
 
     def run_volcano(self, *responses, now=NOW):
         transport = ScriptedTransport(*responses)

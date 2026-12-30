@@ -9,7 +9,7 @@ import math
 
 from .errors import StorageError
 
-PRODUCTS = ('clouds', 'quake', 'storm', 'volcano', 'norad', 'eclipse', 'santa')
+PRODUCTS = ('clouds', 'quake', 'storm', 'volcano', 'norad', 'eclipse')
 
 
 class Attempt:

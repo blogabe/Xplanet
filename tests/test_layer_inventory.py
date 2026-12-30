@@ -237,7 +237,7 @@ class LayerInventoryTests(Sandbox):
                 "--root",
                 self.root,
                 "--config",
-                "config.ini",
+                "config.toml",
                 "--at",
                 str(NOW),
             ],

@@ -267,7 +267,6 @@ def _reject_mutable_dependencies(root, report):
             settings.norad.satellite + ".omm.csv",
             settings.eclipse.marker,
             settings.eclipse.arc,
-            settings.santa.marker,
             settings.meteor.marker,
             settings.meteor.arc,
         )

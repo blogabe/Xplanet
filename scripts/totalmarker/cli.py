@@ -67,7 +67,7 @@ def main(argv=None):
 def _main(argv=None):
     parser = argparse.ArgumentParser(prog="totalmarker")
     parser.add_argument("--root", required=True, help="Existing isolated project root")
-    parser.add_argument("--config", help="INI or TOML path within root (never rewritten)")
+    parser.add_argument("--config", help="TOML path within root (never rewritten)")
     public_commands = ("clouds", "labels", "quake", "storm", "volcano", "norad",
                        "eclipse", "meteor", "aurora", "health", "log-trim", "log-view")
     # The launcher uses setup-options internally; keep public help unchanged.
