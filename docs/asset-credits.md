@@ -48,16 +48,6 @@ These source archive notes provide attribution for the relevant map variants.
 
 These are credits and source records, not a common redistribution license.
 
-## Retired guide references
-
-The original project guide is retired. These source-record URLs are retained as
-plain-text provenance references, not current navigation links or license grants:
-
-- Map-source guide: `https://blog.rajab.us/xplanet/maps/`
-- Original Perl marker workflow: `https://blog.rajab.us/xplanet/markerfiles/`
-
-Use the current primary-source links and terms above for the bundled assets.
-
 ## Solar-system folder names
 
 `maps/solarsystem/` uses `SS-BB-name`: a two-digit system number and a
