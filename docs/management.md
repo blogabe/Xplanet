@@ -513,6 +513,47 @@ wallpaper setter deliberately, invoke the renderer directly (for example,
 equivalent on a renderer that supports it). These commands can create macOS
 wallpaper cache entries. The managed desktop no longer uses those setters.
 
+### Prepared map cache
+
+On macOS, the desktop keeps an exact copy of a large grayscale relief map at
+the size it draws, so later refreshes skip decoding the original. This needs
+renderer 2.2.5 or later and an ordinary one-shot TOML scene; reviewed,
+reactive, and warm sessions do not use it. The renderer still reads and checks
+the original map each time, so pixels do not change and an edited map is
+picked up on the next refresh.
+
+The cache is in `~/Library/Caches/xplanet/prepared-maps`. It is usually about
+15 MB with the bundled maps. It holds four maps, at most about 85.4 MiB, and
+temporary files can briefly use the same again. It is used only if that folder
+is private to you, nobody else can write to `~/Library/Caches/xplanet` or
+`~/Library/Caches`, neither is a link, and none of the three has an access
+control list (ACL) entry that allows access. Otherwise the desktop runs without
+it, and there is nothing to delete.
+
+To turn the cache off, replace the folder with an empty file. This stays in
+effect after a restart or login:
+
+```sh
+./scripts/xplanet.sh stop
+(cd ~/Library/Caches &&
+  [ "$(pwd -P)" = "$(cd ~ && pwd -P)/Library/Caches" ] &&
+  mkdir -p xplanet && cd xplanet &&
+  [ "$(pwd -P)" = "$(cd ~ && pwd -P)/Library/Caches/xplanet" ] &&
+  rm -rf prepared-maps && touch prepared-maps) || echo "Not changed: check that folder"
+./scripts/xplanet.sh start
+```
+
+To turn it back on, or to clear it, stop the desktop first so that no renderer
+is using it. Both sets of commands change nothing if a parent folder is a link:
+
+```sh
+./scripts/xplanet.sh stop
+(cd ~/Library/Caches/xplanet &&
+  [ "$(pwd -P)" = "$(cd ~ && pwd -P)/Library/Caches/xplanet" ] &&
+  rm -rf prepared-maps) || echo "Not changed: check that folder"
+./scripts/xplanet.sh start
+```
+
 ## Renderer troubleshooting
 
 For suspected build/support problems, use `scripts/xplanet.sh diagnostics` explicitly;
