@@ -1,4 +1,7 @@
 # Native, data-only launcher policy.
+# The last guide on changing packages. It also covers the one retired after 2.2.0.
+V2_SWITCH_ADVICE='To change to the current xplanet2 formula and keep the old package for rollback, follow the 2.2.4 guide: https://github.com/blogabe/Xplanet/blob/fd76645a100531db1eb74dafb0db18d9a545b8a1/docs/management.md#switch-homebrew-variants'
+
 v2_executable_path() {
     [[ "$1" == /* && "$1" != *[[:cntrl:]]* && -f "$1" && -x "$1" ]]
 }
@@ -97,12 +100,19 @@ v2_require_configuration() {
         fail "no Xplanet 2 configuration in this checkout; run scripts/xplanet.sh install, or copy config/xplanet.example.toml to config/xplanet.toml and run setup"
 }
 
+# A scene selected with Xplanet 1.x is never replaced by another one silently.
+v2_refuse_old_selection() {
+    local old="$project_root/config/desktop.scene"
+    [[ ! -e "$old" && ! -L "$old" ]] ||
+        fail "config/desktop.scene selects an Xplanet 1.x scene, which this launcher cannot show. Nothing was changed. To use the current configuration instead, move that file out of config/ and keep it as a backup."
+}
+
 # Existing or ambiguous configuration is never replaced.
 v2_fresh_checkout() {
     local name
     [[ -d "$project_root/config" && ! -L "$project_root/config" &&
        "${project_root:A}" == "$project_root" ]] || return 1
-    for name in xplanet.toml launcher.toml desktop-v2.scene; do
+    for name in xp.conf xp.def xplanet.toml launcher.toml desktop.scene desktop-v2.scene; do
         [[ ! -e "$project_root/config/$name" && ! -L "$project_root/config/$name" ]] || return 1
     done
     [[ ! -e "$project_root/.state/xplanet/renderer.path" &&
@@ -272,6 +282,7 @@ v2_desktop_command() {
     V2_CONFIGURATOR_RECOVERY=false
     V2_CONFIGURATOR_RECOVERY_REASON=""
     local selector="$project_root/config/desktop-v2.scene"
+    v2_refuse_old_selection
     v2_load_policy
     if [[ -e "$selector" || -L "$selector" ]]; then
         XPLANET_BIN=${XPLANET_BIN:A}

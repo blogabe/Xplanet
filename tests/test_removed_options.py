@@ -94,11 +94,41 @@ class RemovedOptionTests(Sandbox):
                      self.checkout, flag, *value], "unrecognized arguments: " + flag)
         self.assert_refused([launcher, "setup", "--check-handoff", "config/handoffs/old"])
 
+    def test_old_scene_selection_is_refused_and_kept(self):
+        launcher = self.checkout / "scripts/xplanet.sh"
+        selector = self.checkout / "config/desktop.scene"
+        (self.checkout / "config/xplanet.toml").write_text("schema_version = 1\n")
+        review = ("--review-toml-handoff", "config/xplanet.toml", "--receipt", "new.json")
+        for kind in ("file", "link", "broken link"):
+            if kind != "file":
+                selector.unlink()
+                selector.symlink_to("handoffs/old/scene.conf" if kind == "link" else "missing")
+            for command in (("preview",), ("render",), ("start",), ("restart",),
+                            ("--v2-configurator-context",), ("config", *review)):
+                with self.subTest(kind=kind):
+                    self.assert_refused([launcher, *command], "config/desktop.scene selects")
+
+    def test_old_scene_selection_is_not_a_fresh_checkout(self):
+        config = self.checkout / "config"
+        for name in ("xp.conf", "xp.def"):
+            (config / name).unlink()
+        (self.checkout / ".state/xplanet/renderer.path").unlink()
+        for target in (None, "missing"):
+            if target:
+                (config / "desktop.scene").unlink()
+                (config / "desktop.scene").symlink_to(target)
+            self.assert_refused([self.checkout / "scripts/xplanet.sh", "install", "--homebrew-v2",
+                                 "--defaults"], "before")
+
     def test_checkout_with_only_a_legacy_configuration(self):
         launcher = self.checkout / "scripts/xplanet.sh"
         for command in (("preview",), ("render",), ("start",), ("restart",), ("earth",),
                         ("update",), ("update", "--keep-options")):
             self.assert_refused([launcher, *command], NO_CONFIGURATION)
+        # Without a scene selection or renderer it is still not a fresh checkout.
+        (self.checkout / "config/desktop.scene").unlink()
+        (self.checkout / ".state/xplanet/renderer.path").unlink()
+        self.assert_refused([launcher, "install", "--defaults"], "earlier configuration")
 
     def test_old_totalmarker_settings(self):
         config = self.checkout / "config/totalmarker.toml"

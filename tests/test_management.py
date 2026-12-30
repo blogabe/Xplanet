@@ -814,6 +814,16 @@ class ManagementTests(Sandbox):
         self.assertRegex(output,r'Running scene +\[\?\] Not identified')
         self.assertNotIn('Dashboard pending',output)
 
+    def test_old_scene_selection_is_named_on_the_dashboard(self):
+        (self.root/'config').mkdir()
+        (self.root/'config/desktop.scene').symlink_to('missing')
+        before=self.snapshot()
+        code,output=self.terminal('q\n')
+        self.assertEqual(code,0,output)
+        self.assertRegex(output,r'Next start +Xplanet 1\.x scene \(config/desktop\.scene\); start is refused')
+        self.assertEqual(before,self.snapshot())
+        self.assertEqual(self.calls(),[])
+
     def test_malformed_health_records_never_become_successful_snapshot(self):
         (self.root/'config/totalmarker.toml').write_text('')
         for status in (0,1,2):

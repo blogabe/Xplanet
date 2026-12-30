@@ -14,7 +14,7 @@ update_xplanet() {
         brew_query=$(command -v brew) ||
             fail "use update --homebrew-v2 with the matching Homebrew installation"
         v2_homebrew_bound "$brew_query" ||
-            fail "the saved renderer is not the installed xplanet2 formula; use update --homebrew-v2 explicitly"
+            fail "the saved renderer is not the installed xplanet2 formula, and nothing was changed. If none is saved yet, use update --homebrew-v2. $V2_SWITCH_ADVICE"
     fi
     local package_file="${package_formula:t}.rb"
     update_git_dir=$(git -C "$project_root" rev-parse --absolute-git-dir) ||
@@ -273,6 +273,7 @@ advance_update_repository() {
 guard_update_scene_selection() {
     local toml_selector="$project_root/config/desktop-v2.scene"
     retained_keg='' retained_digest=''
+    v2_refuse_old_selection
     if [[ -e "$toml_selector" || -L "$toml_selector" ]]; then
         plan_retained_keg ||
             fail "a TOML Configurator scene is selected, and this update cannot keep the renderer it was reviewed with: $REPLY. The selection, launcher, and renderer were not changed. See Homebrew updates with a selected scene in docs/management.md."

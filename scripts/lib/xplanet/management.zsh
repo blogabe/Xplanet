@@ -36,7 +36,7 @@ management_prerequisites() {
         return $?
     fi
     if ! v2_fresh_checkout; then
-        print -- "A saved scene selection or renderer exists without config/launcher.toml or config/xplanet.toml. Restore one of them, then return."
+        print -- "An earlier configuration, scene selection or renderer exists without config/launcher.toml or config/xplanet.toml. Restore one of those files, or move the earlier files out of the checkout, then return."
         management_set_result unavailable "The configuration is incomplete."
         return 1
     fi
