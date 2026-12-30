@@ -136,16 +136,20 @@ def selection_id(raw):
 
 def receipt_summary(value):
     if value["schema"] == 4:
-        return "Native static review: exact dependency bytes are bound and checked."
+        return (
+            "Fixed-file review: every file the scene uses is checked. "
+            "If one changes, the desktop needs a new review."
+        )
     return (
-        "Legacy review: scene, renderer and declared kernels only; other asset bytes are not bound."
+        "The scene, renderer and SPICE kernels are checked. Maps, markers and other files "
+        "stay live: later changes appear without a new review and are not checked."
     )
 
 
 def native(operation, root, binary, *args, raw=None, protocol=None):
-    # Old launchers keep v1 review/verify with legacy receipts. New launchers
-    # explicitly negotiate v2 for new static reviews, and route by the exact
-    # receipt schema for verification (never downgrade a stale schema-4 receipt).
+    # Apply uses v1, whose map and data files stay live. Only an explicit
+    # fixed-file review uses v2. Verification follows the exact receipt schema
+    # and never downgrades a stale schema-4 receipt.
     if protocol is None:
         receipt = raw
         if operation == "verify" and receipt is None:
@@ -180,9 +184,6 @@ def verify(root, raw, binary):
 def _maybe_static_inspector(binary):
     from .binary_diagnostics import probe
 
-    # Legacy reviews keep the existing native contract, including satellite
-    # scenes and changing assets. A failed probe is a clearly marked legacy
-    # review, never static certification.
     capabilities = asyncio.run(probe(binary, machine_only=True))
     if capabilities is not None and HANDOFF_CAPABILITY in capabilities.scene_features:
         if NATIVE_DEPENDENCIES not in capabilities.scene_features:
@@ -302,12 +303,22 @@ def _static_report(inspector, root, scene, source, source_identity, value=None):
     return report
 
 
-async def build_review(root, scene):
+async def build_review(root, scene, *, fixed_files=False):
+    """Review a scene for the desktop; its map and data files stay live by default.
+
+    ``fixed_files`` binds every dependency instead, and refuses changing files.
+    """
+
     def review():
         binary = current_renderer(root)
         source, source_identity = read_file(scene, 1024 * 1024)
         capability_identity = check_local_renderer(source, scene, binary)
-        inspector = _maybe_static_inspector(binary)
+        inspector = _maybe_static_inspector(binary) if fixed_files else None
+        if fixed_files and inspector is None:
+            raise ValueError(
+                "The selected renderer cannot make a fixed-file review. "
+                "Review without --fixed-files, or select a newer renderer."
+            )
         if inspector is None:
             capability_identity = check_local_renderer(source, scene, binary, root=root)
         before = (
@@ -487,10 +498,17 @@ def main():
     commands.add_argument("--use-custom-toml", action="store_true")
     commands.add_argument("--show-toml-selection", action="store_true")
     parser.add_argument("--receipt", type=Path, metavar="NEW.json")
+    parser.add_argument(
+        "--fixed-files",
+        action="store_true",
+        help="also bind every map and data file, and refuse files that change",
+    )
     parser.add_argument("--expect-selected", metavar="custom_OR_REVIEW_ID")
     args = parser.parse_args()
     if bool(args.receipt) != bool(args.review_toml_handoff):
         parser.error("Review requires --receipt NEW.json; other commands do not accept it.")
+    if args.fixed_files and not args.review_toml_handoff:
+        parser.error("--fixed-files is only for --review-toml-handoff.")
     if bool(args.expect_selected) != bool(args.select_toml_handoff or args.use_custom_toml):
         parser.error("Changing the selection requires --expect-selected custom or the current ID.")
     try:
@@ -500,7 +518,7 @@ def main():
         if args.review_toml_handoff:
             require_mode(root)
             scene = scene_path(root, args.review_toml_handoff.absolute())
-            receipt = asyncio.run(build_review(root, scene))
+            receipt = asyncio.run(build_review(root, scene, fixed_files=args.fixed_files))
             export(args.receipt.absolute(), receipt)
             print(
                 f"TOML review {selection_id(receipt)}: {scene.relative_to(root)}. Nothing selected."

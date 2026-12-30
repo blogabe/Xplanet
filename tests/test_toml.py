@@ -17,6 +17,18 @@ class TomlConfigurationTests(Sandbox):
         (self.root / name).write_text(text)
         return load(self.fs, name)
 
+    def test_range_and_provider_diagnostics_name_supplied_toml_keys(self):
+        for body, key, legacy in (
+            ('[volcano]\nprovider="unknown"', 'volcano.provider', 'VolcanoProvider'),
+            ('[cloud]\ncheck_interval_minutes=-1', 'cloud.check_interval_minutes', 'CloudCheckIntervalSeconds'),
+            ('[labels]\nwarning_quake_seconds=-1', 'labels.warning_quake_seconds', 'LabelWarningQuake'),
+            ('[quake]\nimage_transparent="bad"', 'quake.image_transparent', 'QuakeImageTransparent'),
+        ):
+            with self.subTest(key=key), self.assertRaises(ConfigError) as error:
+                self.toml(body)
+            self.assertIn(key, str(error.exception))
+            self.assertNotIn(legacy, str(error.exception))
+
     def test_blank_xeric_credentials_validate_but_cannot_fetch(self):
         settings = self.toml("""
 [cloud]

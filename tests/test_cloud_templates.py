@@ -140,7 +140,7 @@ class CloudTemplateTests(Sandbox):
 
     def test_zero_resolution_allows_literals_but_not_resolution_templates(self):
         text = self.example().replace("resolution = 4096", "resolution = 0", 1)
-        with self.assertRaisesRegex(ConfigError, "positive CloudResolution"):
+        with self.assertRaisesRegex(ConfigError, r"positive cloud\.resolution"):
             self.load_text(text)
         text = text.replace("clouds-{resolution}.jpg", "literal.jpg")
         settings = self.load_text(text)

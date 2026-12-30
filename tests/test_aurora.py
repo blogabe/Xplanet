@@ -129,6 +129,13 @@ class AuroraTests(unittest.TestCase):
             self.refresh(prepare=True)
         self.assertEqual(current.read_text(), 'leave me alone')
         self.fetcher.fetch.assert_not_called()
+        current.unlink()
+        current.symlink_to('../aurora/night-current')
+        cycle = load_bytes(self.fs, b'[aurora]\nenabled=true\nbase_night_map=".state/totalmarker/aurora/night-current"\n', 'config/a.toml')
+        with self.assertRaises(StorageError):
+            self.refresh(settings=cycle, prepare=True)
+        self.assertTrue(current.is_symlink())
+        self.fetcher.fetch.assert_not_called()
 
     def test_existing_config_without_aurora_is_off(self):
         settings = load_bytes(self.fs, b'', 'a.toml')
