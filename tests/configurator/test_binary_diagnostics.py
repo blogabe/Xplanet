@@ -4,11 +4,12 @@ import base64, contextlib, io, json, os, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
 from unittest.mock import patch
 from configurator import binary_diagnostics as diagnostic
-from configurator.model import ROOT
 from configurator.resources import safe
 from tests.support import copy_launcher
 
 REPORT = "Xplanet 1.3.1\nCompiled with support for:\n\tPNG\n\tJPEG\n"
+
+ROOT = Path(__file__).resolve().parents[2]
 
 
 class BinaryDiagnosticTests(unittest.IsolatedAsyncioTestCase):

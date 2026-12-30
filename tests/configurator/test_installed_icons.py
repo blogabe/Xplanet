@@ -13,7 +13,6 @@ from unittest.mock import patch
 import zlib
 
 from configurator import installed_icons as icons
-from configurator.astronomy_capture import normalize_icon
 from tests.support import PROJECT
 
 
@@ -86,7 +85,8 @@ class InstalledIconTests(unittest.TestCase):
             receipt = json.loads(raw)
             self.assertEqual(receipt["sha256"], hashlib.sha256(png()).hexdigest())
             self.assertEqual(
-                receipt["normalized_sha256"], hashlib.sha256(normalize_icon(png())).hexdigest()
+                receipt["normalized_sha256"],
+                hashlib.sha256(icons.normalize_icon(png())).hexdigest(),
             )
             self.assertNotEqual(receipt["sha256"], receipt["normalized_sha256"])
             self.assertEqual(

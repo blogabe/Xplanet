@@ -4,7 +4,6 @@ import hashlib, json, struct, tempfile, zlib
 
 from pathlib import Path
 
-from configurator.model import ROOT
 
 from configurator.observation_capture import capture_existing
 
@@ -13,6 +12,8 @@ from totalmarker.quake_geojson import render_marker as quake_marker
 from totalmarker.volcano_cap import render_marker as volcano_marker
 
 from totalmarker.storm_model import render_marker as storm_marker, render_arc
+
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def icon():

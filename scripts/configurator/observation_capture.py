@@ -1,8 +1,8 @@
 """Frozen, validated existing TotalMarker observations; no producer or source writes."""
 
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-import hashlib, json, math, os, re, shlex, struct, time, zlib
+from datetime import datetime
+import hashlib, json, math, re, shlex, struct, time, zlib
 from pathlib import Path
 
 from totalmarker.config import load_bytes
@@ -400,46 +400,6 @@ class FrozenObservations:
         )
 
 
-def describe(frozen):
-    return describe_metadata(frozen.metadata)
-
-
-def describe_metadata(meta):
-    def when(value):
-        return (
-            "unknown"
-            if value is None
-            else datetime.fromtimestamp(value, timezone.utc).strftime("%Y-%m-%d %H:%M:%SZ")
-        )
-
-    lines = [
-        "Frozen observations captured "
-        + when(meta["captured_at"])
-        + ". Provider access was not checked."
-    ]
-    for product, facts in meta["products"].items():
-        lines.append(
-            f"{product}: freshness {observational_freshness(product, facts, time.time())}; source {when(facts['source_at'])}; success {when(facts['successful_at'])}; publication {when(facts['published_at'])}; outcome {facts['last_outcome'] or 'unknown'}."
-        )
-        if product == "volcano":
-            lines.append(
-                "Reporting period "
-                + str(facts["report_period_start"] or "unknown")
-                + " to "
-                + str(facts["report_period_end"] or "unknown")
-                + "; coverage ends "
-                + when(facts["coverage_end_at"])
-                + "."
-            )
-        if product == "storm":
-            lines.append(
-                "Source validity ends "
-                + when(facts["source_valid_until_at"])
-                + "; forecast arcs are captured producer output, not observations at a selected historical/future time."
-            )
-    return "\n".join(lines)
-
-
 def capture_existing(root, products, config="config/totalmarker.toml", *, now=None):
     products = tuple(products)
     if not products or len(set(products)) != len(products) or not set(products) <= set(PRODUCTS):
@@ -531,34 +491,3 @@ def capture_existing(root, products, config="config/totalmarker.toml", *, now=No
             raise CaptureError(
                 "Saved observation paths/configuration/state cannot be inspected safely; nothing was changed."
             ) from None
-
-
-def main():
-    import argparse
-
-    parser = argparse.ArgumentParser(description="Internal read-only observation capture worker")
-    parser.add_argument("--root", required=True)
-    parser.add_argument("--config", required=True)
-    parser.add_argument("--products", required=True)
-    parser.add_argument("--output", required=True, type=Path)
-    args = parser.parse_args()
-    try:
-        target = args.output
-        if not target.is_dir() or target != target.resolve() or any(target.iterdir()):
-            raise CaptureError("Capture output must be an empty private workspace.")
-        frozen = capture_existing(args.root, args.products.split(","), args.config)
-        for name, data in frozen.files().items():
-            fd = os.open(target / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-            with os.fdopen(fd, "wb") as stream:
-                stream.write(data)
-        return 0
-    except CaptureError as exc:
-        print(str(exc))
-        return 1
-    except Exception:
-        print("Observation capture failed; source data was not changed.")
-        return 1
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

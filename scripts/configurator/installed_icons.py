@@ -14,10 +14,11 @@ from pathlib import Path
 import stat
 import sys
 
-from .astronomy_capture import ICON_LIMIT, normalize_icon
 from .fileio import fingerprint, native_error
+from .png import normalize_png
 
 ICONS = ("iss", "hubble", "shuttle")
+ICON_LIMIT = 1024 * 1024
 README_LIMIT = 64 * 1024
 
 
@@ -31,6 +32,21 @@ def identity(info):
 
 class IconImportError(ValueError):
     pass
+
+
+def normalize_icon(raw):
+    try:
+        return normalize_png(
+            raw,
+            byte_limit=ICON_LIMIT,
+            dimension=512,
+            pixels_limit=512 * 512,
+            decode_limit=3 * 1024 * 1024,
+        )
+    except ValueError as exc:
+        raise IconImportError(
+            "NORAD icon must be a valid bounded noninterlaced PNG (1 MiB, 512×512 maximum)."
+        ) from exc
 
 
 class Directory:
