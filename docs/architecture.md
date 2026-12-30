@@ -117,10 +117,13 @@ Background Task Management recognize a terminal-registered job. Public start
 selects the current map on the custom configuration path even when the job is already running;
 a selected desktop revision retains its reviewed seasonal map. Stop first removes
 the desktop job, then stops current-user processes named `xplanet` or by the
-trusted configured renderer; restart uses that same stop before start. Historical
-scene revisions do not authorize arbitrary process names. Start/restart success confirms launchd accepted
-the request; rendering and wallpaper updates happen asynchronously. No
-process-identity database or native ABI is used.
+trusted configured renderer. Restart of a running v2 desktop starts its replacement
+in a second launchd slot and retires the old job once every selected display has a
+frame; without one to hand off, it stops and then starts. Historical
+scene revisions do not authorize arbitrary process names. Start succeeds once launchd accepts
+the request; rendering and wallpaper updates happen asynchronously. A v2 handoff
+instead succeeds only after the replacement's complete first frame batch; if that
+fails, the old desktop is left running. No process-identity database or native ABI is used.
 
 Setup validates on-disk plists with plutil and leaves registered labels alone.
 Loaded settings are explicitly unverified; presence is not configuration equality.
@@ -181,7 +184,7 @@ probes; lifecycle never imports this code. See [diagnostic boundaries](configura
 
 `lib/xplanet/lifecycle.zsh` supplies a per-user native advisory lock for the public
 Start/Stop/Restart operations. The foreground renderer does not hold it; Restart
-keeps the lock across its stop/start pair. Runtime files are private and local,
+keeps the lock across the whole handoff or stop/start pair. Runtime files are private and local,
 shared across checkouts, and persistent lock files are not deleted on release.
 
 Desktop plist preparation validates the complete generated schema, owner, real

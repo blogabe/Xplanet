@@ -202,7 +202,7 @@ sys.exit(1)
         self.addCleanup(patcher.stop)
 
     async def test_schema4_static_receipt_binds_selector_companion_and_icon(self):
-        raw = await toml_handoff.build_review(self.root, self.scene)
+        raw = await toml_handoff.build_review(self.root, self.scene, fixed_files=True)
         value = toml_handoff.read_record(raw)
         self.assertEqual(value["schema"], 4)
         self.assertEqual(value["dependencies"]["count"], 3)
@@ -214,7 +214,7 @@ sys.exit(1)
             toml_handoff.switch(self.root, raw, "custom")
         self.assertFalse(self.selector.exists())
         path.write_bytes(old)
-        fresh = await toml_handoff.build_review(self.root, self.scene)
+        fresh = await toml_handoff.build_review(self.root, self.scene, fixed_files=True)
         toml_handoff.switch(self.root, fresh, "custom")
         self.assertEqual(self.selector.read_bytes(), fresh)
         (self.root / "images/sat.png").write_bytes(b"changed icon")
@@ -227,7 +227,7 @@ sys.exit(1)
             "review", self.root, self.binary, "config/candidate.toml", protocol=1
         )
         self.assertEqual(toml_handoff.read_record(legacy)["schema"], 3)
-        self.assertIn("not bound", toml_handoff.receipt_summary(toml_handoff.read_record(legacy)))
+        self.assertIn("stay live", toml_handoff.receipt_summary(toml_handoff.read_record(legacy)))
         with self.assertRaisesRegex(ValueError, "Stale TOML"):
             toml_handoff.native("verify-review", self.root, self.binary, raw=legacy, protocol=2)
         toml_handoff.switch(self.root, legacy, "custom")
@@ -237,18 +237,46 @@ sys.exit(1)
         self.assertEqual(
             toml_handoff.native("verify", self.root, self.binary), (str(self.scene) + "\n").encode()
         )
-        static = await toml_handoff.build_review(self.root, self.scene)
+        static = await toml_handoff.build_review(self.root, self.scene, fixed_files=True)
         self.assertEqual(toml_handoff.read_record(static)["schema"], 4)
         with self.assertRaisesRegex(ValueError, "Stale TOML"):
             toml_handoff.native("verify-review", self.root, self.binary, raw=static, protocol=1)
 
-    async def test_missing_handoff_capability_is_disclosed_legacy_not_static(self):
+    async def test_apply_accepts_changing_files_and_keeps_them_live(self):
+        (self.root / "config/totalmarker.toml").write_text('[quake]\noutput="markers/mine"\n')
+        (self.root / "images/month.png").write_bytes(b"november")
+        (self.root / "images/earth.png").symlink_to("month.png")
+        with TemporaryDirectory() as outside:
+            shared = Path(outside).resolve() / "shared"
+            shared.write_text('1 2 ""\n')
+            (self.root / "markers/shared").symlink_to(shared)
+            paths = ["markers/mine", "markers/quake", "markers/shared", "images/earth.png"]
+            for name in ("mine", "quake"):
+                (self.root / "markers" / name).write_text('1 2 ""\n')
+            self.scene.write_text(BASE + "\n[layers]\nmarkers=" + json.dumps(paths[:3]) + "\n")
+            raw = await toml_handoff.build_review(self.root, self.scene)
+            value = toml_handoff.read_record(raw)
+            self.assertEqual(value["schema"], 3)
+            self.assertIn("not checked", toml_handoff.receipt_summary(value))
+            toml_handoff.switch(self.root, raw, "custom")
+            for path in paths:
+                (self.root / path).write_text('3 4 ""\n')
+            self.assertEqual(
+                toml_handoff.native("verify", self.root, self.binary),
+                (str(self.scene) + "\n").encode(),
+            )
+            self.scene.write_text(self.scene.read_text() + "# edited\n")
+            with self.assertRaisesRegex(ValueError, "Stale TOML"):
+                toml_handoff.native("verify", self.root, self.binary)
+
+    async def test_missing_handoff_capability_refuses_only_a_fixed_file_review(self):
         self.binary.write_text(
             self.binary.read_text().replace("handoff.native_dependencies.v2", "unknown.future.id")
         )
         raw = await toml_handoff.build_review(self.root, self.scene)
         self.assertEqual(toml_handoff.read_record(raw)["schema"], 3)
-        self.assertIn("Legacy review", toml_handoff.receipt_summary(toml_handoff.read_record(raw)))
+        with self.assertRaisesRegex(ValueError, "cannot make a fixed-file review"):
+            await toml_handoff.build_review(self.root, self.scene, fixed_files=True)
         toml_handoff.switch(self.root, raw, "custom")
         self.assertEqual(self.selector.read_bytes(), raw)
 
@@ -263,7 +291,7 @@ sys.exit(1)
         with self.assertRaisesRegex(
             ValueError, "configured TotalMarker output.*markers/custom-producer"
         ):
-            await toml_handoff.build_review(self.root, self.scene)
+            await toml_handoff.build_review(self.root, self.scene, fixed_files=True)
         self.assertFalse(self.selector.exists())
         with self.assertRaisesRegex(ValueError, "managed map alias"):
             toml_handoff._reject_mutable_dependencies(
@@ -328,14 +356,14 @@ sys.exit(1)
         archived.write_text('1 2 ""\n')
         self.scene.write_text(BASE + '\n[layers]\nmarkers=["archives/fixed.txt"]\n')
         self.assertEqual(
-            toml_handoff.read_record(await toml_handoff.build_review(self.root, self.scene))[
-                "schema"
-            ],
+            toml_handoff.read_record(
+                await toml_handoff.build_review(self.root, self.scene, fixed_files=True)
+            )["schema"],
             4,
         )
 
     async def test_post_publication_verification_failure_reports_uncertain(self):
-        raw = await toml_handoff.build_review(self.root, self.scene)
+        raw = await toml_handoff.build_review(self.root, self.scene, fixed_files=True)
         original = toml_handoff.native
 
         def fail(root_operation, *args, **kwargs):
@@ -509,7 +537,7 @@ class NativeTomlHandoffTests(unittest.TestCase):
         first = self.review(self.receipt)
         self.assertEqual(toml_handoff.read_record(self.receipt.read_bytes())["schema"], 2)
         out = self.choose(self.receipt, "custom")
-        self.assertIn("not bound", out)
+        self.assertIn("stay live", out)
         self.assertEqual(self.selector.read_bytes(), self.receipt.read_bytes())
         self.assertIn(first, self.call("config", "--show-toml-selection"))
         self.call("render")
