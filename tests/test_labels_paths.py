@@ -136,6 +136,29 @@ class ImageAndPathTests(Sandbox):
         self.assertEqual(sentinel.read_bytes(), b"untouched fixture")
         self.assertFalse((outside / "new.jpg").exists())
 
+    def test_resolve_refuses_parent_traversal_even_when_normalized_inside(self):
+        allowed = self.root / "images" / "existing"
+        allowed.parent.mkdir(exist_ok=True)
+        allowed.write_bytes(b"protected")
+        self.assertEqual(self.fs.resolve("images/existing", write=True), allowed)
+        with self.assertRaisesRegex(StorageError, "Parent traversal is not allowed"):
+            self.fs.resolve("images/unused/../existing", write=True)
+        self.assertEqual(allowed.read_bytes(), b"protected")
+
+    def test_resolve_refuses_absolute_escape_and_runtime_alias_escape(self):
+        outside = self.base / "outside-private"
+        outside.mkdir()
+        sentinel = outside / "sentinel"
+        sentinel.write_bytes(b"untouched")
+        with self.assertRaisesRegex(StorageError, "Path escapes the project root"):
+            self.fs.resolve(sentinel)
+        (self.root / "images").mkdir(exist_ok=True)
+        (self.root / "images" / "outside").symlink_to(outside, target_is_directory=True)
+        with self.assertRaisesRegex(StorageError, "Symlink target escapes the project root"):
+            self.fs.resolve("images/outside/sentinel", write=True)
+        self.assertEqual(sentinel.read_bytes(), b"untouched")
+
+
     def test_symlink_loop_and_protected_reference(self):
         (self.root / "loop").symlink_to("loop")
         with self.assertRaises(StorageError):

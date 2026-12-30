@@ -5,9 +5,9 @@ import Darwin
 enum DisplayPlanChecks {
     static func main() throws {
         var count = 0
-        func check(_ result: @autoclosure () -> Bool, _ message: String, line: UInt = #line) {
+        func check(_ result: Bool, _ message: String, line: UInt = #line) {
             count += 1
-            precondition(result(), "Line \(line): \(message)")
+            precondition(result, "Line \(line): \(message)")
         }
         let runtime = NSTemporaryDirectory()
         let canonical = realpath(runtime, nil)!

@@ -44,7 +44,10 @@ def main():
     shard = parser.parse_args().shard
     suite = discover_shards()[shard - 1]
     print(f'Configurator UI shard {shard}/2: {suite.countTestCases()} tests', flush=True)
-    return not unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful()
+    result = unittest.TextTestRunner(verbosity=2).run(suite)
+    if result.skipped:
+        print("Unexpected Configurator UI skips:", result.skipped)
+    return not result.wasSuccessful() or bool(result.skipped)
 
 
 if __name__ == '__main__':

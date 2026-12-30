@@ -120,7 +120,7 @@ if not os.environ.get("NO_INSTALLER"):
     def test_real_local_clone_checks_out_requested_branch_and_configures_upstream(self):
         real_git = shutil.which("git")
         origin = self.base / "origin"
-        subprocess.run([real_git, "init", "-b", "feature/bootstrap-install", str(origin)],
+        subprocess.run([real_git, "init", "-b", "feature/your-branch", str(origin)],
                        check=True, capture_output=True)
         (origin / "scripts").mkdir()
         shutil.copy2(self.installer, origin / "scripts/xplanet.sh")
@@ -135,12 +135,12 @@ if args[0] == "clone": args[-2] = {str(origin)!r}
 raise SystemExit(subprocess.call(
         [{real_git!r}, *args], env={{**os.environ, "TMPDIR": {str(self.git_tmp)!r}}}))
 ''')
-        result = self.run_bootstrap(XPLANET_BOOTSTRAP_REF="feature/bootstrap-install")
+        result = self.run_bootstrap(XPLANET_BOOTSTRAP_REF="feature/your-branch")
         self.assertEqual(result.returncode, 0, result.stderr)
         checkout = self.home / ".xplanet"
         upstream = subprocess.check_output(
             [real_git, "-C", str(checkout), "rev-parse", "--abbrev-ref", "@{upstream}"], text=True)
-        self.assertEqual(upstream.strip(), "origin/feature/bootstrap-install")
+        self.assertEqual(upstream.strip(), "origin/feature/your-branch")
         self.assertEqual((self.home / "install-answer").read_text(), "interactive answer\n")
 
     def documented_commands(self):
@@ -169,9 +169,17 @@ raise SystemExit(subprocess.call(
                                 env=self.env, input="branch answer\n", text=True,
                                 capture_output=True, timeout=10)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("/feature/bootstrap-install/scripts/xp-bootstrap.sh", [call for call in self.calls() if call[0] == "curl"][0][-1])
-        self.assertIn("feature/bootstrap-install", self.calls()[-1])
+        self.assertIn("/feature/your-branch/scripts/xp-bootstrap.sh", [call for call in self.calls() if call[0] == "curl"][0][-1])
+        self.assertIn("feature/your-branch", self.calls()[-1])
         self.assertEqual((self.home / "install-answer").read_text(), "branch answer\n")
+
+    def test_legacy_bootstrap_from_main_refuses_before_download_or_clone(self):
+        result = self.run_bootstrap("bootstrap", "--legacy-1.6")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("main no longer contains legacy templates", result.stderr)
+        self.assertEqual(self.calls(), [])
+        self.assertFalse((self.home / ".xplanet").exists())
+
 
     def test_failed_entry_download_in_documented_command_never_executes(self):
         # curl writes a complete entry point before failing, as a stronger case

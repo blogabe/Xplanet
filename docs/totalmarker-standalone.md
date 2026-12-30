@@ -41,15 +41,17 @@ expiry. A failed storm agency or satellite does not stop a validated peer
 from refreshing after the layer has been initialized.
 
 Linux users manage scheduling (for example, cron or systemd timers) and Xplanet
-rendering separately. The macOS install, setup, desktop launcher, and launchd
-plists do not apply to this workflow.
+rendering separately. For Linux configuration and wallpaper, see
+[portable setup](portable-install.md) and [desktop-wayland](../presenters/linux/README.md).
+macOS Homebrew installation and launchd jobs do not apply to Linux.
 
 ## Offline tests
 
 In a Git checkout, run `PYTHONPATH=scripts:. python3 -B -m tests.run_portable`
 for the portable subset. `xplanet.sh test` runs the supported macOS suite and is
-not the Linux entry point. Hosted CI currently covers macOS only; Linux standalone
-support is distinct from continuous Linux validation.
+not the Linux entry point. Hosted CI also runs Ubuntu documentation,
+Wayland transaction, paired renderer, and portable data/configuration checks.
+These do not replace testing live desktop behavior or live provider access.
 
 ## Standalone aurora overlay
 

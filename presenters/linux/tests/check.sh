@@ -11,6 +11,7 @@ cat > "$scratch/schema/mock.gschema.xml" <<'XML'
 <schemalist>
   <schema id="org.gnome.desktop.background" path="/org/gnome/desktop/background/">
     <key name="picture-uri" type="s"><default>'file:///mock-light.png'</default></key>
+    <key name="picture-options" type="s"><default>'zoom'</default></key>
     <key name="picture-uri-dark" type="s"><default>'file:///mock-dark.png'</default></key>
   </schema>
 </schemalist>
