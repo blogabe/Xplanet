@@ -1,0 +1,51 @@
+name: Experimental Windows file safety
+
+on:
+  pull_request:
+    paths:
+      - experiments/windows-file-trial/**
+      - .github/workflows/windows-file-trial.yml
+  push:
+    branches: [main]
+    paths:
+      - experiments/windows-file-trial/**
+      - .github/workflows/windows-file-trial.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  ntfs-shaped-fixture:
+    name: Native NTFS fixture (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            arch: x64
+            platform: win-amd64
+          - runner: windows-11-arm
+            arch: arm64
+            platform: win-arm64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: experiments/windows-file-trial
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.13'
+          architecture: ${{ matrix.arch }}
+      - name: Run isolated NTFS experiments using native Python
+        env:
+          XP_TRIAL_EXPECTED_ARCH: ${{ matrix.platform }}
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: python -B experiments/windows-file-trial/test_trial.py
