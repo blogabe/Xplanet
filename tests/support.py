@@ -199,6 +199,7 @@ if args[0]=='bootout':
     if os.environ.get('MOCK_BOOTOUT_FAIL')=='1': raise SystemExit(5)
     state.unlink(missing_ok=True); raise SystemExit(0)
 if args[0]=='kickstart':
+    if os.environ.get('MOCK_KICKSTART_FAIL') == '1': raise SystemExit(5)
     if not doc: raise SystemExit(3)
     tablefile=os.environ.get('MOCK_PROCESS_TABLE')
     table=json.loads(Path(tablefile).read_text()) if tablefile else {}

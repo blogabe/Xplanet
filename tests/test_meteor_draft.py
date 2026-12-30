@@ -337,6 +337,16 @@ class MeteorDraftTests(unittest.TestCase):
             self.refresh()
         self.assertEqual(self.fs.read("markers/personal"), b"custom")
 
+    def test_enabled_meteor_refuses_unowned_regular_marker_before_rendering(self):
+        self.fs.write(draft.MARKER, b"personal marker")
+        with patch.object(draft, "render", side_effect=AssertionError(
+                "Unowned output must be refused before rendering")) as render:
+            with self.assertRaisesRegex(StorageError, "unverified meteor output"):
+                self.refresh()
+        render.assert_not_called()
+        self.assertEqual(self.pair(), (b"personal marker", None))
+
+
     def test_default_off_preserves_existing_custom_output(self):
         (self.root / "config").mkdir()
         (self.root / "config/totalmarker.toml").write_bytes(b'[storm]\narc_output="arcs/meteor"\n')

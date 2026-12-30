@@ -21,9 +21,10 @@ explicitly preparing the isolated configurator runtime, run:
 PYTHONPATH=scripts:. .state/configurator/venv/bin/python -B -m unittest discover -s tests/configurator/ui -v
 ```
 
-GitHub runs the same UI suite in two parallel shards. Modules stay together
-and new modules go in shard 2 unless assigned to shard 1 for balance. The
-`configurator` check requires both shards to succeed. To reproduce one locally:
+GitHub runs the same UI suite in two separate steps before the full Python 3.11
+macOS suite, using one isolated environment. Modules stay together and new modules
+go in shard 2 unless assigned to shard 1 for balance. The macOS check requires
+both shards to succeed. To reproduce one locally:
 
 ```sh
 PYTHONPATH=scripts:. TZ=UTC .state/configurator/venv/bin/python -B -m tests.run_configurator_ui --shard 1
@@ -67,8 +68,11 @@ example with the real shipped files. Reproduce it in a complete checkout:
 PYTHONPATH=scripts:. TZ=UTC python3 -B -m tests.run_docs
 ```
 
-The full PR lane adds the existing macOS, Plasma, Configurator UI and style,
-and renderer integration checks. Main-branch pushes and manual dispatches
+The full PR lane adds macOS (including headless native presenter), Linux
+Wayland transactions and portable data/configuration, synthetic Windows
+wallpaper checks, Configurator UI/style, and renderer integration checks.
+The UI shards fail on unexpected skipped tests; the Windows checks exercise
+portable C++ logic, not the native Windows desktop. Main-branch pushes and manual dispatches
 retain their full suites. The release qualification process and published
 renderer pin are unchanged.
 

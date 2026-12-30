@@ -132,7 +132,7 @@ The entry point defaults to `main`; developers can select a branch or tag with
 available on GitHub:
 
 ```sh
-XPLANET_BOOTSTRAP_REF=feature/bootstrap-install ./scripts/xplanet.sh bootstrap
+XPLANET_BOOTSTRAP_REF=feature/your-branch ./scripts/xplanet.sh bootstrap
 ```
 
 The local entry point, downloaded helper, and clone must use the same ref. Offline
@@ -142,11 +142,10 @@ not perform a live first install. A tag checkout is intentionally detached and c
 use branch fast-forward update; select a branch for installations that use `update`.
 
 `install` installs Xplanet and offers an interactive Python choice (Homebrew is
-recommended; uv is an alternative). Renderer features are reviewed first; see
-[build choices](management.md#xplanet-build-choices). Noninteractive installation
-requires explicit renderer defaults/options and retains Homebrew
-provisioning. It offers a one-frame Xplanet launch for macOS security approval,
-then continues into interactive setup. See [Python runtime](python-runtime.md). Setup creates
+recommended; uv is an alternative). Xplanet 2 uses a fixed recipe including
+CSPICE. The [build choices](management.md#xplanet-build-choices) menu and flags
+are for 1.6.2 only. Xplanet 2 `install --defaults` prepares missing files without
+refreshing feeds, registering automation, or starting the desktop. See [Python runtime](python-runtime.md). Setup creates
 missing personal files from examples and preserves existing files. The example
 cloud URL ends in `.invalid` and must be replaced before enabling cloud refreshes.
 Setup offers product refreshes and launchd automation separately. A failed first
@@ -179,11 +178,14 @@ are reconstructed, and setup/start do not run the diagnostics command. See [supp
 `./scripts/xplanet.sh test` runs offline tests with mocked HTTP, saved fixtures, and stubbed system commands. Passing tests do not establish future provider availability, a Homebrew build, or desktop and scheduled-job behavior on another Mac.
 The CI workflow runs the full offline suite on macOS with Python 3.11 (the
 minimum) and 3.15 (a newer compatibility check). The two isolated Configurator
-UI shards run on macOS with Python 3.11. There is no hosted Linux runtime
-suite. Historical Linux checks and the available
-`PYTHONPATH=scripts:. python -m tests.run_portable` data/publication subset are
-portability evidence, not current continuous Linux CI or macOS workflow coverage.
-Standalone TotalMarker usage and the portable runner remain available.
+UI shards run as separate steps before the full Python 3.11 macOS suite, using
+one isolated environment. A final step verifies every expected outcome. Hosted Ubuntu checks cover
+offline Wayland transactions, isolated Gio settings, documentation, style,
+the portable data/configuration suite, synthetic Windows wallpaper checks,
+and paired renderer integration. The full macOS suite also checks the native
+presenter in isolation. These checks do not establish native desktop behavior. Use
+`PYTHONPATH=scripts:. python -m tests.run_portable` for the portable
+data/publication subset.
 
 `earth` uses a directory lock to serialize monthly map selection. Normal signals
 clean it up; a crash or SIGKILL can leave it behind. If the command reports an
@@ -396,10 +398,15 @@ Santa's position and trail on the Earth scene. The route is bundled, so there ar
 no network requests, and your scene file is not changed.
 
 It needs a live custom or stock Earth scene in an ordinary one-shot macOS
-session, or the Plasma foreground loop. Reviewed, reactive, and warm sessions,
-`xp preview`, and `xp render` do not show it. If the overlay cannot be prepared,
+session, or the Wayland foreground loop. Reviewed, reactive, and warm sessions,
+`./scripts/xplanet.sh preview`, and `./scripts/xplanet.sh render` do not show it. If the overlay cannot be prepared,
 that refresh shows normal Earth. If the renderer itself fails, there is no such
 fallback; it is an ordinary failed refresh.
+
+For a separate offline replay, run
+`./scripts/xplanet.sh santa --output-dir /absolute/path/to/new-directory`
+(or add `--watch` to update the PNG until the replay ends). Use
+`./scripts/xplanet.sh santa --help` for options. This does not start the desktop.
 
 The earlier `run-totalmarker santa` feed command is retired; it had no live provider.
 Older configuration keys and saved records are still read for compatibility;

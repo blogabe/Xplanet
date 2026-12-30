@@ -26,6 +26,10 @@ if [[ "${1:-}" == bootstrap ]]; then
         print -u2 -- "xplanet.sh: invalid XPLANET_BOOTSTRAP_REF"
         exit 2
     fi
+    if [[ "${bootstrap_package[1]:-}" == --legacy-1.6 && "$bootstrap_ref" == main ]]; then
+        print -u2 -- "xplanet.sh: main no longer contains legacy templates. Use a separate 1.6.2 checkout with its own configuration."
+        exit 2
+    fi
     bootstrap_git=$(command -v git) || {
         print -u2 -- "xplanet.sh: Git is required for bootstrap"
         exit 2
@@ -67,18 +71,19 @@ Redirected input or output prints usage instead.
 
 Explore and configure
   config       Edit and preview an Xplanet 2 scene
-  preview      Render one custom Earth frame or the active v2 scene
-               Legacy preview size: 1920x1080
+  preview      Render the active v2 scene at its authored size
+               1.6.2 only: custom Earth frame at 1920x1080
                Output: output/preview/earth-manual.png
   render       Render the current scene at its configured size
                Output: output/preview/earth-render.png
                TOML only: either command accepts --at YYYY-MM-DDTHH:MM:SSZ
+  santa        Offline Santa replay (use santa --help)
 
 Install and maintain
   bootstrap    Clone into ~/.xplanet, then run install (Homebrew required)
   install      Review build choices, install Xplanet/Python, then setup
   setup        Prepare files, refresh markers and register optional automation
-  update       Fast-forward Git, then check the blogabe Xplanet tap formula
+  update       Fetch Git and check the blogabe Xplanet tap, then fast-forward
 
 Control the desktop
   start        Start the launchd-owned foreground display
@@ -87,8 +92,8 @@ Control the desktop
   restart      Replace the desktop; a managed v2 restart waits for new frames
                --cleanup previews and confirms manual wallpaper cleanup first
   earth        Select the current month's configured Earth map link
-  desktop-plasma  Run or restore an opt-in Plasma Wayland wallpaper
-                  See desktop-plasma --help (Linux only)
+  desktop-wayland  Probe, run, or restore a foreground Wayland wallpaper
+                   See desktop-wayland --help (Linux only)
 
 Refresh data (Python TotalMarker)
   clouds       Fetch the live cloud image
@@ -107,6 +112,7 @@ Inspect and troubleshoot
   health       Read saved health; --live probes without updating outputs
                --verbose shows details; --json returns structured results
                --wallpaper reports macOS gallery and cache sizes (read-only)
+               --desktop reports managed macOS frame status
   diagnostics  Check the next-start renderer and scene (read only)
                --verbose for detail; --save records it; --show reads it
 
@@ -125,7 +131,6 @@ NORAD and eclipse need opt-in and separate Earth display settings. Interactive
 setup offers a first refresh when enabled and includes them in the selected
 automation. See the optional overlays in
 docs/management.md.
-For Finder Automation errors, see the recovery steps in that guide.
 
 Workflow notes (macOS)
   Install may request macOS security approvals. Setup installs no packages
@@ -138,19 +143,20 @@ Workflow notes (macOS)
   or changing jobs.
 
   Update uses only the current branch's upstream. It refuses tracked changes
-  and untracked/ignored collisions, then updates Homebrew tap metadata. It
+  and untracked/ignored collisions, fetches Git, checks Homebrew tap metadata,
+  then fast-forwards. It
   rebuilds only when this tap's formula recipe changes. Installed build
-  choices are preserved; no setup runs. A
-  formula reinstall restarts the display only if Xplanet was already
-  running.
+  choices are preserved; no setup runs. A formula reinstall attempts a restart
+  only if the custom desktop was running. With an applied scene, update keeps
+  the old renderer and desktop; review/apply with the new renderer first.
 
   Without a selector, start uses custom configuration. An invalid selected
   revision fails instead of falling back. Apply never restarts; start uses
   one job from ~/Library/LaunchAgents with no automatic respawn or RunAtLoad.
   An old .state registration requires explicit restart to migrate.
-  Stop removes that job and stops this
-  user's processes named xplanet or by the trusted xp.def renderer, including
-  matching finite renders. Historical scene names are not signal targets.
+  Stop removes that job and stops this user's normal Xplanet processes or
+  configured renderer processes, including matching finite renders. Historical
+  scene names are not signal targets.
   A managed v2 restart waits for a complete replacement frame batch before
   stopping the old display; a legacy restart stops before it starts.
 USAGE
@@ -163,12 +169,12 @@ if [[ "${1:-}" == santa ]]; then
 fi
 
 # This explicit Linux route never loads macOS lifecycle or Homebrew helpers.
-if [[ "${1:-}" == desktop-plasma ]]; then
-    [[ "$OSTYPE" == linux* ]] || fail "desktop-plasma requires Linux with Plasma Wayland"
+if [[ "${1:-}" == desktop-wayland ]]; then
+    [[ "$OSTYPE" == linux* ]] || fail "desktop-wayland requires Linux with a supported Wayland desktop"
     shift
-    plasma_python=$(command -v python3) || fail "desktop-plasma requires Python 3.11 or later"
+    desktop_python=$(command -v python3) || fail "desktop-wayland requires Python 3.11 or later"
     PYTHONPATH="$script_dir" XPLANET_SANTA_ROOT="$project_root" \
-        exec "$plasma_python" -B "$project_root/presenters/linux/managed_plasma.py" "$@"
+        exec "$desktop_python" -B "$project_root/presenters/linux/desktop_wayland.py" "$@"
 fi
 
 if (( $# > 1 )) && [[ "$1" != setup && "$1" != health && "$1" != log-trim && "$1" != log-view && "$1" != config && "$1" != diagnostics && "$1" != install && "$1" != update && "$1" != aurora && "$1" != cleanup && "$1" != restart && "$1" != preview && "$1" != render ]]; then
@@ -297,7 +303,7 @@ case "$switch" in
             exit $?
         fi
         [[ ! -e "$project_root/config/desktop-v2.scene" && ! -L "$project_root/config/desktop-v2.scene" ]] ||
-            fail "a TOML Configurator scene is selected; restore the v2 configuration or explicitly clear the selection"
+            fail "a TOML Configurator scene is selected; restore the v2 configuration or inspect with ./scripts/xplanet.sh config --show-toml-selection, then use config --use-custom-toml --expect-selected REVIEW_ID to clear it explicitly"
         (( $# == 0 )) || fail "legacy preview does not accept arguments"
         load_render_config
         prepare_preview_output earth-manual.png
@@ -313,7 +319,7 @@ case "$switch" in
             exit $?
         fi
         [[ ! -e "$project_root/config/desktop-v2.scene" && ! -L "$project_root/config/desktop-v2.scene" ]] ||
-            fail "a TOML Configurator scene is selected; restore the v2 configuration or explicitly clear the selection"
+            fail "a TOML Configurator scene is selected; restore the v2 configuration or inspect with ./scripts/xplanet.sh config --show-toml-selection, then use config --use-custom-toml --expect-selected REVIEW_ID to clear it explicitly"
         (( $# == 0 )) || fail "legacy render does not accept arguments"
         load_render_config
         [[ -n "$XPLANET_GEOMETRY" ]] || fail "xp.def XPLANET_GEOMETRY is required for render"

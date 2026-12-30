@@ -261,7 +261,7 @@ class DesktopTransportTests(unittest.TestCase):
             "elif args[0] == '--scene-size':\n"
             "    print(os.environ.get('MOCK_V2_SCENE_SIZE', '3240x1620'))\n"
             "elif args[0] == '--frame-pipe':\n"
-            "    print('fake frame')\n"
+            "    if os.environ.get('MOCK_V2_EMPTY_FRAME') != 'yes': print('fake frame')\n"
             "    sys.exit(int(os.environ.get('MOCK_V2_RENDER_EXIT', '0')))\n"
             "elif args[0] != '--validate':\n"
             "    sys.exit(1)\n"
@@ -836,6 +836,10 @@ desktop_trial_frame 1 "$2"
         self.assertEqual(out.read_text(), "fake frame\n")
         result = self.invoke_with_args("preview", MOCK_V2_RENDER_EXIT="17")
         self.assertEqual(result.returncode, 17, result.stderr)
+        self.assertEqual(out.read_text(), "fake frame\n")
+        empty = self.invoke_with_args("preview", MOCK_V2_EMPTY_FRAME="yes")
+        self.assertEqual(empty.returncode, 2, empty.stderr)
+        self.assertIn("empty frame", empty.stderr)
         self.assertEqual(out.read_text(), "fake frame\n")
         self.assertEqual(list(out.parent.glob(".frame.*")), [])
         self.assertFalse((self.root / "config/xplanet.toml").exists())

@@ -266,7 +266,7 @@ def replay(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__, prog="xp santa")
+    parser = argparse.ArgumentParser(description=__doc__, prog="scripts/xplanet.sh santa")
     parser.add_argument("--output-dir", required=True, type=Path, help="new directory for the replay")
     parser.add_argument("--watch", action="store_true", help="keep updating until the replay ends")
     parser.add_argument("--renderer", help="override the bundled or PATH xplanet2 executable")

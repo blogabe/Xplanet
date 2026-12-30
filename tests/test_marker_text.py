@@ -45,7 +45,7 @@ class MarkerConfigurationTests(Sandbox):
                 payload = (f"[{product}]\nimage_transparent = " + json.dumps(raw) + "\n").encode()
                 with self.subTest(product=product, raw=raw), self.assertRaises(ConfigError) as error:
                     load_bytes(self.fs, payload, "config.toml")
-                self.assertIn(key, str(error.exception))
+                self.assertIn(product + ".image_transparent", str(error.exception))
                 self.assertIn("RGB color key", str(error.exception))
                 self.assertIn("scalar opacity values are unsupported", str(error.exception))
                 self.assertIn("leave this setting empty", str(error.exception))
@@ -98,7 +98,7 @@ class MarkerConfigurationTests(Sandbox):
                 for data, name in (((key + '=' + detail + '\n').encode(), 'config.ini'),
                                    ((f'[{product}]\ndetail = ' + json.dumps(detail)).encode(), 'config.toml')):
                     with self.subTest(product=product, detail=detail[:3], syntax=name), \
-                         self.assertRaisesRegex(ConfigError, key + '.*510-byte'):
+                         self.assertRaisesRegex(ConfigError, (key if name.endswith('.ini') else product + r'\.detail') + '.*510-byte'):
                         load_bytes(self.fs, data, name)
 
     def test_static_detail_boundary_includes_utf8_coordinates_and_style(self):
@@ -120,7 +120,7 @@ class MarkerConfigurationTests(Sandbox):
             with self.subTest(product=product), self.assertRaisesRegex(ConfigError, '510-byte'):
                 load_bytes(self.fs, (f'[{product}]\ndetail = ' + json.dumps(detail)).encode(), 'config.toml')
         payload = b'[storm]\ndetail = "' + b'x' * 440 + b'"\nimage = "storm.png"\nimage_transparent = "{0,0,0}"'
-        with self.assertRaisesRegex(ConfigError, 'StormDetailList.*510-byte'):
+        with self.assertRaisesRegex(ConfigError, r'storm\.detail.*510-byte'):
             load_bytes(self.fs, payload, 'config.toml')
 
     def test_possible_variable_detail_keeps_runtime_guard(self):
