@@ -3,7 +3,9 @@
 The launcher reads its scene from `config/xplanet.toml` and its own settings
 from `config/launcher.toml`. For a first run, copy
 `config/xplanet.example.toml` to `config/xplanet.toml`, then run
-`scripts/xplanet.sh setup`. `config/earth` stores personal map markers,
+`scripts/xplanet.sh setup`. If an existing launcher policy selects the installed
+stock scene, switch its `[desktop].scene` to `"config/xplanet.toml"` to use
+the copy. `config/earth` stores personal map markers,
 and `config/totalmarker.toml` configures the source jobs.
 
 Setup or the first successful start records the discovered v2 executable
@@ -19,11 +21,15 @@ setup with the intended executable. This does not change your shell or
 another checkout.
 
 Copy [launcher.example.toml](../config/launcher.example.toml) to
-`config/launcher.toml` only to override a default. For example, to rotate
-the included monthly Earth maps, use:
+`config/launcher.toml` if missing and you want to override a default. To rotate
+the included monthly Earth maps, prepare `config/xplanet.toml` as above and
+edit these settings in the existing policy (do not duplicate tables):
 
 ```toml
 schema_version = 1
+
+[desktop]
+scene = "config/xplanet.toml"
 
 [maps]
 monthly_set = "world.topo"
@@ -34,7 +40,8 @@ launcher scenes resolve from the checkout root. `xplanet.sh earth`
 updates that same link when invoked manually or by the monthly job. A scene
 that points directly to a named map file keeps that texture regardless of
 what the monthly job does. Set `[desktop] live = false` to freeze the
-wallpaper at the scene's UTC time.
+wallpaper at the scene's UTC time. The stock scene requires a live clock
+and cannot be combined with a monthly map, reactive policy, or watch list.
 
 Preview and render select the same scene and clock as the desktop,
 including a configured `[desktop].reactive_policy`. They write one

@@ -1,4 +1,4 @@
-# Xplanet 2.2.4
+# Xplanet 2
 
 Render Earth, planets, and moons, explore scenes in the Configurator, or keep a
 live Earth view on your desktop. This repository provides the launcher, maps,
@@ -11,7 +11,7 @@ is a separate project and installs as `xplanet2`.
 | --- | --- |
 | macOS, Apple silicon | macOS Sequoia (15) or later. [Install with Homebrew](#install-on-apple-silicon). The launcher manages wallpaper and optional refresh jobs. |
 | macOS, Intel (x64) | On macOS Sequoia (15), use the [complete Xplanet archive](docs/portable-install.md#macos-and-linux), without Homebrew. For tested macOS versions and desktop behavior, see the [qualification record](docs/release-verification.md). |
-| Linux, x64 and ARM64 | Use the [complete Xplanet archive](docs/portable-install.md#macos-and-linux). glibc 2.34+ on x64 or 2.35+ on ARM64. KDE Plasma Wayland has an [opt-in foreground wallpaper mode](presenters/linux/PLASMA-WAYLAND.md#opt-in-foreground-trial) for one display, without a login service. |
+| Linux, x64 and ARM64 | Use the [complete Xplanet archive](docs/portable-install.md#macos-and-linux). glibc 2.34+ on x64 or 2.35+ on ARM64. [Foreground Wayland wallpaper](presenters/linux/README.md) on one display is opt-in. See [platform support](docs/platform-support.md) for tested desktops. |
 | Windows, x64 and ARM64 | Use the [unsigned complete Xplanet ZIP](docs/portable-install.md#windows). The native renderer writes images; no launcher-driven setup or managed wallpaper. |
 
 See [platform support by component](docs/platform-support.md) for launcher,
@@ -91,12 +91,12 @@ For a Homebrew-backed Git checkout on Apple silicon, run:
 This checks the configured Git upstream and the Homebrew tap. It only
 fast-forwards, keeps your installed formula, and rebuilds it only if its
 recipe changed. It does not rerun setup. After a successful rebuild it
-attempts a validated restart only if Xplanet was already running.
+attempts a validated restart only if the custom desktop was already running.
 
-If a reviewed Configurator scene is selected, the launcher may refuse a
-renderer upgrade rather than invalidate that selection. Follow its
-instructions to return to your custom configuration, update, then review
-and select the scene again. See [renderer updates and restart preflight](docs/management.md#restart-preflight-and-renderer-updates).
+With a reviewed Configurator scene selected, update keeps the old renderer,
+scene, receipt, and running desktop. Review the saved scene again with the
+new renderer before restarting. If the old renderer cannot be retained, update
+refuses before making changes. See [updates with a selected scene](docs/management.md#homebrew-updates-with-a-selected-scene).
 
 ## Scenes and desktop
 
@@ -114,11 +114,15 @@ follow Voyager 1 from launch to the heliopause in the
 your own scenes and assets offline. Replay does not download historical data.
 
 The stock scene uses the renderer package's Earth texture. To use this
-checkout's monthly Earth maps, set `day = "images/earth.png"` in your authored
-scene's `[maps]` table (replace `solid_rgb` if present). Set the following in
-`config/launcher.toml`:
+checkout's monthly Earth maps, first select a custom scene. Copy
+`config/xplanet.example.toml` to `config/xplanet.toml` if it is missing, then
+set `day = "images/earth.png"` in its `[maps]` table (replace `solid_rgb` if
+present). Edit or add these tables in `config/launcher.toml`:
 
 ```toml
+[desktop]
+scene = "config/xplanet.toml"
+
 [maps]
 monthly_set = "world.topo"
 ```

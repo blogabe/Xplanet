@@ -17,6 +17,18 @@ class TomlConfigurationTests(Sandbox):
         (self.root / name).write_text(text)
         return load(self.fs, name)
 
+    def test_range_and_provider_diagnostics_name_supplied_toml_keys(self):
+        for body, key, legacy in (
+            ('[volcano]\nprovider="unknown"', 'volcano.provider', 'VolcanoProvider'),
+            ('[cloud]\ncheck_interval_minutes=-1', 'cloud.check_interval_minutes', 'CloudCheckIntervalSeconds'),
+            ('[labels]\nwarning_quake_seconds=-1', 'labels.warning_quake_seconds', 'LabelWarningQuake'),
+            ('[quake]\nimage_transparent="bad"', 'quake.image_transparent', 'QuakeImageTransparent'),
+        ):
+            with self.subTest(key=key), self.assertRaises(ConfigError) as error:
+                self.toml(body)
+            self.assertIn(key, str(error.exception))
+            self.assertNotIn(legacy, str(error.exception))
+
     def test_blank_xeric_credentials_validate_but_cannot_fetch(self):
         settings = self.toml("""
 [cloud]
@@ -60,8 +72,6 @@ password_env = "DUMMY_PASS_ENV"
         for name in ("totalmarker.ini", "totalmarker"):
             with self.subTest(name=name), self.assertRaisesRegex(ConfigError, "INI settings"):
                 self.toml("[totalmarker]\nQuakeCheckIntervalSeconds = 1200\n", name=name)
-        with self.assertRaisesRegex(ConfigError, "QuakeCheckIntervalSeconds.*check_interval_minutes"):
-            self.toml("[totalmarker]\nQuakeCheckIntervalSeconds = 1200\n")
 
     def test_removed_toml_name_is_refused_with_its_replacement(self):
         with self.assertRaisesRegex(
@@ -79,16 +89,30 @@ password_env = "DUMMY_PASS_ENV"
         for dotted in REMOVED_KEYS:
             section, _, key = dotted.rpartition(".")
             with self.subTest(name=dotted), self.assertRaisesRegex(ConfigError, "no longer supported"):
-                self.toml(f"[{section}]\n{key} = 1\n" if section else f"[{key}]\nenabled = true\n")
+                self.toml(f"[{section}]\n{key} = 1\n")
+            with self.subTest(quoted=dotted), self.assertRaisesRegex(ConfigError, "no longer supported"):
+                self.toml(f'"{dotted}" = 1\n')
         for name, _ in REMOVED_NAMES.values():
             for table in ("", "[legacy]\n"):
                 with self.subTest(name=name, table=table), self.assertRaisesRegex(
                         ConfigError, "no longer supported"):
                     self.toml(f"{table}{name} = 1\n")
 
+    def test_old_names_stay_deferred_where_older_versions_never_read_them(self):
+        for table, key in (("future", "CloudPassword"),
+                           ("totalmarker", "QuakeCheckIntervalSeconds"), ("cloud", "check_interval_days"),
+                           ("cloud", "CloudURL"), ("storm", "labelwarningstorm"),
+                           ("storm", "StormOutput"), ("santa", "future_setting")):
+            with self.subTest(table=table, key=key):
+                settings = self.toml(f"[{table}]\n{key} = 1\n")
+                self.assertEqual(settings.deferred_settings, {f"{table}.{key}": 1})
+
     def test_old_santa_feed_table_is_refused(self):
-        with self.assertRaisesRegex(ConfigError, "santa.freshness_seconds"):
-            self.toml("[santa]\nenabled = true\nfreshness_seconds = 3600\n")
+        for text, name in (("[santa]\nenabled = true\nfreshness_seconds = 3600\n", "freshness_seconds"),
+                           ("[santa]\nenabled = true\nfuture_setting = 1\n", "future_setting"),
+                           ('"santa.enabled" = true\n', "santa.enabled")):
+            with self.subTest(name=name), self.assertRaisesRegex(ConfigError, name):
+                self.toml(text)
 
     def test_deferred_future_structures_are_retained_without_rewrite(self):
         raw = b"""

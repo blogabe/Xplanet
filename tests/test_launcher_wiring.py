@@ -135,9 +135,9 @@ class LauncherWiringTests(Sandbox):
             text=True, capture_output=True, timeout=5)
         self.assertEqual(result.returncode, 0)
         groups = {
-            "Explore and configure": ("config", "preview", "render"),
+            "Explore and configure": ("config", "preview", "render", "santa"),
             "Install and maintain": ("bootstrap", "install", "setup", "update"),
-            "Control the desktop": ("start", "stop", "restart", "earth", "desktop-plasma"),
+            "Control the desktop": ("start", "stop", "restart", "earth", "desktop-wayland"),
             "Refresh data (Python TotalMarker)": ("clouds", "quake", "storm", "volcano", "norad", "eclipse", "aurora", "label"),
             "Inspect and troubleshoot": ("log-view", "health", "diagnostics"),
             "Housekeeping and development": ("cleanup", "log-trim", "test"),

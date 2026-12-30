@@ -1,5 +1,5 @@
 """The user-facing navigation indexes point to actual checkout files."""
-import re,unittest
+import re,subprocess,unittest
 from urllib.parse import unquote
 from .support import PROJECT
 
@@ -22,7 +22,10 @@ class DocsNavigationTests(unittest.TestCase):
         return anchors
 
     def test_all_public_markdown_local_links_and_anchors_resolve(self):
-        paths=[PROJECT/'README.md',*sorted((PROJECT/'docs').rglob('*.md')),PROJECT/'maps/README.md']
+        # Use the tracked public surface, not personal runtime or generated
+        # files. Git checkouts include presenters, tests, and launchd guides.
+        raw = subprocess.check_output(["git", "ls-files", "-z", "--", "*.md"], cwd=PROJECT)
+        paths = [PROJECT / name.decode() for name in raw.split(b"\0") if name]
         for path in paths:
             text=re.sub(r'^```.*?^```[^\n]*','',path.read_text(),flags=re.M|re.S)
             for target in re.findall(r'!?\[[^\]]+\]\(([^)]+)\)',text):

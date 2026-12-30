@@ -428,7 +428,7 @@ class ManagementTests(Sandbox):
             self.assertIn(label, lines)
         self.assertFalse(any('3) Start' in line and '4) Stop' in line for line in lines))
         self.assertIn('Remove the desktop job and stop normal/configured Xplanet processes, including finite renders?', output)
-        self.assertIn('Restart: remove the desktop job, stop normal/configured Xplanet processes, then start one desktop?', output)
+        self.assertIn('Restart the desktop? A running v2 desktop draws its replacement before retiring the old one; legacy restarts stop first.', output)
         self.assertEqual(self.calls(), [])
 
     def enhanced_terminal(self):
@@ -482,6 +482,20 @@ class ManagementTests(Sandbox):
                 self.configure()
             _, output = self.terminal('q\n')
             self.assertEqual('Guided setup [recommended]' in output, state != 'existing')
+
+    def test_stock_or_custom_setup_is_existing(self):
+        config = self.root / 'config'
+        (config / 'earth').write_text('')
+        (config / 'totalmarker.toml').write_text('')
+        for name in ('launcher.toml', 'xplanet.toml'):
+            with self.subTest(name=name):
+                policy = config / name
+                policy.write_text('fixture')
+                _, output = self.terminal('q\n')
+                self.assertRegex(output, r'Custom setup\s+existing')
+                self.assertNotIn('Guided setup [recommended]', output)
+                policy.unlink()
+        self.assertEqual(self.calls(), ['health --dashboard', 'health --dashboard'])
 
     def test_alternate_screen_restores_on_exit_eof_and_signals(self):
         self.enhanced_terminal()

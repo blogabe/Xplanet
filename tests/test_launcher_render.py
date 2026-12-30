@@ -331,7 +331,7 @@ sys.exit(4)
         self.assertIn("could not inspect", unknown.stderr)
         self.assertFalse(capture.exists())
 
-    def test_lingering_process_blocks_restart_and_start_error_propagates(self):
+    def test_lingering_process_blocks_restart_and_async_renderer_error_does_not_change_acceptance(self):
         env, table, trace, capture = self.lifecycle_env()
         table.write_text(json.dumps({"101": "first"}))
         lingering = self.invoke("restart", {**env, "MOCK_STAY_RUNNING": "1"})

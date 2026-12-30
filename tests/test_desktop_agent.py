@@ -540,6 +540,44 @@ if False:""")
 
 
 class WallpaperCleanupLifecycleTests(unittest.TestCase):
+    def test_standalone_requires_stopped_desktop_before_and_after_preview(self):
+        script = """
+source scripts/lib/xplanet/wallpaper-cleanup.zsh || exit
+wallpaper_cleanup_require_terminal() { return 0; }
+fail() { print -ru2 -- "$1"; exit 2; }
+prepared=no
+wallpaper_cleanup_assert_stopped() {
+    print "guard:$prepared"
+    if [[ "$CASE" == early && "$prepared" == no ]]; then
+        fail "desktop running before preview"
+    fi
+    if [[ "$CASE" == late && "$prepared" == yes ]]; then
+        fail "desktop running after preview"
+    fi
+}
+wallpaper_cleanup_python() {
+    case "$1" in
+        prepare) print preview; prepared=yes ;;
+        apply) print apply ;;
+        *) fail "unexpected cleanup command" ;;
+    esac
+}
+_restart_xplanet() { fail "unexpected restart"; }
+wallpaper_cleanup_transaction standalone
+"""
+        cases = (("early", 2, ["guard:no"], "desktop running before preview"),
+                 ("late", 2, ["guard:no", "preview", "guard:yes"],
+                  "desktop running after preview"),
+                 ("stopped", 0, ["guard:no", "preview", "guard:yes", "apply"], ""))
+        for case, status, trace, error in cases:
+            with self.subTest(case=case):
+                result = subprocess.run(["/bin/zsh", "-fc", script], cwd=PROJECT,
+                                        env={**os.environ, "CASE": case},
+                                        capture_output=True, text=True, timeout=5)
+                self.assertEqual(result.returncode, status, result.stderr)
+                self.assertEqual(result.stdout.splitlines(), trace)
+                self.assertEqual(result.stderr.strip(), error)
+
     def test_cancel_before_any_lifecycle_action(self):
         script = """
 source scripts/lib/xplanet/wallpaper-cleanup.zsh

@@ -227,9 +227,7 @@ def input_issues(rows, root):
                 f"{label} overlay {display} is missing or unreadable; check the scene reference"
             )
         if arc:
-            message += (
-                " (direct rendering may skip a missing arc, but validation blocks desktop start)"
-            )
+            message += " (the renderer may skip missing arcs with a warning)"
         overlays.append(message)
     if not errors or len(overlays) < len(errors):
         overlays.append(
@@ -332,7 +330,7 @@ async def desktop_status(report, args):
     if not args.mode:
         return None, "not checked; no next-start desktop mode was resolved"
     if sys.platform != "darwin":
-        return None, "not checked; the Plasma foreground command takes its own renderer and scene"
+        return None, "not checked; the Wayland foreground command takes its own renderer and scene"
     if report.status != "reported":
         return None, "unknown; the selected renderer's version probe was inconclusive"
     if not report.frame_pipe_v1:

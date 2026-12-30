@@ -207,20 +207,67 @@ class FetchTests(Sandbox):
                 "https://cloud.example.invalid/map.jpg",
                 validators={"If-None-Match": "bad\r\nAuthorization: DUMMY"})
 
+    def test_fetcher_refuses_each_invalid_validator_before_transport(self):
+        url = "https://cloud.example.invalid/map.jpg"
+        valid = {"If-None-Match": '"etag"',
+                 "If-Modified-Since": "Mon, 19 Oct 2026 09:00:00 GMT"}
+        transport = ScriptedTransport(Response(200, {}, b"ok"))
+        self.assertEqual(Fetcher(transport).fetch(url, validators=valid).body, b"ok")
+        for key, value in valid.items():
+            self.assertEqual(transport.calls[0][1][key], value)
+        for key, value in (("Authorization", "dummy-safe-value"),
+                           ("If-None-Match", "invalid\r\nvalue")):
+            with self.subTest(key=key):
+                transport = ScriptedTransport(Response(200, {}, b"ok"))
+                with self.assertRaisesRegex(DownloadError, "Invalid stored HTTP validator"):
+                    Fetcher(transport).fetch(url, validators={key: value})
+                self.assertEqual(transport.calls, [])
+
+    def test_transport_refuses_invalid_declared_length_before_body_read(self):
+        class Wire:
+            status = 200
+            def __init__(self, length):
+                self.headers = {"Content-Length": str(length)}
+                self.reads = []
+            def read(self, size):
+                self.reads.append(size)
+                return b"ok"
+            def __enter__(self): return self
+            def __exit__(self, *args): pass
+        transport = HTTPTransport()
+        url = "https://cloud.example.invalid/map.jpg"
+        for length in (-1, 3):
+            with self.subTest(length=length):
+                wire = Wire(length)
+                with patch.object(transport.opener, "open", return_value=wire):
+                    with self.assertRaisesRegex(DownloadError, "HTTP response exceeds the size limit"):
+                        transport._request(url, {}, 1, 2)
+                self.assertEqual(wire.reads, [])
+        wire = Wire(2)
+        with patch.object(transport.opener, "open", return_value=wire):
+            self.assertEqual(transport._request(url, {}, 1, 2).body, b"ok")
+        self.assertEqual(wire.reads, [3])
+
     def test_transport_checks_length_and_size(self):
         class Wire:
             status = 200
             def __init__(self, body, length):
-                self.headers = {"Content-Length": str(length)}
+                self.headers = {} if length is None else {"Content-Length": str(length)}
                 self.body = body
             def read(self, size): return self.body[:size]
             def __enter__(self): return self
             def __exit__(self, *args): pass
-        for body, length, limit in [(b"x", 2, 100), (b"x" * 11, 11, 10)]:
+        for body, length, limit in [(b"x", 2, 100), (b"x" * 11, 11, 10),
+                                    (b"x" * 11, None, 10), (b"x" * 11, 5, 10),
+                                    (b"", -1, 10), (b"", "not-an-integer", 10)]:
             transport = HTTPTransport()
             with patch.object(transport.opener, "open", return_value=Wire(body, length)):
                 with self.assertRaises(DownloadError):
                     transport._request("https://cloud.example.invalid/map.jpg", {}, 1, limit)
+        # Valid complete and bounded bodies are still accepted.
+        transport = HTTPTransport()
+        with patch.object(transport.opener, "open", return_value=Wire(b"ok", 2)):
+            self.assertEqual(transport._request("https://cloud.example.invalid/map.jpg", {}, 1, 2).body, b"ok")
 
     def test_response_and_settings_representations_do_not_reveal_sensitive_fields(self):
         response = Response(200, {"Authorization": "Basic DUMMY_HEADER"},

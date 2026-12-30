@@ -41,10 +41,10 @@ solid_rgb = [83, 133, 167]
 width = 1280
 height = 720
 
-# Optional overlays: activate only when these local files exist. TotalMarker
+# Optional overlays: missing files are skipped with a warning. TotalMarker
 # must be configured separately to refresh the products you add.
 # [layers]
-# markers = ["markers/earth", "markers/quake", "markers/updatelabel-compact"]
+# markers = ["markers/earth", "markers/quake", "markers/updatelabel"]
 # arcs = ["arcs/storm"]
 # If enabling meteor_showers in totalmarker.toml, append "markers/meteor"
 # to markers and "arcs/meteor" to arcs. Keep the rest of each list.

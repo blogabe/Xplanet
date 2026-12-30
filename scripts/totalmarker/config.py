@@ -399,8 +399,9 @@ TOML_DURATION_SCALES = {
     if "check_interval_" in key or key.startswith("labels.warning_") or key == "norad.max_age_days"
 }
 
-# Settings that older versions read. Refuse them: ignoring one would silently
-# restore a default. No value is ever interpreted or shown.
+# Settings that older versions applied, exactly where they read them. Refuse
+# them: ignoring one would silently restore a default. Anything else unknown
+# stays deferred. No value is ever interpreted or shown.
 _SANTA_REMOVED = "the Santa feed is gone; [santa] now only takes enabled, for the desktop overlay"
 REMOVED_KEYS = {
     "cloud.url": "use cloud.custom.url_template",
@@ -409,13 +410,25 @@ REMOVED_KEYS = {
     "santa.output": _SANTA_REMOVED,
     "santa.journal": _SANTA_REMOVED,
     "santa.freshness_seconds": _SANTA_REMOVED,
-    "santa_replay": "use santa.enabled",
 }
-for _key in TOML_DURATION_SCALES:
+_REMOVED_UNITS = {
+    "cloud.check_interval_minutes": ("seconds",),
+    "quake.check_interval_minutes": ("seconds",),
+    "storm.check_interval_minutes": ("seconds",),
+    "volcano.check_interval_hours": ("seconds", "minutes"),
+    "norad.check_interval_hours": ("seconds", "minutes"),
+    "eclipse.check_interval_hours": ("seconds", "minutes", "days"),
+    "labels.warning_cloud_hours": ("seconds", "minutes"),
+    "labels.warning_quake_hours": ("seconds", "minutes"),
+    "labels.warning_storm_hours": ("seconds", "minutes"),
+    "labels.warning_volcano_days": ("seconds", "minutes"),
+    "labels.warning_norad_days": ("seconds", "minutes"),
+    "norad.max_age_days": ("seconds",),
+}
+for _key, _units in _REMOVED_UNITS.items():
     _name, _, _unit = _key.rpartition("_")
-    REMOVED_KEYS |= {f"{_name}_{unit}": f"use {_key}, in {_unit}"
-                     for unit in ("seconds", "minutes", "hours", "days") if unit != _unit}
-# INI-style names, which older versions also read inside TOML files.
+    REMOVED_KEYS |= {f"{_name}_{unit}": f"use {_key}, in {_unit}" for unit in _units}
+# INI-style names, which older versions also read at the top level and in [legacy].
 REMOVED_NAMES = {
     canonical.lower(): (canonical, f"use {dotted}" + (
         f", in {dotted.rpartition('_')[2]}" if dotted in TOML_DURATION_SCALES else ""))
@@ -430,19 +443,38 @@ REMOVED_NAMES = {
     ("SantaJournalFile", _SANTA_REMOVED),
     ("SantaFreshnessSeconds", _SANTA_REMOVED),
 )}
+# Some of those names were also read in [storm], with exact capitals.
+for _name in ("StormColorTrackReal", "StormColorTrackPrediction", "StormNameOnOff",
+              "StormColorName", "StormAlignName", "StormAlignDetail", "StormDetailList",
+              "StormColorDetail", "StormImageList", "StormImageTransparent",
+              "StormTrackOnOff", "LabelWarningStorm"):
+    REMOVED_KEYS["storm." + _name] = REMOVED_NAMES[_name.lower()][1]
+
+
+def _removed_setting(table, prefix, key):
+    dotted = prefix + "." + key if prefix else key
+    if dotted in REMOVED_KEYS:
+        return dotted, REMOVED_KEYS[dotted]
+    if not prefix or prefix == "legacy" and isinstance(table[key], (str, int, float)):
+        if key.lower() in REMOVED_NAMES:
+            return REMOVED_NAMES[key.lower()]
+    if dotted == "santa_replay.enabled" and prefix:
+        return dotted, "use santa.enabled"
+    # A quoted "santa.enabled", or [santa] switched on with anything besides
+    # enabled, belonged to the old feed. It must not turn on the overlay.
+    if dotted == "santa.enabled" and not prefix or (
+            prefix == "santa" and key != "enabled" and table.get("enabled", False) is not False):
+        return dotted, _SANTA_REMOVED
+    return None
 
 
 def refuse_removed_settings(table, prefix=""):
     """Stop at a setting that older versions applied, and name its replacement."""
     for key, value in table.items():
-        dotted = prefix + "." + key if prefix else key
-        name, replacement = dotted, REMOVED_KEYS.get(dotted)
-        if replacement is None:
-            name, replacement = REMOVED_NAMES.get(key.lower(), (key, None))
-        if replacement is not None:
-            raise ConfigError(f"The setting {name} is no longer supported; {replacement}")
+        if removed := _removed_setting(table, prefix, key):
+            raise ConfigError("The setting {} is no longer supported; {}".format(*removed))
         if isinstance(value, dict):
-            refuse_removed_settings(value, dotted)
+            refuse_removed_settings(value, prefix + "." + key if prefix else key)
 
 
 def _scalar(value, canonical):
@@ -968,7 +1000,19 @@ def load_bytes(fs, raw, path):
                 "INI settings are no longer supported; move them to config/totalmarker.toml "
                 "with the names in config/totalmarker.example.toml")
         values, deferred = _toml_values(raw)
+    try:
+        return _load_settings(fs, values, deferred, path)
+    except ConfigError as exc:
+        # Name the setting as it is written in the file. The names come only from
+        # the fixed table; never substitute configuration values into errors.
+        names = {key.lower(): dotted for dotted, key in TOML_KEYS.items()}
+        message = re.sub(r"\b[A-Z][A-Za-z0-9]+\b",
+                         lambda match: names.get(match[0].lower(), match[0]),
+                         str(exc))
+        raise ConfigError(message) from None
 
+
+def _load_settings(fs, values, deferred, path):
     reader = _ConfigReader(values)
     get, number = reader.get, reader.number
     cloud = _read_cloud(reader)

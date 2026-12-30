@@ -1,7 +1,8 @@
 # Terminal management
 
-Use this guide for macOS setup, desktop control, and troubleshooting. For Linux or
-data-only use, see [standalone TotalMarker](totalmarker-standalone.md).
+Use this guide for macOS setup, desktop control, and troubleshooting. For Linux,
+see [portable setup](portable-install.md), [foreground Wayland wallpaper](../presenters/linux/README.md),
+and [standalone TotalMarker](totalmarker-standalone.md).
 
 ## Quick start
 
@@ -58,7 +59,7 @@ To avoid overlapping labels, only the strongest eligible cluster is shown
 within 50 km of a cluster already on the map. Its count is not enlarged.
 In your Earth scene TOML, add `"markers/quake-clusters"` to
 `[layers].markers`. Keep the existing `"markers/quake"` entry for ordinary
-events. Renderer 2.2.4 skips a missing cluster file before the
+events. Renderer 2.2.4 and later skip a missing cluster file before the
 first refresh. Keep existing scene settings if you are still using an
 older renderer. In `[quake]`, `clusters_size_px = 24` sets the cluster circle
 diameter (8–64), and `clusters_color = "0x865E50"` sets its RGB color.
@@ -115,12 +116,12 @@ cached-marker behavior.
 
 ## Optional ISS and solar-eclipse overlays
 
-These Earth overlays are off by default. Guided setup does not enable, refresh, or
-schedule them; start, restart, and update do not fetch them. Edit your existing
-personal `config/totalmarker.toml` and `config/xplanet.toml`, not the
-[shipped template](../config/totalmarker.example.toml). Change the keys in their
-existing TOML sections instead of adding a second section. The refresh commands
-write data; the scene tells Xplanet what to draw.
+These Earth overlays are off by default. Guided setup offers refresh and
+scheduling when they are enabled; start, restart, and update do not fetch them.
+Edit your personal `config/totalmarker.toml`, not the
+[shipped template](../config/totalmarker.example.toml), and the scene your desktop
+uses, for example `config/xplanet.toml`. Change keys in their existing tables. The
+refresh commands write data; the scene tells Xplanet what to draw.
 
 ### Show the ISS
 
@@ -128,7 +129,7 @@ In `[norad]`, set `enabled = true` and keep `catalog_ids = "25544"` for the
 International Space Station. The shipped ISS profile supplies the caption and
 style; an [imported icon](installed-satellite-icons.md) is optional. For other
 satellites, IDs 100000–339999 need a renderer that reports Alpha-5 in
-`xplanet2 --version`, as the packaged renderer does.
+`xplanet2 --version`.
 
 Run from your checkout:
 
@@ -138,11 +139,8 @@ Run from your checkout:
 
 With the default output path, a successful refresh produces
 `satellites/totalmarker` and its matching `satellites/totalmarker.tle`.
-Add the file under the `[layers]` table in `config/xplanet.toml`:
-
-```toml
-satellites = ["satellites/totalmarker"]
-```
+Append `"satellites/totalmarker"` to `[layers].satellites` in your
+Earth scene TOML.
 
 Keep the two files together and use current elements; the installed sample TLE
 is historical. Xplanet estimates position from the elements, not from live
@@ -165,9 +163,9 @@ Run:
 ./scripts/xplanet.sh eclipse
 ```
 
-With the default output paths, append `"markers/eclipse"` to `markers` and
-`"arcs/eclipse"` to `arcs` under `[layers]` in `config/xplanet.toml`.
-The producer writes
+With the default output paths, append `"markers/eclipse"` to
+`[layers].markers` and `"arcs/eclipse"` to `[layers].arcs` in your
+Earth scene TOML. The producer writes
 header-only files outside its display window, from the first timed path sample
 minus `notify_hours` (48 hours by default) through one hour after the last timed
 sample. A successful refresh of a distant event can therefore leave nothing to
@@ -217,8 +215,9 @@ Check `logs/xplanet.log` and the product's own error log if a scheduled run fail
 
 To use the three-column product/date/time block, set
 `compact_output = "markers/updatelabel-compact"` under `[labels]` in
-`config/totalmarker.toml`, and list `"markers/updatelabel-compact"` instead of
-`"markers/updatelabel"` under `[layers].markers` in the scene.
+`config/totalmarker.toml`, and point the Earth scene at
+`"markers/updatelabel-compact"` in `[layers].markers` instead of
+`"markers/updatelabel"`.
 Setup initializes this display file when enabled. Outside setup, use
 `./scripts/xplanet.sh label` to create it from saved status without fetching.
 The original marker file remains the source for timestamp updates. Generated
@@ -241,8 +240,8 @@ Set `ok` under `[labels.colors]` to a named color or a quoted `0xRRGGBB`
 value. If you preferred the old compact blue-gray, use `ok = "0xA0B4C8"`.
 The `warning` and `error` settings only change the standard label.
 To match the bottom-left Earth caption to healthy update rows, use the same
-color under `[label]` in the scene, for example `color_rgb = [230, 238, 245]`
-with `ok = "0xE6EEF5"` in `config/totalmarker.toml`.
+color in the scene's `[label].color_rgb = [230, 238, 245]` and
+`ok = "0xE6EEF5"` in `config/totalmarker.toml`.
 
 ### Explore a scene without changing the desktop
 
@@ -300,7 +299,8 @@ nothing; stopping after configuration review retains preparation already done.
 To restore an existing installation when using the one-line bootstrap, wait
 for `Step 1) Continue with Xplanet preparation?`. In another terminal, copy
 the personal files you want to keep (`xplanet.toml`, `launcher.toml`,
-`totalmarker.toml` and `earth`) into the displayed `config/` directory. Then answer yes. Setup
+`totalmarker.toml`, and `earth`, including referenced authored scene files)
+into the displayed `config/` directory. Then answer yes. Setup
 checks for those files after you confirm and copies examples only for missing
 ones. An installed renderer path change still needs its own confirmation.
 For a fresh setup, answer yes without copying any files.
@@ -360,8 +360,8 @@ selected command, not renderer readiness or data health.
 
 Guided setup separates prerequisites, missing dependency installation,
 configuration/data/schedules, and optional desktop start with headings and spacing.
-A fresh checkout uses the standard package. An existing checkout runs setup
-with its configured renderer without installing another package.
+A fresh checkout uses the standard package, including CSPICE. An existing
+checkout runs setup with its configured renderer without installing another package.
 Its final summary reports whether setup completed and start was skipped, succeeded,
 or failed. Cancelling or stopping still retains any preparation already completed.
 Installer failures keep their output on screen until acknowledged; direct install
@@ -397,14 +397,13 @@ directory. Existing scenes and exports are left in place.
 
 `setup --help` lists setup modes without inspecting configuration or prerequisites.
 
-`preview` and `render` save a frame of the same scene as the desktop, at its
-authored size, and never an unsaved draft. An invalid selection fails clearly. Both use
-the checkout as the renderer working directory, matching the custom desktop job;
-a same-named resource in the caller directory cannot replace the checkout’s map
-or overlay. Use **Preview** in Configurator for a TOML scene. `stop` signals
-all current-user processes named `xplanet2`,
-including matching finite renders and other checkouts, and succeeds when none is running.
-It does not discover arbitrary executable names from historical scenes. It first removes the managed desktop job.
+`preview` and `render` use the next-start scene at its authored size and
+clock, with an optional `--at UTC` override. They do not use an unsaved draft.
+See [Xplanet 2 configuration](launcher-config-migration.md).
+
+Stop removes the managed job and signals all current-user processes named
+`xplanet2`, including matching finite renders and other checkouts. It does not
+discover arbitrary executable names from historical scenes.
 On macOS, `restart` of an owned, running v2 desktop starts a replacement in the
 other launchd slot and waits for a visible frame on each selected display before
 retiring the old job. It does not broadly signal unrelated finite renders during
@@ -472,11 +471,53 @@ formats before changing the desktop or job registrations.
 For Xplanet 2, set `transport = "warm-png"` in the `[desktop]` table of
 `config/launcher.toml` and restart to opt into the persistent worker.
 The default is one-shot PNG; `warm-rgbx` tries uncompressed RGBX on the
-preferred canvas. Other canvases can use one-shot PNG. Set `[desktop].watch`
+preferred canvas. Other canvases can use one-shot PNG. With a custom scene
+selected (not `scene = "stock"`), set `[desktop].watch`
 for selected project-relative assets if you want an early refresh on
 changes. See [Xplanet 2 configuration](launcher-config-migration.md) for
 transport examples. Without a watch list, the fixed interval still applies.
 See the [launcher template](../config/launcher.example.toml) for the watch list.
+
+### Prepared map cache
+
+On macOS, the desktop keeps an exact copy of a large grayscale relief map at
+the size it draws, so later refreshes skip decoding the original. This needs
+renderer 2.2.5 or later and an ordinary one-shot TOML scene; reviewed,
+reactive, and warm sessions do not use it. The renderer still reads and checks
+the original map each time, so pixels do not change and an edited map is
+picked up on the next refresh.
+
+The cache is in `~/Library/Caches/xplanet/prepared-maps`. It is usually about
+15 MB with the bundled maps. It holds four maps, at most about 85.4 MiB, and
+temporary files can briefly use the same again. It is used only if that folder
+is private to you, nobody else can write to `~/Library/Caches/xplanet` or
+`~/Library/Caches`, neither is a link, and none of the three has an access
+control list (ACL) entry that allows access. Otherwise the desktop runs without
+it, and there is nothing to delete.
+
+To turn the cache off, replace the folder with an empty file. This stays in
+effect after a restart or login:
+
+```sh
+./scripts/xplanet.sh stop
+(cd ~/Library/Caches &&
+  [ "$(pwd -P)" = "$(cd ~ && pwd -P)/Library/Caches" ] &&
+  mkdir -p xplanet && cd xplanet &&
+  [ "$(pwd -P)" = "$(cd ~ && pwd -P)/Library/Caches/xplanet" ] &&
+  rm -rf prepared-maps && touch prepared-maps) || echo "Not changed: check that folder"
+./scripts/xplanet.sh start
+```
+
+To turn it back on, or to clear it, stop the desktop first so that no renderer
+is using it. Both sets of commands change nothing if a parent folder is a link:
+
+```sh
+./scripts/xplanet.sh stop
+(cd ~/Library/Caches/xplanet &&
+  [ "$(pwd -P)" = "$(cd ~ && pwd -P)/Library/Caches/xplanet" ] &&
+  rm -rf prepared-maps) || echo "Not changed: check that folder"
+./scripts/xplanet.sh start
+```
 
 ## Renderer troubleshooting
 
@@ -502,6 +543,7 @@ option does not read a log, resolve a renderer, or run a probe.
   It records private evidence without starting the desktop, refreshing providers,
   or changing services. An inconclusive probe reports unknown support, not missing
   features. Cancelling the confirmation returns immediately to the submenu.
+- **Wallpaper storage** reports macOS gallery and cache sizes without deleting files.
 - **Back to management** returns to the main screen; `b` is a shortcut. `q` exits
   management from either screen.
 
@@ -516,7 +558,7 @@ renderer support alone does not establish that a scene's files are available.
 
 **10) Help** (h shortcut) displays the same intent-grouped usage as `xplanet.sh --help`: scene
 exploration, installation/maintenance, desktop control, data refresh, diagnostics,
-housekeeping/development, and unavailable commands. Detailed switches and the
+and housekeeping/development. Detailed switches and the
 Configurator guide remain in the linked subcommand help. Help also
 uses the existing any-key continuation; Ctrl-D exits and Ctrl-C interrupts
 with terminal restoration. Arrows reach both entries; 1–9 and h highlight (h selects Help), Enter
@@ -543,8 +585,8 @@ resolved; recurring failures still need their exact log and job state.
 **Xplanet build** summarizes the last recorded renderer diagnostic. Troubleshooting (9)
 can show saved support or capture reported compile-time features and raw `-version`
 output; it cannot recover the original compiler command. Menu entry does not probe the renderer.
-**Custom setup** only counts a v2 configuration, `earth`, and `totalmarker.toml`;
-“existing” means all three are present, not validated. “Configurator: option 2” points
+**Custom setup** checks for `launcher.toml` or `xplanet.toml`, `earth`, and
+`totalmarker.toml`. “Existing” means all three are present, not validated. “Configurator: option 2” points
 to the editor menu entry, not a scene count.
 
 Restart checks registration in the same GUI domain used for start and stop.
@@ -595,8 +637,8 @@ the producer's refresh-interval policy; their source generation time is still sh
 
 ## Wallpaper cache cleanup
 
-macOS can retain wallpaper data on every desktop refresh with either Finder or
-AppKit, even if Xplanet did not export an image. This is separate from
+Old system wallpaper setters using Finder or AppKit can leave macOS wallpaper
+cache entries. The managed display no longer uses either setter. This is separate from
 Xplanet’s temporary render files. There is no cleanup at login, and plain `restart` does not
 clean anything.
 
@@ -613,12 +655,12 @@ To preview only the old cache files eligible for surgical cleanup:
 ```
 
 To clean and resume in one command, use `./scripts/xplanet.sh restart --cleanup`.
-Review the preview and type `CLEANUP` before anything stops. The launcher stops
-the desktop, rechecks the plan, applies it, and starts the desktop again. If no
-files qualify, it performs an ordinary restart. Cancelling leaves the desktop
-alone. If the cleanup fails after stop, the launcher still attempts to start
-the desktop and reports the failure. Alternatively, run `cleanup` from Terminal
-after `stop`, then run `start` yourself.
+Review the preview and type `CLEANUP` before anything changes. A running Xplanet 2
+desktop is replaced first; the launcher then rechecks the plan and cleans the old
+cache files. With a stopped desktop, cleanup runs before start. If no files qualify, it performs an ordinary restart. Cancelling leaves the
+desktop alone. If cleanup fails, the replacement stays running, or the launcher
+still attempts to start a stopped desktop, and reports the failure. Alternatively,
+run `cleanup` from Terminal after `stop`, then run `start` yourself.
 
 The command only removes user-owned cache files at least 24 hours old. It matches
 BMPs to a known Xplanet temporary wallpaper path (including the current checkout’s
@@ -674,9 +716,10 @@ Restart validates the next command and any immutable selected-scene resources
 before stopping the display, including custom monthly-map directories, source and
 link prerequisites without changing them, then checks again at start. A new
 filesystem change after preflight can still cause start to fail. Invalid selections fail
-without falling back to custom settings. If a formula update changes the bound
-renderer bytes or path, reopen the saved scene with the updated local renderer,
-export/review a fresh handoff, and explicitly select it before retrying. Existing
+without falling back to custom settings. If a formula update changes the bound renderer bytes or path, update keeps
+the selected scene and old renderer where possible, as explained under
+[Homebrew updates with a selected scene](#homebrew-updates-with-a-selected-scene).
+Reopen the saved scene with the new renderer and review/apply it before restarting. Existing
 running processes are not stopped merely because that preflight fails; future
 starts still require a valid reviewed revision.
 
@@ -783,14 +826,12 @@ job to your own plist and checkout. Confirm the job is no longer loaded
 before moving only its verified plist out of `~/Library/LaunchAgents`.
 Do not bulk-remove files by label prefix or use sudo to bypass a refusal.
 
-For Plasma, use Ctrl-C in the foreground session; it installs no login
-service. If the session was interrupted, use
-`./scripts/xplanet.sh desktop-plasma restore --cache PATH` from the same
-Plasma session with the exact private cache used for that run. If ownership
-no longer matches, keep the cache and choose your wallpaper manually
-instead of forcing restoration. Remove the cache only after no active
-desktop uses a frame in it. See the [Plasma guide](../presenters/linux/PLASMA-WAYLAND.md)
-for the restore workflow.
+For Linux Wayland, use Ctrl-C in the foreground session; it installs no
+login service. If interrupted, run
+`./scripts/xplanet.sh desktop-wayland restore --cache PATH` from the
+matching desktop with the exact cache used for that run. Never force
+restoration or delete a still-referenced frame. See the
+[Wayland recovery guide](../presenters/linux/README.md).
 
 On either platform, back up personal TOMLs, saved scenes, custom maps, and
 other assets before removing or moving a checkout. The renderer and any
@@ -799,7 +840,7 @@ or permission reset.
 
 The managed macOS process logs one launcher commit, reported renderer
 version, and renderer commit at the start of each session in
-`logs/xplanet.log`. Plasma prints the same startup line in its foreground
+`logs/xplanet.log`. The Wayland presenter prints the same startup line in its foreground
 terminal. An unpacked portable release can report the recorded commit when
 the included checksum manifest matches the corresponding files; otherwise
 an unverified commit is reported as `unknown`. The values are not added to
@@ -823,19 +864,14 @@ receipt, recipe, and declared macOS requirement before advancing the launcher
 checkout. When a rebuild is needed, it asks for confirmation; `--keep-options`
 skips that question. An unchanged recipe normally needs no rebuild or restart.
 
-If a Configurator scene is selected, an update that needs a rebuild stops
-before moving the launcher or replacing the renderer. A reviewed scene binds
-the old executable path and hash; it is not silently rebound. For v2, use
-`./scripts/xplanet.sh config --show-toml-selection` to get the current ID,
-then run `./scripts/xplanet.sh config --use-custom-toml --expect-selected CURRENT_ID`.
-Run `update`, re-review, and Apply the saved scene with the new renderer,
-then explicitly restart. The saved scene is not deleted.
+If a Configurator scene is applied, `update` keeps it. See
+[Homebrew updates with a selected scene](#homebrew-updates-with-a-selected-scene).
 
 A direct Homebrew upgrade or reinstall can remove the executable that the
 running fileless helper uses. For a custom configuration, run
 `./scripts/xplanet.sh restart` after a successful direct Homebrew change.
-For a selected Configurator scene, return to custom configuration before the
-direct change, then re-review and select it before restarting. An unchanged
+For a selected Configurator scene, use `./scripts/xplanet.sh update` instead: a
+direct change can remove the renderer the scene was reviewed with. An unchanged
 tap recipe in a subsequent launcher `update` does not itself restart the helper.
 
 If Homebrew fails to reinstall after the launcher advances, or the launcher
@@ -889,8 +925,8 @@ inside this checkout. Then:
 
 1. Run `./scripts/xplanet.sh aurora --prepare` to create the fallback link
    without fetching, or `./scripts/xplanet.sh aurora` to try the forecast now.
-2. Set `night = ".state/totalmarker/aurora/night-current"` under `[maps]` in
-   `config/xplanet.toml`. Restart the existing service once if it is running.
+2. Set `night = ".state/totalmarker/aurora/night-current"` in the custom Earth
+   scene's `[maps]` table. Restart the existing service once if it is running.
 3. Rerun guided setup to install automation, or use the
    [aurora plist example](../scripts/launchd/local.xplanet.aurora.plist.example).
    It checks every five minutes; cloud scheduling and maps are unaffected.
@@ -920,7 +956,7 @@ for `aurora` refresh results and forecast timestamps.
 The launcher that writes accent labels needs xplanet2 2.2.4 or later.
 Install checks both the scene setting and a marker row before setup.
 If start, restart, or preview reports an older renderer, run
-`xp diagnostics` to identify the selected executable. For the canonical
+`./scripts/xplanet.sh diagnostics` to identify the selected executable. For the canonical
 Homebrew formula, run `brew update && brew upgrade blogabe/xplanet/xplanet2`,
 then confirm the selected version before retrying. On Intel or Linux,
 use the matching complete archive. Existing wallpaper jobs are not
@@ -941,6 +977,63 @@ The launcher runs Xplanet 2 only. To bring over an older scene, see the
 [one-time importer](configurator/import.md). The original 1.6.2 stays available
 as the [archived release](https://github.com/blogabe/xplanet-legacy/releases/tag/v1.6.2),
 which has its own launcher.
+
+### Homebrew updates with a selected scene
+
+An applied Configurator scene is tied to the exact renderer it was reviewed
+with. When the tap has a newer xplanet2 version, `./scripts/xplanet.sh update`
+installs it beside the old one. The scene, its receipt, and the old renderer
+stay as they were, and the running desktop is not restarted. To move to the
+new renderer:
+
+1. Run `./scripts/xplanet.sh config`, open the scene, and choose
+   **Review desktop Apply**.
+2. Run `./scripts/xplanet.sh restart`. The old desktop stays until the
+   replacement has drawn its first frame.
+
+Until step 1, a desktop that was stopped, or a new login, will not start: the
+launcher refuses the old review instead of showing another scene. To go back
+to the old renderer, add the path that `update` printed to
+`config/launcher.toml`, then restart:
+
+```toml
+[renderer]
+path = "/opt/homebrew/Cellar/xplanet2/2.2.4/bin/xplanet2"
+```
+
+Before a new Apply, the original review still works with that renderer. After
+one, review and apply the scene again. Remove the setting before the next
+`update`.
+
+`update` stops without changing anything if the old renderer could not be
+kept, such as when the formula changed but its version did not. In that case,
+return to the custom scene, update, and then review and apply the scene again.
+
+If the build fails or you cancel it before Homebrew switches versions,
+`update` restores the previous launcher, and the renderer and scene are as
+they were. A failure after Homebrew has linked the new version is different:
+`update` does not undo that, and the launcher stays at the new commit. The
+scene, its receipt, the old renderer, and the running desktop are still
+unchanged, and the message says where the old renderer is. Then either:
+
+- run `update` again. If Homebrew recorded the new version as installed, this
+  finishes the launcher update; review and apply the scene as above.
+- set `[renderer]` to the old renderer as shown above to keep using it.
+
+Before upgrading, `update` adds the selected scene's path to a `.keepme` file
+in the old version's folder, so that `brew cleanup` leaves that version alone
+while any scene is selected in this checkout. It keeps lines that are already
+there, and stops before changing anything if the file is a link, is not plain
+text, or cannot be written. A failed update leaves the line in place. When you
+no longer need that version, remove this checkout's line, or the file if
+there are no others, and run `brew cleanup xplanet2`.
+
+Launchers from 2.2.4 and earlier refuse this update and ask you to clear the
+selection. You don't need to. Update only the launcher first, from its checkout:
+
+```sh
+git pull --ff-only && ./scripts/xplanet.sh update
+```
 
 ### Roll back a 2.x Homebrew update
 
@@ -967,7 +1060,7 @@ select the resulting local receipt. Paths are relative to the checkout root
 in this example:
 
 ```sh
-./scripts/xplanet.sh config --review-toml-handoff config/scenes/moon.toml --receipt moon-review.json
+./scripts/xplanet.sh config --review-toml-handoff scripts/configurator/samples/scenes/moon-mission-sites.scene.toml --receipt moon-review.json
 ./scripts/xplanet.sh config --show-toml-selection
 ./scripts/xplanet.sh config --select-toml-handoff moon-review.json --expect-selected custom
 ./scripts/xplanet.sh render
@@ -980,12 +1073,13 @@ scene supersedes the custom or reactive desktop scene and uses its own declared
 fixed clock. For a live desktop, use the custom scene instead and enable
 `[desktop].live`. Other launcher policy is unchanged. The receipt binds the renderer and
 TOML file in this checkout; map and data files the scene references remain live.
+Add `--fixed-files` to the review to [bind those files too](configurator/declarative-scenes.md#select-a-toml-scene-for-the-desktop).
 
 Replacing the renderer—even with identical bytes—or editing the selected file
 requires a fresh review. The launcher refuses to start or restart with a stale
 receipt instead of displaying another scene. Bare `config` still opens a
 recovery draft, not the stale selection. Reopen and review the intended scene,
 or export a new receipt and select it against the current ID. To return to the custom settings, use
-`config --use-custom-toml --expect-selected CURRENT_ID`. Managed Homebrew
-rebuilds require clearing the selection before updating; re-review afterwards.
+`config --use-custom-toml --expect-selected CURRENT_ID`. A Homebrew version
+update keeps the selection; re-review afterwards.
 For interactive selection, use the [declarative scene editor](configurator/declarative-scenes.md#select-a-toml-scene-for-the-desktop).

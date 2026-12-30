@@ -127,7 +127,7 @@ The entry point defaults to `main`; developers can select a branch or tag with
 available on GitHub:
 
 ```sh
-XPLANET_BOOTSTRAP_REF=feature/bootstrap-install ./scripts/xplanet.sh bootstrap
+XPLANET_BOOTSTRAP_REF=feature/your-branch ./scripts/xplanet.sh bootstrap
 ```
 
 The local entry point, downloaded helper, and clone must use the same ref. Offline
@@ -139,7 +139,9 @@ use branch fast-forward update; select a branch for installations that use `upda
 `install` installs `xplanet2` and offers an interactive Python choice (Homebrew is
 recommended; uv is an alternative), then continues into setup. Noninteractive
 installation requires `--defaults` or `--keep-options` and retains Homebrew
-provisioning; see [install and update](management.md#install-and-update). See [Python runtime](python-runtime.md). Setup creates
+provisioning; see [install and update](management.md#install-and-update).
+`install --defaults` prepares missing files without refreshing feeds, registering
+automation, or starting the desktop. See [Python runtime](python-runtime.md). Setup creates
 missing personal files from examples and preserves existing files. The example
 cloud URL ends in `.invalid` and must be replaced before enabling cloud refreshes.
 Setup offers product refreshes and launchd automation separately. A failed first
@@ -171,11 +173,14 @@ are reconstructed, and setup/start do not run the diagnostics command. See [supp
 `./scripts/xplanet.sh test` runs offline tests with mocked HTTP, saved fixtures, and stubbed system commands. Passing tests do not establish future provider availability, a Homebrew build, or desktop and scheduled-job behavior on another Mac.
 The CI workflow runs the full offline suite on macOS with Python 3.11 (the
 minimum) and 3.15 (a newer compatibility check). The two isolated Configurator
-UI shards run on macOS with Python 3.11. There is no hosted Linux runtime
-suite. Historical Linux checks and the available
-`PYTHONPATH=scripts:. python -m tests.run_portable` data/publication subset are
-portability evidence, not current continuous Linux CI or macOS workflow coverage.
-Standalone TotalMarker usage and the portable runner remain available.
+UI shards run as separate steps before the full Python 3.11 macOS suite, using
+one isolated environment. A final step verifies every expected outcome. Hosted Ubuntu checks cover
+offline Wayland transactions, isolated Gio settings, documentation, style,
+the portable data/configuration suite, synthetic Windows wallpaper checks,
+and paired renderer integration. The full macOS suite also checks the native
+presenter in isolation. These checks do not establish native desktop behavior. Use
+`PYTHONPATH=scripts:. python -m tests.run_portable` for the portable
+data/publication subset.
 
 `earth` uses a directory lock to serialize monthly map selection. Normal signals
 clean it up; a crash or SIGKILL can leave it behind. If the command reports an
@@ -188,7 +193,10 @@ scene retains its reviewed map. An existing unmanaged renderer prompts for
 restart rather than being adopted. Stop removes the managed job and stops current-user
 processes named `xplanet` or by the trusted configured renderer, including finite
 renders. Arbitrary historical renderer names are not discovered.
-Restart performs that same stop before starting a display. Custom manual-map
+Restart of a running v2 desktop starts the replacement first and retires the old
+desktop only after a complete first frame batch; if that fails, the old desktop is
+left running. Without a v2 desktop to hand off, restart performs that same stop before
+starting a display. Custom manual-map
 configs without `EARTH_MAP_PRE` stay manual.
 To disable future scheduled runs, unload the relevant personal LaunchAgent with
 `launchctl unload "$HOME/Library/LaunchAgents/<job>.plist"`; stopping Xplanet alone
@@ -363,3 +371,33 @@ Unexpected TotalMarker failures retain the generic JSON error and exit status 2.
 Standard error additionally identifies the exception category and a project-relative
 Python source location when available. It omits exception messages, locals, raw
 tracebacks, URLs, and absolute host paths; keep the short diagnostic with a bug report.
+
+
+## Santa overlay
+
+The overlay is off by default and needs renderer 2.2.4 or later. To turn it on,
+add this to `config/totalmarker.toml`, then restart the desktop:
+
+```toml
+[santa]
+enabled = true
+```
+
+Each year, from December 24 at 10:00 UTC until just before December 25 at 10:00
+UTC (2 a.m. to 2 a.m. in Pacific Standard Time), each desktop refresh draws
+Santa's position and trail on the Earth scene. The route is bundled, so there are
+no network requests, and your scene file is not changed.
+
+It needs a live custom or stock Earth scene in an ordinary one-shot macOS
+session, or the Wayland foreground loop. Reviewed, reactive, and warm sessions,
+`./scripts/xplanet.sh preview`, and `./scripts/xplanet.sh render` do not show it. If the overlay cannot be prepared,
+that refresh shows normal Earth. If the renderer itself fails, there is no such
+fallback; it is an ordinary failed refresh.
+
+For a separate offline replay, run
+`./scripts/xplanet.sh santa --output-dir /absolute/path/to/new-directory`
+(or add `--watch` to update the PNG until the replay ends). Use
+`./scripts/xplanet.sh santa --help` for options. This does not start the desktop.
+
+The earlier `run-totalmarker santa` feed is gone; it had no live provider. Its old
+settings are refused with a message, and saved files from it are left alone.

@@ -117,9 +117,9 @@ For explicit `layers.satellites` inputs, see
 An older renderer may preview baseline-shaped rows with a legacy validation
 warning, but cannot certify their values. Immutable native-certified scene
 packs can exchange explicitly approved project bytes with a compatible
-renderer. Native schema-2 replay directories and schema-4 fixed desktop
+renderer. Native schema-2 replay directories and `--fixed-files` desktop
 reviews can bind their exact dependencies. Ordinary timeline export and
-legacy desktop review remain available with baseline satellite selectors,
+desktop Apply remain available with baseline satellite selectors,
 including when the renderer is still 2.2.4. These paths do not certify
 ordinary asset bytes; legacy replay bundles retain their narrower contract.
 
@@ -174,27 +174,31 @@ renderer and shows the file, renderer, and fixed UTC time before you confirm.
 
 **Apply selection** sets the scene for the next desktop start or restart.
 It leaves the running display alone. If the scene file, renderer, or current
-selection changes after review, review again before applying. On a renderer
-advertising `handoff.native_dependencies.v2` and `dependencies.native.v1`,
-the launcher explicitly selects `--toml-handoff-v2`. The schema-4 receipt binds the
-exact native dependency report, including actual selected satellite catalogs,
-nested files, and missing optional inputs. Static reviewed inputs are verified
-before and after each frame; a changed dependency withholds that frame.
-This verifies archived inputs at those boundaries, not a filesystem lease
-against a concurrent edit and restore. Keep reviewed snapshot files unchanged.
-Configured TotalMarker outputs, known live products, and the managed Earth
-map alias are not eligible for this static approval. Archive those inputs at
-new fixed paths or use the ordinary custom live scene, which is not changed
-by this workflow. A legacy v1 review still permits these ordinary changing
-inputs, with its limited asset-binding notice. A successful v2-capable review
-never silently falls back to v1 when a managed/static input is refused.
-The older `--toml-handoff-v1` command remains compatible with existing
-launchers and produces legacy schema-3 receipts. Those review the exact
-scene, executable and declared kernels, not ordinary map/marker/orbit asset
-bytes; the editor and CLI identify that limitation. Upgrading either component
-alone therefore does not remove existing satellite/live-asset Apply behavior.
-JSON drafts
-and scenes outside the checkout are not eligible for desktop Apply.
+selection changes after review, review again before applying.
+
+The maps, markers, orbits and other data files the scene uses stay live, as
+they were in 2.2.4. TotalMarker output, live clouds, the monthly
+`images/earth.png` link and links outside the checkout are all accepted, and
+later changes appear without a new review. The review checks the scene, the
+renderer and any SPICE kernels, not those files; the confirmation says so.
+This works the same with renderer 2.2.4 and later.
+
+To bind every file as well, ask for a fixed-file review from the command line:
+
+```sh
+./scripts/xplanet.sh config --review-toml-handoff config/your-scene.toml \
+    --receipt review.json --fixed-files
+```
+
+It needs a renderer that advertises `handoff.native_dependencies.v2` and
+`dependencies.native.v1`. The schema-4 receipt covers every file the scene uses,
+including satellite catalogs, nested files and missing optional inputs. They
+are checked before and after each frame, and a change withholds that frame
+until you review again. This is not a lock against an edit that is undone in
+between. TotalMarker output, live products, the monthly map link and links
+outside the checkout are refused here: archive those files at new fixed paths
+first. A refused fixed-file review never turns into an ordinary one.
+JSON drafts and scenes outside the checkout are not eligible for desktop Apply.
 
 If the selected receipt is stale, the desktop still refuses to start
 instead of substituting another scene. Bare `config` opens the policy base
@@ -221,8 +225,9 @@ selection. Only then, from the checkout root, run
 `rmdir .state/xplanet/toml-selection.lock.d`. This removes an empty stale
 lock only. If it fails, stop and inspect rather than remove it recursively.
 
-Plasma's `desktop-plasma run --scene` uses the file you pass, not this
-selection. See the [Plasma guide](../../presenters/linux/PLASMA-WAYLAND.md).
+The Linux foreground route (`desktop-wayland run --scene`) uses the
+file you pass, not this selection. See the
+[Wayland guide](../../presenters/linux/README.md).
 
 To share a standalone scene and its explicitly approved assets, use
 [scene packs](scene-packs.md). To list local scenes and packs without opening

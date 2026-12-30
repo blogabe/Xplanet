@@ -9,10 +9,13 @@ management_confirm() {
 
 management_state() {
     local name count=0
-    load_helpers v2-policy
-    v2_desktop_requested && (( count += 1 ))
-    for name in earth totalmarker.toml; do
-        [[ -f "$project_root/config/$name" ]] && (( count += 1 ))
+    # This is presence-only: do not run the policy reader or a renderer on
+    # menu entry. A stock or separately authored scene needs no xplanet.toml.
+    local scene=xplanet.toml
+    [[ -e "$project_root/config/launcher.toml" || -L "$project_root/config/launcher.toml" ]] &&
+        scene=launcher.toml
+    for name in "$scene" earth totalmarker.toml; do
+        [[ -f "$project_root/config/$name" && ! -L "$project_root/config/$name" ]] && (( count += 1 ))
     done
     case $count in
         0) print -- new ;;
@@ -169,7 +172,7 @@ manage_xplanet() {
                     management_section "${(C)command}"
                     case "$command" in
                         stop) confirmation="Remove the desktop job and stop normal/configured Xplanet processes, including finite renders?" ;;
-                        restart) confirmation="Restart: remove the desktop job, stop normal/configured Xplanet processes, then start one desktop?" ;;
+                        restart) confirmation="Restart the desktop? A running v2 desktop draws its replacement before retiring the old one; legacy restarts stop first." ;;
                         *) confirmation="Run $command?" ;;
                     esac
                     if management_confirm "$confirmation"; then

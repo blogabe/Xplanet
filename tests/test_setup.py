@@ -66,6 +66,52 @@ class SetupTests(Sandbox):
         self.assertFalse((self.root / "images/earth.png").exists())
         self.assertEqual(self._inspect(scripts, env, "--check").returncode, 0)
 
+    def test_v2_stock_setup_keeps_stock_scene_and_binds_renderer(self):
+        scripts, env, products = self._shell_fixture()
+        config = self.root / "config"
+        for name in ("xp.conf", "xp.def"):
+            (config / name).unlink()
+        renderer = self.root / "package/bin/xplanet2"
+        renderer.parent.mkdir(parents=True)
+        renderer.write_text("#!/bin/sh\nprintf 'policy\\t1\\nscene\\tstock\\nlive\\ttrue\\ntransport\\tone-shot\\n'\n")
+        renderer.chmod(0o700)
+        stock = renderer.parent.parent / "share/xplanet/default.scene.toml"
+        stock.parent.mkdir(parents=True)
+        stock.write_text("fixture")
+        (config / "launcher.toml").write_text('[desktop]\nscene="stock"\nlive=true\n')
+        env["XPLANET_V2_MANAGED_BIN"] = str(renderer)
+        result = self._inspect(scripts, env, "--defaults", input="")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((config / "xplanet.toml").exists())
+        self.assertFalse((config / "xp.conf").exists())
+        self.assertFalse((config / "xp.def").exists())
+        self.assertTrue((config / "earth").is_file())
+        binding = self.root / ".state/xplanet/renderer.path"
+        self.assertEqual(binding.read_text(), str(renderer) + "\n")
+        self.assertEqual(binding.stat().st_mode & 0o777, 0o600)
+        self.assertFalse(products.exists())
+        self.assertFalse((self.root / "images/earth.png").exists())
+        self.assertEqual(self._inspect(scripts, env, "--check").returncode, 0)
+        stock.unlink()
+        result = self._inspect(scripts, env, "--check")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("no regular stock scene", result.stderr)
+
+    def test_v2_missing_custom_scene_refused_before_writing(self):
+        scripts, env, products = self._shell_fixture()
+        config = self.root / "config"
+        renderer = self.root / "mock-xplanet"
+        renderer.write_text("#!/bin/sh\nprintf 'policy\\t1\\nscene\\tconfig/missing.toml\\nlive\\ttrue\\ntransport\\tone-shot\\n'\n")
+        (config / "launcher.toml").write_text('[desktop]\nscene="config/missing.toml"\n')
+        env["XPLANET_V2_MANAGED_BIN"] = str(renderer)
+        result = self._inspect(scripts, env, "--defaults", input="")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("configured TOML scene must already exist", result.stderr)
+        self.assertFalse((config / "earth").exists())
+        self.assertFalse(products.exists())
+        self.assertFalse((self.root / ".state/xplanet/renderer.path").exists())
+
+
     def test_defaults_prepares_without_prompts_or_refreshes(self):
         scripts, env, products = self._shell_fixture()
         result = self._inspect(scripts, env, "--defaults", input="")
@@ -517,6 +563,15 @@ class SetupTests(Sandbox):
                 process.wait()
             os.close(master)
 
+    @staticmethod
+    def _completion_setup_answers(env):
+        # Linux without launchctl skips the automation question entirely.
+        answer = "y\n\nn\nn\nn\nn\n"
+        if not (sys.platform.startswith("linux") and
+                shutil.which("launchctl", path=env["PATH"]) is None):
+            answer += "n\n"
+        return answer
+
     def test_completion_offer_is_opt_in_copies_to_selected_fpath_and_preserves_existing(self):
         scripts, env, _ = self._shell_fixture()
         home = self.base / "completion home"
@@ -525,7 +580,7 @@ class SetupTests(Sandbox):
         zshrc = home / ".zshrc"
         zshrc.write_bytes(b"# do not edit or source\n")
         env.update(HOME=str(home), FPATH=str(directory), ZDOTDIR=str(home))
-        answer = "y\n\nn\nn\nn\nn\nn\n"
+        answer = self._completion_setup_answers(env)
         target = directory / "_xplanet.sh"
         for mode in ("--dry-run", "--check", "--help"):
             inspected = self._inspect(scripts, env, mode, input=str(directory) + "\n")
@@ -555,7 +610,7 @@ class SetupTests(Sandbox):
 
     def test_completion_offer_leaves_missing_linked_and_unwritable_paths_alone(self):
         scripts, env, _ = self._shell_fixture()
-        answer = "y\n\nn\nn\nn\nn\nn\n"
+        answer = self._completion_setup_answers(env)
         directory = self.base / "completion real directory"
         directory.mkdir()
         alias = self.base / "completion alias"
@@ -619,15 +674,15 @@ class SetupTests(Sandbox):
                 (b"./scripts/xplanet.sh conf", b"./scripts/xplanet.sh config"),
                 (b"xplanet.sh --he", b"xplanet.sh --help"),
                 (b"xplanet.sh hel", b"xplanet.sh help"),
-                (b"xplanet.sh desk", b"xplanet.sh desktop-plasma"),
+                (b"xplanet.sh desktop-w", b"xplanet.sh desktop-wayland"),
                 (b"xplanet.sh config --scene /bin/zs", b"xplanet.sh config --scene /bin/zsh"),
                 (b"xplanet.sh config --renderer /bin/zs", b"xplanet.sh config --renderer /bin/zsh"),
             ):
                 os.write(master, prefix + b"\t\x07")
                 read_until(b"REPORT:" + expanded + b" :ENDMARK")
-            # The seasonal command runs when named explicitly, not via discovery.
+            # The advertised offline seasonal replay also completes.
             os.write(master, b"xplanet.sh sant\t\x07")
-            read_until(b"REPORT:xplanet.sh sant:ENDMARK")
+            read_until(b"REPORT:xplanet.sh santa :ENDMARK")
         finally:
             process.kill()
             process.wait()
@@ -843,7 +898,7 @@ color = "0xE196CE"
                 self.assertEqual(products.exists(), ready)
                 self.assertEqual(config.read_bytes(), content)
 
-    def test_setup_fileless_requires_a_packaged_pair_and_never_mentions_finder_approval(self):
+    def test_setup_fileless_requires_a_packaged_pair_and_never_prompts_for_finder_approval(self):
         scripts, env, _, _, calls = self._volcano_automation_fixture()
         helper = self.root / "xplanet-desktop"
         helper.unlink()
@@ -860,6 +915,7 @@ color = "0xE196CE"
         self.assertEqual(paired.returncode, 0, paired.stdout + paired.stderr)
         self.assertIn("The desktop uses the fileless layer", paired.stdout)
         self.assertNotIn("choose Allow", paired.stdout)
+        self.assertNotIn("allow Finder", paired.stdout)
         self.assertTrue(calls.exists())
 
     def test_toml_setup_reports_desktop_refusal_before_automation(self):

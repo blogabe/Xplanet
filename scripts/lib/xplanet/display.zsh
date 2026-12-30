@@ -121,6 +121,7 @@ prepare_preview_output() {
 # completed preview in place.
 v2_render_preview() (
     local filename="$1" at='' temporary=''
+    unset XPLANET_PREPARED_MAP_CACHE_DIR
     local -a desktop_args
     shift
     if (( $# )); then
@@ -164,6 +165,7 @@ desktop_command() {
     # Never take presenter settings from launchd or a caller.
     unset XPLANET_V2_WARM XPLANET_V2_REFRESH_WATCH XPLANET_V2_REFRESH_MOTION XPLANET_V2_PLACEMENT
     unset XPLANET_V2_CENTER_FIT XPLANET_V2_STATUS_PATH XPLANET_V2_REVIEW_ROOT XPLANET_V2_HANDOFF_TOKEN
+    unset XPLANET_PREPARED_MAP_CACHE_DIR
     V2_PLACEMENT='' V2_PLACEMENT_CANVAS=''
     V2_FIT='' V2_FIT_CANVAS=''
     V2_WATCH=''
@@ -245,6 +247,31 @@ desktop_configure_helper_transport() {
     elif [[ -n "${V2_FIT:-}" ]]; then
         export XPLANET_V2_CENTER_FIT="$V2_FIT_CANVAS"
     fi
+    desktop_map_cache
+}
+
+# Let ordinary one-shot TOML frames reuse exact reduced relief maps (renderer
+# 2.2.5+; older renderers ignore this). The renderer verifies every entry and
+# falls back to the original map, so an unusable directory only costs speed.
+# A file in its place keeps the cache off, also for the launchd job.
+desktop_map_cache() {
+    unset XPLANET_PREPARED_MAP_CACHE_DIR
+    [[ -n "${V2_POLICY_BIN:-}" && -z "${V2_REVIEW_ROOT:-}${V2_REACTIVE:-}${XPLANET_V2_WARM:-}" &&
+       "${HOME:-}" == /* ]] || return 0
+    local caches="${HOME:A}/Library/Caches" directory acl
+    local -a trusted
+    directory="$caches/xplanet/prepared-maps"
+    # Refuse links: the cache must not land in synced or shared storage.
+    [[ -d "$caches" && "${directory:A}" == "$directory" ]] || return 0
+    [[ -e "$directory" ]] || (umask 077; mkdir -p -- "$directory") 2>/dev/null || return 0
+    # Glob qualifiers: directories owned by this user. Others must not be able
+    # to replace the cache (parents) or open it at all (the cache itself).
+    trusted=("$caches"(N/Uf:go-w:) "${directory:h}"(N/Uf:go-w:) "$directory"(N/Uf:go-rwx:))
+    (( $#trusted == 3 )) || return 0
+    # Mode bits do not show macOS ACLs. Refuse any entry that allows access.
+    acl=$(LC_ALL=C /bin/ls -lde -- "$caches" "${directory:h}" "$directory" 2>/dev/null) || return 0
+    [[ "$acl" != *[0-9]": "*" allow "* ]] || return 0
+    export XPLANET_PREPARED_MAP_CACHE_DIR="$directory"
 }
 
 # The presenter reports the executable it was handed, which may be the

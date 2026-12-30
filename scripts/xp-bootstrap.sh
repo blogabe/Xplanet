@@ -17,7 +17,7 @@ shift
 [[ "${HOME:-}" == /* && -d "$HOME" ]] || fail "HOME must be an existing absolute directory"
 destination="$HOME/.xplanet"
 [[ ! -e "$destination" && ! -L "$destination" ]] ||
-    fail "$destination already exists; use its install command or choose the manual installation path"
+    fail "$destination already exists; use its setup command for a configured renderer, install --homebrew-v2 for a Homebrew-backed v2 checkout, or choose the manual installation path"
 brew_bin=$(command -v brew) || fail "Homebrew is required; install it from https://brew.sh first"
 [[ "$brew_bin" == /* && -x "$brew_bin" ]] || fail "Homebrew must be an executable on PATH"
 git_bin=$(command -v git) || fail "Git is required"
