@@ -815,7 +815,6 @@ class ManagementTests(Sandbox):
         self.assertNotIn('Dashboard pending',output)
 
     def test_old_scene_selection_is_named_on_the_dashboard(self):
-        (self.root/'config').mkdir()
         (self.root/'config/desktop.scene').symlink_to('missing')
         before=self.snapshot()
         code,output=self.terminal('q\n')

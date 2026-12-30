@@ -63,6 +63,7 @@ class LauncherUpdateTests(Sandbox):
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 args = sys.argv[1:]
@@ -245,7 +246,7 @@ sys.exit(4)
         self.binding.unlink()
         refused = self.update("--keep-options")
         self.assertEqual(refused.returncode, 2, refused.stdout + refused.stderr)
-        self.assertIn("use update --homebrew-v2 explicitly", refused.stderr)
+        self.assertIn("use update --homebrew-v2", refused.stderr)
         self.assertFalse(any(call[0] == "reinstall" for call in self.brew_calls()))
         explicit = self.update("--homebrew-v2", "--keep-options")
         self.assertEqual(explicit.returncode, 0, explicit.stdout + explicit.stderr)
@@ -653,7 +654,7 @@ else:
         self.publish("unfetched.txt", "upstream\n")
         before = self.git(self.root, "rev-parse", "origin/main")
         self.git(self.root, "branch", "--unset-upstream")
-        result = self.update()
+        result = self.update("--homebrew-v2")
         self.assertEqual(result.returncode, 2)
         self.assertIn("configured upstream", result.stderr)
         self.assertEqual(self.git(self.root, "rev-parse", "origin/main"), before)

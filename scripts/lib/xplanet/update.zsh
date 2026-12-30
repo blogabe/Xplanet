@@ -285,8 +285,6 @@ guard_update_scene_selection() {
 # the same version, replaces it. Refuse whenever the old keg would not survive.
 plan_retained_keg() {
     local keg="${prefix:A}" metadata available revision
-    REPLY='only an xplanet2 version upgrade can keep it'
-    [[ "$package_binary" == xplanet2 ]] || return 1
     REPLY='the installed keg has an unexpected location'
     [[ "$keg" == */Cellar/"${package_formula:t}"/* && "${keg:h:t}" == "${package_formula:t}" ]] || return 1
     REPLY='Homebrew did not report the available version'
