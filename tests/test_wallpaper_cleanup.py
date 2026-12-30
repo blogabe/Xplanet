@@ -240,6 +240,39 @@ class WallpaperCleanupLauncherTests(unittest.TestCase):
                 self.assertEqual(result.returncode, status, result.stderr)
                 self.assertIn(expected, (result.stdout + result.stderr).lower())
 
+    def test_cleanup_refuses_running_or_unverifiable_desktop(self):
+        script = """
+source scripts/lib/xplanet/wallpaper-cleanup.zsh || exit
+fail() { print -ru2 -- "$1"; exit 2; }
+desktop_find_loaded_slot() { REPLY=local.xplanet.desktop; [[ "$CASE" != broken ]]; }
+desktop_agent_paths() { desktop_domain=gui/test; }
+launchctl() {
+    if [[ "$2" == gui/test ]]; then [[ "$CASE" != domain ]]; return $?; fi
+    [[ "$CASE" == job ]]
+}
+xplanet_pids() {
+    case "$CASE" in process) print 909;; probe) return 2;; esac; return 0
+}
+wallpaper_cleanup_assert_stopped
+print permitted
+"""
+        for case, message in (("broken", "stop both managed desktop slots"),
+                              ("job", "stop the desktop first"),
+                              ("process", "stop Xplanet first"),
+                              ("domain", "cannot verify"),
+                              ("probe", "could not inspect")):
+            with self.subTest(case=case):
+                result = subprocess.run(["/bin/zsh", "-fc", script], cwd=PROJECT,
+                    env={**os.environ, "CASE": case}, capture_output=True, text=True, timeout=5)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn(message, result.stderr)
+                self.assertNotIn("permitted", result.stdout)
+        result = subprocess.run(["/bin/zsh", "-fc", script], cwd=PROJECT,
+            env={**os.environ, "CASE": "stopped"}, capture_output=True, text=True, timeout=5)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "permitted")
+
+
     def test_stop_failure_prevents_cleanup_and_start(self):
         script = """
 script_dir=$PWD/scripts

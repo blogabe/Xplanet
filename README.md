@@ -92,12 +92,12 @@ For a Homebrew-backed Git checkout on Apple silicon, run:
 This checks the configured Git upstream and the Homebrew tap. It only
 fast-forwards, keeps your installed formula, and rebuilds it only if its
 recipe changed. It does not rerun setup. After a successful rebuild it
-attempts a validated restart only if Xplanet was already running.
+attempts a validated restart only if the custom desktop was already running.
 
-If a reviewed Configurator scene is selected, the launcher may refuse a
-renderer upgrade rather than invalidate that selection. Follow its
-instructions to return to your custom configuration, update, then review
-and select the scene again. See [renderer updates and restart preflight](docs/management.md#restart-preflight-and-renderer-updates).
+With a reviewed Configurator scene selected, update keeps the old renderer,
+scene, receipt, and running desktop. Review the saved scene again with the
+new renderer before restarting. If the old renderer cannot be retained, update
+refuses before making changes. See [updates with a selected scene](docs/management.md#homebrew-updates-with-a-selected-scene).
 
 ## Scenes and desktop
 
@@ -115,11 +115,15 @@ follow Voyager 1 from launch to the heliopause in the
 your own scenes and assets offline. Replay does not download historical data.
 
 The stock scene uses the renderer package's Earth texture. To use this
-checkout's monthly Earth maps, set `day = "images/earth.png"` in your authored
-scene's `[maps]` table (replace `solid_rgb` if present). Set the following in
-`config/launcher.toml`:
+checkout's monthly Earth maps, first select a custom scene. Copy
+`config/xplanet.example.toml` to `config/xplanet.toml` if it is missing, then
+set `day = "images/earth.png"` in its `[maps]` table (replace `solid_rgb` if
+present). Edit or add these tables in `config/launcher.toml`:
 
 ```toml
+[desktop]
+scene = "config/xplanet.toml"
+
 [maps]
 monthly_set = "world.topo"
 ```

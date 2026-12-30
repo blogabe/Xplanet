@@ -132,7 +132,7 @@ The entry point defaults to `main`; developers can select a branch or tag with
 available on GitHub:
 
 ```sh
-XPLANET_BOOTSTRAP_REF=feature/bootstrap-install ./scripts/xplanet.sh bootstrap
+XPLANET_BOOTSTRAP_REF=feature/your-branch ./scripts/xplanet.sh bootstrap
 ```
 
 The local entry point, downloaded helper, and clone must use the same ref. Offline
@@ -142,11 +142,10 @@ not perform a live first install. A tag checkout is intentionally detached and c
 use branch fast-forward update; select a branch for installations that use `update`.
 
 `install` installs Xplanet and offers an interactive Python choice (Homebrew is
-recommended; uv is an alternative). Renderer features are reviewed first; see
-[build choices](management.md#xplanet-build-choices). Noninteractive installation
-requires explicit renderer defaults/options and retains Homebrew
-provisioning. It offers a one-frame Xplanet launch for macOS security approval,
-then continues into interactive setup. See [Python runtime](python-runtime.md). Setup creates
+recommended; uv is an alternative). Xplanet 2 uses a fixed recipe including
+CSPICE. The [build choices](management.md#xplanet-build-choices) menu and flags
+are for 1.6.2 only. Xplanet 2 `install --defaults` prepares missing files without
+refreshing feeds, registering automation, or starting the desktop. See [Python runtime](python-runtime.md). Setup creates
 missing personal files from examples and preserves existing files. The example
 cloud URL ends in `.invalid` and must be replaced before enabling cloud refreshes.
 Setup offers product refreshes and launchd automation separately. A failed first
@@ -181,8 +180,9 @@ The CI workflow runs the full offline suite on macOS with Python 3.11 (the
 minimum) and 3.15 (a newer compatibility check). The two isolated Configurator
 UI shards run on macOS with Python 3.11. Hosted Ubuntu checks cover
 offline Wayland transactions, isolated Gio settings, documentation, style,
-and paired renderer integration. They do not establish native desktop
-behavior or a full Linux TotalMarker run. Use
+the portable data/configuration suite, synthetic Windows wallpaper checks,
+and paired renderer integration. The full macOS suite also checks the native
+presenter in isolation. These checks do not establish native desktop behavior. Use
 `PYTHONPATH=scripts:. python -m tests.run_portable` for the portable
 data/publication subset.
 
@@ -398,9 +398,14 @@ no network requests, and your scene file is not changed.
 
 It needs a live custom or stock Earth scene in an ordinary one-shot macOS
 session, or the Wayland foreground loop. Reviewed, reactive, and warm sessions,
-`xp preview`, and `xp render` do not show it. If the overlay cannot be prepared,
+`./scripts/xplanet.sh preview`, and `./scripts/xplanet.sh render` do not show it. If the overlay cannot be prepared,
 that refresh shows normal Earth. If the renderer itself fails, there is no such
 fallback; it is an ordinary failed refresh.
+
+For a separate offline replay, run
+`./scripts/xplanet.sh santa --output-dir /absolute/path/to/new-directory`
+(or add `--watch` to update the PNG until the replay ends). Use
+`./scripts/xplanet.sh santa --help` for options. This does not start the desktop.
 
 The earlier `run-totalmarker santa` feed command is retired; it had no live provider.
 Older configuration keys and saved records are still read for compatibility;

@@ -276,7 +276,7 @@ desktop_command() {
         return 0
     fi
     [[ ! -e "$project_root/config/desktop-v2.scene" && ! -L "$project_root/config/desktop-v2.scene" ]] ||
-        fail "a TOML Configurator scene is selected; restore the v2 configuration or explicitly clear the selection"
+        fail "a TOML Configurator scene is selected; restore the v2 configuration or inspect with ./scripts/xplanet.sh config --show-toml-selection, then use config --use-custom-toml --expect-selected REVIEW_ID to clear it explicitly"
     selected_scene_command && return 0
     load_render_config
     unset XPLANET_V2_WARM XPLANET_V2_REFRESH_WATCH XPLANET_V2_REFRESH_MOTION XPLANET_V2_PLACEMENT XPLANET_V2_CENTER_FIT
