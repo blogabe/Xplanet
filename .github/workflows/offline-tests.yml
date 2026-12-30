@@ -86,7 +86,7 @@ jobs:
     needs: classify
     # Unclassified changes never opt out of the full suite.
     if: ${{ !cancelled() && (needs.classify.result != 'success' || needs.classify.outputs.plan != 'docs') }}
-    name: Plasma wallpaper transactions (offline)
+    name: Wayland wallpaper transactions (offline)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -96,7 +96,14 @@ jobs:
       - name: Check presenter transactions without a desktop bus
         env:
           PYTHONPATH: presenters/linux
-        run: python3 -B -m unittest discover -s presenters/linux/tests -p 'test_*plasma*.py'
+        run: python3 -B -m unittest discover -s presenters/linux/tests
+      - name: Check real Gio transactions against an isolated schema
+        run: |
+          if ! /usr/bin/python3 -c 'from gi.repository import Gio'; then
+            sudo apt-get update
+            sudo apt-get install -y python3-gi
+          fi
+          sh presenters/linux/tests/check.sh
 
   configurator_ui:
     needs: classify

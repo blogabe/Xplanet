@@ -11,7 +11,7 @@ is a separate project and installs as `xplanet2`.
 | --- | --- |
 | macOS, Apple silicon | macOS Sequoia (15) or later. [Install with Homebrew](#install-on-apple-silicon). The launcher manages wallpaper and optional refresh jobs. |
 | macOS, Intel (x64) | On macOS Sequoia (15), use the [complete Xplanet archive](docs/portable-install.md#macos-and-linux), without Homebrew. For tested macOS versions and desktop behavior, see the [qualification record](docs/release-verification.md). |
-| Linux, x64 and ARM64 | Use the [complete Xplanet archive](docs/portable-install.md#macos-and-linux). glibc 2.34+ on x64 or 2.35+ on ARM64. KDE Plasma Wayland has an [opt-in foreground wallpaper mode](presenters/linux/PLASMA-WAYLAND.md#opt-in-foreground-trial) for one display, without a login service. |
+| Linux, x64 and ARM64 | Use the [complete Xplanet archive](docs/portable-install.md#macos-and-linux). glibc 2.34+ on x64 or 2.35+ on ARM64. [Foreground Wayland wallpaper](presenters/linux/README.md) on one display is opt-in. See [platform support](docs/platform-support.md) for tested desktops. |
 | Windows, x64 and ARM64 | Use the [unsigned complete Xplanet ZIP](docs/portable-install.md#windows). The native renderer writes images; no launcher-driven setup or managed wallpaper. |
 
 See [platform support by component](docs/platform-support.md) for launcher,

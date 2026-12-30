@@ -68,9 +68,10 @@ which may start the desktop. Don't register test jobs over a working
 install. On Intel Sequoia, use the archive without Homebrew. See the
 [qualification record](release-verification.md) for tested downloads,
 refresh, and wallpaper restoration. On Linux, the
-[Plasma Wayland foreground route](../presenters/linux/PLASMA-WAYLAND.md#opt-in-foreground-trial)
+[Wayland foreground route](../presenters/linux/README.md)
 is single-display and opt-in. It does not install a login job. Use the
-archive's `bin/xp` and `bin/xplanet2` in the documented command.
+archive's `bin/xp desktop-wayland` and `bin/xplanet2` as documented.
+See [platform support](platform-support.md) for tested desktops.
 
 ## Windows
 

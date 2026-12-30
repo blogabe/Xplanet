@@ -23,7 +23,7 @@ def live(image):
 
 
 class PlasmaTests(unittest.TestCase):
-    @patch("plasma_wallpaper.subprocess.run", return_value=reply(""))
+    @patch("wayland_session.subprocess.run", return_value=reply(""))
     def test_probe_is_read_only_and_single_screen(self, run):
         self.assertEqual(Plasma("qdbus6").read().image, "")
         argv = run.call_args.args[0]
@@ -39,7 +39,7 @@ class PlasmaTests(unittest.TestCase):
             with self.subTest(invalid=invalid), self.assertRaises(Refusal):
                 Picture.parse(invalid)
 
-    @patch("plasma_wallpaper.subprocess.run")
+    @patch("wayland_session.subprocess.run")
     def test_refuses_other_plugins_before_dbus(self, run):
         for previous in [
             Picture(ACTIVITY, 1, "org.kde.slideshow", "file:///somewhere"),
@@ -48,7 +48,7 @@ class PlasmaTests(unittest.TestCase):
                 Plasma("qdbus6").replace(previous, Path("/unused"))
         run.assert_not_called()
 
-    @patch("plasma_wallpaper.subprocess.run")
+    @patch("wayland_session.subprocess.run")
     def test_guarded_write_rechecks_and_reads_back(self, run):
         with tempfile.TemporaryDirectory() as tmp:
             candidate = Path(tmp) / 'one "frame".png'
@@ -66,7 +66,7 @@ class PlasmaTests(unittest.TestCase):
                             script.index("writeConfig"))
             self.assertNotIn("writeConfig", run.call_args_list[2].args[0][-1])
 
-    @patch("plasma_wallpaper.subprocess.run")
+    @patch("wayland_session.subprocess.run")
     def test_refuses_wrong_readback(self, run):
         with tempfile.TemporaryDirectory() as tmp:
             candidate = Path(tmp) / "frame.png"
@@ -76,7 +76,7 @@ class PlasmaTests(unittest.TestCase):
                 Plasma("qdbus6").replace(Picture(ACTIVITY, 1, PICTURE, "file:///old"),
                                           candidate)
 
-    @patch("plasma_wallpaper.subprocess.run")
+    @patch("wayland_session.subprocess.run")
     def test_theme_default_round_trip(self, run):
         with tempfile.TemporaryDirectory() as tmp:
             candidate = Path(tmp) / "frame.png"
@@ -91,7 +91,7 @@ class PlasmaTests(unittest.TestCase):
             self.assertEqual(shell.restore(shell.replace(original, candidate), original), original)
             self.assertIn('writeConfig("Image", "")', run.call_args_list[5].args[0][-1])
 
-    @patch("plasma_wallpaper.subprocess.run", return_value=live("file:///changed"))
+    @patch("wayland_session.subprocess.run", return_value=live("file:///changed"))
     def test_refuses_live_and_stored_disagreement(self, run):
         with tempfile.TemporaryDirectory() as tmp:
             candidate = Path(tmp) / "frame.png"

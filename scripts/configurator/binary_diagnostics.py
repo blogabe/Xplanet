@@ -334,7 +334,7 @@ async def desktop_status(report, args):
     if not args.mode:
         return None, "not checked; no next-start desktop mode was resolved"
     if sys.platform != "darwin":
-        return None, "not checked; the Plasma foreground command takes its own renderer and scene"
+        return None, "not checked; the Wayland foreground command takes its own renderer and scene"
     if report.status != "reported":
         return None, "unknown; the selected renderer's version probe was inconclusive"
     if not report.frame_pipe_v1:

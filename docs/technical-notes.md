@@ -179,11 +179,12 @@ are reconstructed, and setup/start do not run the diagnostics command. See [supp
 `./scripts/xplanet.sh test` runs offline tests with mocked HTTP, saved fixtures, and stubbed system commands. Passing tests do not establish future provider availability, a Homebrew build, or desktop and scheduled-job behavior on another Mac.
 The CI workflow runs the full offline suite on macOS with Python 3.11 (the
 minimum) and 3.15 (a newer compatibility check). The two isolated Configurator
-UI shards run on macOS with Python 3.11. There is no hosted Linux runtime
-suite. Historical Linux checks and the available
-`PYTHONPATH=scripts:. python -m tests.run_portable` data/publication subset are
-portability evidence, not current continuous Linux CI or macOS workflow coverage.
-Standalone TotalMarker usage and the portable runner remain available.
+UI shards run on macOS with Python 3.11. Hosted Ubuntu checks cover
+offline Wayland transactions, isolated Gio settings, documentation, style,
+and paired renderer integration. They do not establish native desktop
+behavior or a full Linux TotalMarker run. Use
+`PYTHONPATH=scripts:. python -m tests.run_portable` for the portable
+data/publication subset.
 
 `earth` uses a directory lock to serialize monthly map selection. Normal signals
 clean it up; a crash or SIGKILL can leave it behind. If the command reports an
@@ -396,7 +397,7 @@ Santa's position and trail on the Earth scene. The route is bundled, so there ar
 no network requests, and your scene file is not changed.
 
 It needs a live custom or stock Earth scene in an ordinary one-shot macOS
-session, or the Plasma foreground loop. Reviewed, reactive, and warm sessions,
+session, or the Wayland foreground loop. Reviewed, reactive, and warm sessions,
 `xp preview`, and `xp render` do not show it. If the overlay cannot be prepared,
 that refresh shows normal Earth. If the renderer itself fails, there is no such
 fallback; it is an ordinary failed refresh.
