@@ -1,5 +1,7 @@
 from pathlib import Path
+import json
 import os
+import re
 import select
 import shutil
 import struct
@@ -9,7 +11,7 @@ import time
 import unittest
 from unittest.mock import patch
 
-from totalmarker.config import load
+from totalmarker.config import TOML_DURATION_SCALES, TOML_KEYS, load
 from totalmarker.http import Response
 from totalmarker.paths import RootFS
 
@@ -93,6 +95,26 @@ def image_response(comment=None, **headers):
     return Response(200, {"Content-Type": "image/jpeg", **headers}, jpeg(comment))
 
 
+def toml_settings(lines):
+    """Spell canonical settings with the TOML names and units users write."""
+    names = {canonical.lower(): name for name, canonical in TOML_KEYS.items()}
+    result = []
+    for line in lines:
+        canonical, value = line.split("=", 1)
+        name = names[canonical.lower()]
+        if name in TOML_DURATION_SCALES:
+            whole, rest = divmod(int(value), TOML_DURATION_SCALES[name])
+            if rest:
+                raise ValueError(f"{name} cannot express {value} seconds")
+            value = str(whole)
+        elif value.lower() in {"on", "off"}:
+            value = "true" if value.lower() == "on" else "false"
+        elif not re.fullmatch(r"-?[0-9]+(\.[0-9]+)?", value) or canonical == "NoradCatalogIds":
+            value = json.dumps(value)
+        result.append(f"{name} = {value}\n")
+    return "".join(result)
+
+
 class SandboxFixture:
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
@@ -109,11 +131,12 @@ class SandboxFixture:
         self.addCleanup(capability.stop)
 
     def config(self, extra="", *, custom=True):
-        """Write an INI fixture for compatibility cases and unmigrated tests."""
-        text = ("CloudProvider=custom\nCloudURL=https://cloud.example.invalid/map.jpg\n"
-                if custom else "") + extra
-        (self.root / "config.ini").write_text(text)
-        return load(self.fs, "config.ini")
+        """Write a TOML fixture from short "CanonicalKey=value" lines."""
+        lines = [line for line in extra.split("\n") if line]
+        if custom:
+            lines[:0] = ["CloudProvider=custom", "CustomURLTemplate=https://cloud.example.invalid/map.jpg"]
+        (self.root / "config.toml").write_text(toml_settings(lines))
+        return load(self.fs, "config.toml")
 
     def toml_config(self, extra=""):
         """Load native TOML with a deliberately non-routable custom cloud source."""

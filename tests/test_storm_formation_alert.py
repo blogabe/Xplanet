@@ -100,7 +100,7 @@ class FormationAlertTests(Sandbox):
                    side_effect=lambda fs, settings: run(fs, settings,
                                                         fetcher=formation_fetcher(), now=NOW)):
             with redirect_stdout(output):
-                status = cli_main(["--root", str(self.root), "--config", "config.ini", "storm"])
+                status = cli_main(["--root", str(self.root), "--config", "config.toml", "storm"])
         self.assertEqual(status, 0)
         self.assertEqual(json.loads(output.getvalue())["outcome"], "changed")
         settings = self.config("StormCheckIntervalSeconds=0\n")
@@ -114,7 +114,7 @@ class FormationAlertTests(Sandbox):
                    side_effect=lambda fs, settings: run(fs, settings,
                                                         fetcher=bad, now=NOW + 60)):
             with redirect_stdout(output):
-                status = cli_main(["--root", str(self.root), "--config", "config.ini", "storm"])
+                status = cli_main(["--root", str(self.root), "--config", "config.toml", "storm"])
         self.assertEqual(status, 1)
         self.assertEqual(json.loads(output.getvalue())["outcome"], "failed")
         self.assertEqual((self.fs.read(settings.storm.marker), self.fs.read(settings.storm.arc)),

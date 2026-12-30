@@ -78,7 +78,7 @@ def _protected_paths(settings):
     for key in ("image", "labels", "state", "journal", "lock"):
         yield getattr(settings, key)
     for options in (settings.quake, settings.storm, settings.volcano,
-                    settings.norad, settings.eclipse, settings.santa):
+                    settings.norad, settings.eclipse):
         for key in ("marker", "arc", "satellite", "journal"):
             if hasattr(options, key):
                 yield getattr(options, key)

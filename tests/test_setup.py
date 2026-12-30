@@ -937,7 +937,7 @@ color = "0xE196CE"
         scripts, env, products = self._shell_fixture()
         config = self.root / "config/totalmarker.toml"
         for content, ready in ((b'[volcano]\nurl = "https://custom.test/path"\n', True),
-                               (b'[legacy]\nVolcanoProvider="weekly_html"\n', True),
+                               (b'[volcano]\nprovider = "weekly_html"\n', True),
                                (b'[volcano]\nprovider = "auto"\nenabled = false\n', False),
                                (b'[volcano]\nprovider = "auto"\n', True),
                                (b'[volcano]\nname_color = "Red"\n', False),
@@ -1276,7 +1276,7 @@ color = "0xE196CE"
             '[storm]\noutput = "markers/personal-storm"\narc_output = "arcs/personal-storm"\n'
             '[volcano]\nurl = "https://volcano.si.edu/news/WeeklyVolcanoCAP.xml"\n'
             'output = "markers/personal-volcano"\n'
-            '[cloud]\nlocal_image_name = "personal-cloud.jpg"\n')
+            '[cloud]\nlocal_image_name_template = "personal-cloud.jpg"\n')
         outputs = {
             "quake": ("markers/personal-quake",),
             "storm": ("markers/personal-storm", "arcs/personal-storm"),

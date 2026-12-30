@@ -212,7 +212,7 @@ class HealthTests(Sandbox):
         def invoke(*extra):
             output = io.StringIO()
             with redirect_stdout(output):
-                code = main(['--root', str(self.root), '--config', 'config.ini', 'health', *extra])
+                code = main(['--root', str(self.root), '--config', 'config.toml', 'health', *extra])
             return code, output.getvalue()
         before = snapshot(self.root)
         code, text = invoke()
@@ -243,7 +243,7 @@ class HealthTests(Sandbox):
         output = io.StringIO()
         with patch('totalmarker.http.HTTPTransport.request', return_value=Response(403, {})), redirect_stdout(output):
             before = snapshot(self.root)
-            code = main(['--root', str(self.root), '--config', 'config.ini', 'health', '--live', '--json'])
+            code = main(['--root', str(self.root), '--config', 'config.toml', 'health', '--live', '--json'])
         self.assertEqual(code, 1)
         self.assertEqual(rows(json.loads(output.getvalue()))['volcano']['status'], 'access_failed')
         self.assertEqual(snapshot(self.root), before)
@@ -253,7 +253,7 @@ class HealthTests(Sandbox):
         with (patch.dict(health.RUNNERS, {'clouds': broken_probe}),
               patch('totalmarker.http.HTTPTransport.request', return_value=Response(403, {})),
               redirect_stdout(io.StringIO()) as failure_output):
-            code = main(['--root', str(self.root), '--config', 'config.ini', 'health', '--live', '--json'])
+            code = main(['--root', str(self.root), '--config', 'config.toml', 'health', '--live', '--json'])
         self.assertEqual(code, 2)
         self.assertEqual(rows(json.loads(failure_output.getvalue()))['clouds']['status'], 'error')
         self.assertNotIn('PRIVATE', failure_output.getvalue())
