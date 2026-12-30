@@ -1,5 +1,6 @@
 """Native experiments use only disposable files and a separate process."""
 
+from contextlib import contextmanager, nullcontext
 import ctypes
 import os
 from pathlib import Path
@@ -12,6 +13,7 @@ import sysconfig
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 
 from trial import (ByHandleInfo, DELETE, FILE_CREATE, GENERIC_READ, GENERIC_WRITE,
                    HANDLE, IOStatusBlock, ObjectAttributes, POSIX_SEMANTICS,
@@ -130,6 +132,35 @@ class NativeTests(unittest.TestCase):
         self.assertEqual(list(self.outside.iterdir()), [self.sentinel])
         self.assertEqual(self.sentinel.read_bytes(), b"untouched")
 
+    def assert_reparse_refused(self, fs, operation):
+        # Distinguish native no-reparse refusal from successfully opening
+        # the reparse object and rejecting its attributes. An unrelated
+        # access or unsupported-API error is not evidence for either layer.
+        with patch.object(fs.api, "check_status", wraps=fs.api.check_status) as statuses:
+            try:
+                operation()
+            except Refused as exc:
+                self.assertEqual(str(exc), "Reparse points are outside the trial")
+                print("REPARSE_REFUSAL: opened object attribute", flush=True)
+            except OSError as exc:
+                failed = [call.args[0] & 0xFFFFFFFF for call in statuses.call_args_list
+                          if call.args[0] < 0]
+                self.assertEqual(failed, [0xC000050B], "Expected native reparse refusal")
+                print("REPARSE_REFUSAL: native status 0xC000050B", exc.winerror, flush=True)
+            else:
+                self.fail("Reparse path was not refused")
+
+    def assert_publish_collision(self, relative):
+        # The staging and validation path must actually reach the native
+        # rename. A refusal earlier in the operation is not this witness.
+        with patch.object(self.fs.api, "rename_in_place",
+                          wraps=self.fs.api.rename_in_place) as rename:
+            with self.assertRaises(OSError) as refused:
+                self.fs.publish_new(relative, b"changed")
+            self.assertEqual(rename.call_count, 1, "Did not reach the no-replace rename")
+            self.assertIn(refused.exception.winerror, (80, 183, 5))
+            print("NO_REPLACE_RENAME_REFUSAL:", refused.exception.winerror, flush=True)
+
     def test_01_native_regular_read_and_publish(self):
         self.assertIsNone(self.fs.read("images/frame.bin"))
         self.assertIsNone(self.fs.read("missing/frame.bin"))
@@ -146,8 +177,8 @@ class NativeTests(unittest.TestCase):
         path = self.root / "images" / "Frame.bin"
         path.write_bytes(b"old")
         for alias in ("Frame.bin", "frame.bin", "FRAME.BIN"):
-            with self.subTest(alias=alias), self.assertRaises((Refused, OSError)):
-                self.fs.publish_new("images/" + alias, b"new")
+            with self.subTest(alias=alias):
+                self.assert_publish_collision("images/" + alias)
             self.assertEqual(path.read_bytes(), b"old")
         self.assertEqual(list(path.parent.iterdir()), [path])
 
@@ -179,32 +210,51 @@ class NativeTests(unittest.TestCase):
             self.fs.read("images/" + alias)
         with self.assertRaises((Refused, OSError)):
             self.fs.publish_new("images/" + alias, b"replacement")
+        # Bypass the lexical rejection of '~' to prove the native open
+        # resolves this actual short alias, then require verified_open to
+        # reject that alias's spelling rather than the opened long name.
+        with self.fs.parent("images/" + original.name) as (
+                parent, expected, volume, _, check):
+            aliased = expected.rsplit("\\", 1)[0] + "\\" + alias
+            with self.fs.api.open(alias, parent, GENERIC_READ, SHARE_READ) as handle:
+                self.assertEqual(self.fs.api.name(handle), expected, "Not a native short alias")
+                self.assertEqual(self.fs.api.read(handle, 16), b"original")
+            with self.assertRaisesRegex(Refused, "exact canonical spelling"):
+                with self.fs.verified_open(parent, aliased, volume, alias,
+                                           GENERIC_READ, SHARE_READ):
+                    self.fail("Verified open accepted a short alias")
+            check()
         self.assertEqual(original.read_bytes(), b"original")
 
     def test_05_hardlink_refused(self):
         os.link(self.sentinel, self.root / "images" / "alias.txt")
         with self.assertRaises(Refused):
             self.fs.read("images/alias.txt")
-        with self.assertRaises((Refused, OSError)):
-            self.fs.publish_new("images/alias.txt", b"changed")
+        self.assert_publish_collision("images/alias.txt")
+        self.assertTrue(os.path.samefile(self.root / "images" / "alias.txt", self.sentinel))
         self.assert_outside_unchanged()
 
     def test_06_existing_junction_and_root_ancestor(self):
         link = self.root / "images" / "junction"
         _junction(link, self.outside)
         self.addCleanup(os.rmdir, link)
-        with self.assertRaises((Refused, OSError)):
-            self.fs.read("images/junction/sentinel.txt")
-        with self.assertRaises((Refused, OSError)):
-            self.fs.publish_new("images/junction/new.txt", b"changed")
-        # A linked root or root ancestor is not a trusted anchor.
+        self.assertEqual((link / self.sentinel.name).read_bytes(), b"untouched")
+        self.assert_reparse_refused(self.fs, lambda: self.fs.read("images/junction/sentinel.txt"))
+        self.assert_reparse_refused(
+            self.fs, lambda: self.fs.publish_new("images/junction/new.txt", b"changed"))
+        # Isolate a linked root and a linked ancestor with a regular file
+        # below them. No second linked component can mask a missed check.
+        regular = self.root / "images" / "regular.txt"
+        regular.write_bytes(b"regular")
+        self.assertEqual(self.fs.read("images/regular.txt"), b"regular")
         alias = Path(self.temp.name) / "linked-root"
         _junction(alias, self.root)
         self.addCleanup(os.rmdir, alias)
-        with self.assertRaises((Refused, OSError)):
-            FixtureFS(str(alias)).read("images/junction/sentinel.txt")
-        with self.assertRaises((Refused, OSError)):
-            FixtureFS(str(alias / "images")).read("junction/sentinel.txt")
+        self.assertEqual((alias / "images" / regular.name).read_bytes(), b"regular")
+        linked_root = FixtureFS(str(alias))
+        linked_ancestor = FixtureFS(str(alias / "images"))
+        self.assert_reparse_refused(linked_root, lambda: linked_root.read("images/regular.txt"))
+        self.assert_reparse_refused(linked_ancestor, lambda: linked_ancestor.read("regular.txt"))
         self.assert_outside_unchanged()
 
     def test_07_existing_file_and_directory_symlinks(self):
@@ -217,14 +267,18 @@ class NativeTests(unittest.TestCase):
             self.addCleanup(os.rmdir, dir_link)
         except OSError:
             self.fail("Native symlink fixture unavailable; qualification remains blocked")
-        with self.assertRaises((Refused, OSError)):
-            self.fs.read("images/linked.txt")
-        with self.assertRaises((Refused, OSError)):
-            self.fs.read("images/linked-dir/sentinel.txt")
-        with self.assertRaises((Refused, OSError)):
-            self.fs.publish_new("images/linked.txt", b"changed")
-        with self.assertRaises((Refused, OSError)):
-            self.fs.publish_new("images/linked-dir/new.txt", b"changed")
+        self.assertEqual(file_link.read_bytes(), b"untouched")
+        self.assertEqual((dir_link / self.sentinel.name).read_bytes(), b"untouched")
+        self.assert_reparse_refused(self.fs, lambda: self.fs.read("images/linked.txt"))
+        self.assert_reparse_refused(
+            self.fs, lambda: self.fs.read("images/linked-dir/sentinel.txt"))
+        # The final destination is not opened by publish_new; its protection
+        # is the atomic no-replace rename, not the reparse-open checks.
+        self.assert_publish_collision("images/linked.txt")
+        self.assertTrue(file_link.is_symlink())
+        self.assertEqual(file_link.read_bytes(), b"untouched")
+        self.assert_reparse_refused(
+            self.fs, lambda: self.fs.publish_new("images/linked-dir/new.txt", b"changed"))
         self.assert_outside_unchanged()
 
     def test_08_competing_directory_rename_and_swap(self):
@@ -252,41 +306,47 @@ class NativeTests(unittest.TestCase):
         self.assert_outside_unchanged()
 
     def test_09_existing_directory_reparse_conversion_window(self):
-        # Test fixture can actually set reparse data without renaming the
-        # directory. Pause immediately after validation, try conversion, then
-        # open a SINGLE child relative to the retained handle.
+        # Inject an actual junction conversion INSIDE publish_new at the
+        # staging open, after its last pre-create ancestor check. An
+        # absolute-path open must not be able to create a stage outside,
+        # even transiently before the stage cleanup runs.
         images = self.root / "images"
+        native_open = self.fs.api.open
         converted = False
+        relative_call = False
+        outcome = None
+
+        @contextmanager
+        def convert_at_create(name, root, access, share, disposition=1):
+            nonlocal converted, relative_call, outcome
+            if disposition != FILE_CREATE:
+                with native_open(name, root, access, share, disposition) as handle:
+                    yield handle
+                return
+            self.assertFalse(converted, "Unexpected second staging open")
+            self.assertEqual(_make_junction_on_open_dir(images, self.outside), 0,
+                             "Held-directory junction conversion was not witnessed")
+            converted = True
+            relative_call = root is not None and "/" not in name and "\\" not in name
+            try:
+                with native_open(name, root, access, share, disposition) as handle:
+                    outcome = "opened in retained directory"
+                    self.assert_outside_unchanged()  # before caller cleanup
+                    yield handle
+            except OSError as exc:
+                if outcome is None:
+                    outcome = f"native create refused ({exc.winerror})"
+                raise
+
         try:
-            with self.fs.parent("images/new.txt", write=True) as (parent, expected, volume,
-                                                                  name, check):
-                err = _make_junction_on_open_dir(images, self.outside)
-                if err:
-                    # Positive control: conversion must work without the
-                    # retained handle before we claim it was blocked.
-                    print("REPARSE_CONVERSION_WITH_HELD_HANDLE: refused", err, flush=True)
-                else:
-                    converted = True
-                    print("REPARSE_CONVERSION_WITH_HELD_HANDLE: succeeded", flush=True)
-                    with self.assertRaises((Refused, OSError)):
-                        check()
-                    # No path operation; if the kernel permits the relative
-                    # create, it must be on the original object, not target.
-                    try:
-                        with self.fs.api.open(name, parent, GENERIC_READ | GENERIC_WRITE | DELETE,
-                                              SHARE_READ, FILE_CREATE) as handle:
-                            try:
-                                self.assert_outside_unchanged()
-                            finally:
-                                self.fs.api.dispose(handle)
-                    except OSError:
-                        pass
-                    self.assert_outside_unchanged()
-            if not converted:
-                self.assertEqual(_make_junction_on_open_dir(images, self.outside), 0,
-                                 "Reparse conversion positive control failed")
-                converted = True
-                self.assert_outside_unchanged()
+            with patch.object(self.fs.api, "open", convert_at_create):
+                with self.assertRaises((Refused, OSError)):
+                    self.fs.publish_new("images/new.txt", b"contained")
+            self.assertTrue(converted, "Did not exercise publish_new staging open")
+            self.assertTrue(relative_call, "Staging open was not relative to the retained handle")
+            self.assertIsNotNone(outcome)
+            print("PUBLISH_REPARSE_CONVERSION: succeeded;", outcome, flush=True)
+            self.assert_outside_unchanged()
         finally:
             if converted:
                 os.rmdir(images)
@@ -338,34 +398,110 @@ class NativeTests(unittest.TestCase):
 
     def test_12_locked_destination_has_no_replace_qualification(self):
         # Feasibility only, NOT a FixtureFS replacement implementation.
-        # Extended rename can overwrite an opened destination. If it does,
-        # the same operation by another process can beat a retained target
-        # guard; a positive result is not proof of compare-and-swap.
-        target = self.root / "images" / "destination.txt"
-        staged = self.root / "images" / "candidate.txt"
-        target.write_bytes(b"old")
-        staged.write_bytes(b"new")
-        with self.fs.parent("images/destination.txt", write=True) as (
-                parent, expected, volume, name, check):
-            with self.fs.verified_open(parent, expected, volume, name, GENERIC_READ,
-                                       SHARE_READ) as guard:
-                with self.fs.verified_open(parent, expected.rsplit("\\", 1)[0] + "\\candidate.txt",
-                                           volume, "candidate.txt", GENERIC_READ | DELETE,
-                                           SHARE_READ) as source:
-                    try:
-                        self.fs.api.rename_in_place(source, name, flags=REPLACE | POSIX_SEMANTICS)
-                    except OSError as exc:
-                        replaced = False
-                        print("OPEN_TARGET_REPLACEMENT_PROBE: refused", exc.winerror, flush=True)
-                    else:
-                        replaced = True
-                        print("OPEN_TARGET_REPLACEMENT_PROBE: guard bypassed", flush=True)
-                # The old opened file must stay readable, including when
-                # its name was replaced. This is not a safe write contract.
-                self.assertEqual(self.fs.api.read(guard, 8), b"old")
-                check()
-        self.assertEqual(target.read_bytes(), b"new" if replaced else b"old")
-        self.assertEqual(staged.exists(), not replaced)
+        # Probe the same native operation without a reader, with a reader
+        # that shares deletion, and with one that denies deletion.
+        results = {}
+        for label, share in (("no-reader", None), ("share-delete", SHARE_READ | 4),
+                             ("deny-delete", SHARE_READ)):
+            with self.subTest(reader=label):
+                target_name = label + ".txt"
+                candidate_name = label + "-candidate.txt"
+                target = self.root / "images" / target_name
+                staged = self.root / "images" / candidate_name
+                target.write_bytes(b"old")
+                staged.write_bytes(b"new")
+                with self.fs.parent("images/" + target_name, write=True) as (
+                        parent, expected, volume, name, check):
+                    guard_context = (nullcontext(None) if share is None else
+                                     self.fs.verified_open(parent, expected, volume, name,
+                                                           GENERIC_READ, share))
+                    with guard_context as guard:
+                        candidate = expected.rsplit("\\", 1)[0] + "\\" + candidate_name
+                        with self.fs.verified_open(parent, candidate, volume, candidate_name,
+                                                   GENERIC_READ | DELETE, SHARE_READ) as source:
+                            try:
+                                self.fs.api.rename_in_place(source, name,
+                                                           flags=REPLACE | POSIX_SEMANTICS)
+                            except OSError as exc:
+                                replaced = False
+                                print("OPEN_TARGET_REPLACEMENT_PROBE:", label,
+                                      "refused", exc.winerror, flush=True)
+                            else:
+                                replaced = True
+                                print("OPEN_TARGET_REPLACEMENT_PROBE:", label,
+                                      "replaced", flush=True)
+                        # The old opened file must stay readable, including
+                        # when its name was replaced. This is not a safe
+                        # compare-and-swap write contract.
+                        if guard is not None:
+                            self.assertEqual(self.fs.api.read(guard, 8), b"old")
+                        check()
+                self.assertEqual(target.read_bytes(), b"new" if replaced else b"old")
+                self.assertEqual(staged.exists(), not replaced)
+                self.assert_outside_unchanged()
+                results[label] = replaced
+
+        # Do not silently interpret a generic failure as a denied-reader
+        # result. If controls cannot establish replacement, keep the probe
+        # inconclusive; this branch enables no existing-file writes.
+        if results.get("no-reader") and results.get("share-delete"):
+            print("REPLACEMENT_CONTROLS: both succeeded;", "guard bypassed" if
+                  results.get("deny-delete") else "deny-delete reader refused", flush=True)
+        else:
+            print("REPLACEMENT_CONTROLS: inconclusive", flush=True)
+
+    def test_13_pre_rename_ancestor_recheck(self):
+        # NTFS refuses converting a populated directory into a junction.
+        # Instead inject a deterministic ancestor-check refusal AFTER an
+        # actual stage write and flush. The production trial must invoke
+        # that check again before entering its native rename.
+        native_parent = self.fs.parent
+        native_write = self.fs.api.write
+        wrote = False
+
+        @contextmanager
+        def parent_with_tripwire(relative, *, write=False):
+            with native_parent(relative, write=write) as (
+                    parent, expected, volume, name, check):
+                def checked():
+                    check()
+                    if wrote:
+                        raise Refused("Injected ancestor recheck refusal after stage write")
+                yield parent, expected, volume, name, checked
+
+        def write_and_arm(handle, data):
+            nonlocal wrote
+            native_write(handle, data)
+            self.assertEqual(len(list((self.root / "images").iterdir())), 1)
+            wrote = True
+
+        with patch.object(self.fs, "parent", parent_with_tripwire), patch.object(
+                self.fs.api, "write", write_and_arm), patch.object(
+                self.fs.api, "rename_in_place", wraps=self.fs.api.rename_in_place) as rename:
+            with self.assertRaisesRegex(Refused, "Injected ancestor recheck refusal"):
+                self.fs.publish_new("images/new.txt", b"staged")
+            self.assertTrue(wrote, "Did not witness a real stage write")
+            rename.assert_not_called()
+        self.assertEqual(list((self.root / "images").iterdir()), [])
+        self.assert_outside_unchanged()
+
+    def test_14_case_sensitive_directory_refused(self):
+        directory = self.root / "images" / "case-sensitive"
+        directory.mkdir()
+        result = subprocess.run(["fsutil.exe", "file", "setCaseSensitiveInfo",
+                                 str(directory), "enable"], capture_output=True, timeout=30)
+        if result.returncode:
+            self.skipTest("Native case-sensitive fixture unavailable; refusal not qualified")
+        upper, lower = directory / "File.txt", directory / "file.txt"
+        upper.write_bytes(b"upper")
+        lower.write_bytes(b"lower")
+        self.assertEqual(upper.read_bytes(), b"upper")
+        self.assertEqual(lower.read_bytes(), b"lower")
+        with self.assertRaisesRegex(Refused, "Case-sensitive directory"):
+            self.fs.read("images/case-sensitive/File.txt")
+        with self.assertRaisesRegex(Refused, "Case-sensitive directory"):
+            self.fs.publish_new("images/case-sensitive/new.txt", b"changed")
+        self.assertEqual({entry.name for entry in directory.iterdir()}, {"File.txt", "file.txt"})
         self.assert_outside_unchanged()
 
 
