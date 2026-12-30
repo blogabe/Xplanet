@@ -1,4 +1,7 @@
 # Native, data-only v2 launcher policy. Leave shell evaluations to v1 only.
+# The last guide on changing packages. It also covers the one retired after 2.2.0.
+V2_SWITCH_ADVICE='To change to the current xplanet2 formula and keep the old package for rollback, follow the 2.2.4 guide: https://github.com/blogabe/Xplanet/blob/fd76645a100531db1eb74dafb0db18d9a545b8a1/docs/management.md#switch-homebrew-variants'
+
 v2_executable_path() {
     [[ "$1" == /* && "$1" != *[[:cntrl:]]* && -f "$1" && -x "$1" ]]
 }
@@ -78,9 +81,7 @@ v2_check_accent_renderer_version() {
     [[ "$first" =~ '^Xplanet (2[.]([01][.][0-9]+|2[.][0-3]))([[:space:]]|$)' ]] || return 0
     version=$match[1]
     advice='Use the matching complete Xplanet archive or select a renderer at 2.2.4 or later, then retry.'
-    if [[ "$executable" == */Cellar/xplanet2-cspice/* ]]; then
-        advice='Follow Switch Homebrew variants in docs/management.md to replace the retired xplanet2-cspice formula, then retry.'
-    elif [[ "$executable" == */Cellar/xplanet2/* ]]; then
+    if [[ "$executable" == */Cellar/xplanet2/* ]]; then
         advice="Run 'brew update && brew upgrade blogabe/xplanet/xplanet2', then retry. Use './scripts/xplanet.sh diagnostics' if the launcher still selects the old binary."
     fi
     fail "renderer $version ($executable) does not support this launcher's accent labels; xplanet2 2.2.4 or later is required. $advice"
@@ -230,35 +231,20 @@ v2_load_policy() {
     fi
 }
 
-# A bare update must preserve the variant. Require a saved, safe binding
-# before comparing resolved paths to the two supported Brew receipts.
-v2_homebrew_bound_formula() {
-    local query="$1" found='' formula prefix renderer
+# A bare update requires a saved, safe binding that resolves to the renderer in
+# the installed xplanet2 keg, with a receipt from this tap.
+v2_homebrew_bound() {
+    local query="$1" prefix renderer
     [[ "$query" == /* && -x "$query" &&
        -f "$project_root/.state/xplanet/renderer.path" ]] || return 1
     v2_policy_binary || return 1
     renderer="${REPLY:A}"
-    for formula in blogabe/xplanet/xplanet2 blogabe/xplanet/xplanet2-cspice; do
-        prefix=$(HOMEBREW_NO_AUTO_UPDATE=1 "$query" --prefix --installed "$formula" 2>/dev/null) ||
-            continue
-        v2_homebrew_package_layout "$prefix" || continue
-        [[ "${prefix:A}/libexec/bin/xplanet2" == "$renderer" && -z "$found" ]] || continue
-        [[ "$(build_option_json "$prefix/INSTALL_RECEIPT.json" source.tap)" == blogabe/xplanet &&
-           "$(build_option_json "$prefix/INSTALL_RECEIPT.json" source.path)" == */"${formula:t}.rb" ]] || continue
-        found="$formula"
-    done
-    # Homebrew may no longer resolve a retired recipe. The saved renderer
-    # and the installed receipt still identify the retained historical keg.
-    if [[ -z "$found" && "$renderer" == */libexec/bin/xplanet2 ]]; then
-        prefix="${renderer:h:h:h}"
-        if v2_homebrew_package_layout "$prefix" &&
-           [[ "$(build_option_json "$prefix/INSTALL_RECEIPT.json" source.tap)" == blogabe/xplanet &&
-              "$(build_option_json "$prefix/INSTALL_RECEIPT.json" source.path)" == */xplanet2-cspice.rb ]]; then
-            found=blogabe/xplanet/xplanet2-cspice
-        fi
-    fi
-    [[ -n "$found" ]] || return 1
-    REPLY="$found"
+    prefix=$(HOMEBREW_NO_AUTO_UPDATE=1 "$query" --prefix --installed blogabe/xplanet/xplanet2 2>/dev/null) ||
+        return 1
+    v2_homebrew_package_layout "$prefix" &&
+        [[ "${prefix:A}/libexec/bin/xplanet2" == "$renderer" &&
+           "$(build_option_json "$prefix/INSTALL_RECEIPT.json" source.tap)" == blogabe/xplanet &&
+           "$(build_option_json "$prefix/INSTALL_RECEIPT.json" source.path)" == */xplanet2.rb ]]
 }
 
 # Native verification is authoritative for the desktop, not just a UI hint.

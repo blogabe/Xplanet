@@ -16,6 +16,9 @@ from totalmarker.http import Response
 from totalmarker.paths import RootFS
 
 PROJECT = Path(__file__).resolve().parents[1]
+# Pinned, because the current guide no longer covers the retired formula.
+SWITCH_GUIDE = ("https://github.com/blogabe/Xplanet/blob/fd76645a100531db1eb74dafb0db18d9a545b8a1/"
+                "docs/management.md#switch-homebrew-variants")
 
 
 def cloud_template(provider="custom"):
