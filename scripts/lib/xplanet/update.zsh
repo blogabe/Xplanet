@@ -287,6 +287,7 @@ advance_update_repository() {
 guard_update_scene_selection() {
     local toml_selector="$project_root/config/desktop-v2.scene"
     retained_keg='' retained_digest=''
+    v2_refuse_old_selection
     if [[ -e "$toml_selector" || -L "$toml_selector" ]]; then
         plan_retained_keg ||
             fail "a TOML Configurator scene is selected, and this update cannot keep the renderer it was reviewed with: $REPLY. The selection, launcher, and renderer were not changed. See Homebrew updates with a selected scene in docs/management.md."
