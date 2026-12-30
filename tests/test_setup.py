@@ -69,8 +69,7 @@ class SetupTests(Sandbox):
     def test_v2_stock_setup_keeps_stock_scene_and_binds_renderer(self):
         scripts, env, products = self._shell_fixture()
         config = self.root / "config"
-        for name in ("xp.conf", "xp.def"):
-            (config / name).unlink()
+        (config / "xplanet.toml").unlink()
         renderer = self.root / "package/bin/xplanet2"
         renderer.parent.mkdir(parents=True)
         renderer.write_text("#!/bin/sh\nprintf 'policy\\t1\\nscene\\tstock\\nlive\\ttrue\\ntransport\\tone-shot\\n'\n")
@@ -83,8 +82,6 @@ class SetupTests(Sandbox):
         result = self._inspect(scripts, env, "--defaults", input="")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse((config / "xplanet.toml").exists())
-        self.assertFalse((config / "xp.conf").exists())
-        self.assertFalse((config / "xp.def").exists())
         self.assertTrue((config / "earth").is_file())
         binding = self.root / ".state/xplanet/renderer.path"
         self.assertEqual(binding.read_text(), str(renderer) + "\n")
@@ -102,6 +99,7 @@ class SetupTests(Sandbox):
         config = self.root / "config"
         renderer = self.root / "mock-xplanet"
         renderer.write_text("#!/bin/sh\nprintf 'policy\\t1\\nscene\\tconfig/missing.toml\\nlive\\ttrue\\ntransport\\tone-shot\\n'\n")
+        renderer.chmod(0o700)
         (config / "launcher.toml").write_text('[desktop]\nscene="config/missing.toml"\n')
         env["XPLANET_V2_MANAGED_BIN"] = str(renderer)
         result = self._inspect(scripts, env, "--defaults", input="")

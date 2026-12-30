@@ -48,8 +48,10 @@ with no personal configuration. Do not run these checks on a working desktop.
    Include a marker font that only mattered at a real display canvas. Record
    the incumbent process, last visible frame and failure status when a
    replacement fails. Check centered fit and label readability at high
-   backing scale. Verify rollback to the previous 2.x release from a
-   separate, configured checkout.
+   backing scale. In a checkout without `config/xplanet.toml` or
+   `config/launcher.toml`, confirm that `start` and `render` stop with one
+   message that says how to set up, and change nothing. Verify rollback to the
+   previous 2.x release from a separate, configured checkout.
    Log out and back in, and confirm that the desktop returns. Change a scratch
    monthly-map link and confirm that the next start or restart uses the new month.
    For the [prepared map cache](management.md), compare exact
