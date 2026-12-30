@@ -86,20 +86,20 @@ jobs:
         run: |
           python -m venv "$RUNNER_TEMP/configurator"
           "$RUNNER_TEMP/configurator/bin/python" -m pip install --require-hashes --only-binary=:all: -r scripts/configurator/requirements.txt
-      - name: Configurator UI shard 2/2
-        id: ui_shard_2
-        if: ${{ !cancelled() && matrix.python == '3.11' && steps.ui_setup.outcome == 'success' }}
-        env:
-          UI_SHARD: '2'
-          TZ: UTC
-          PYTHONPATH: scripts:.
-          PYTHONDONTWRITEBYTECODE: '1'
-        run: '"$RUNNER_TEMP/configurator/bin/python" -B -m tests.run_configurator_ui --shard "$UI_SHARD"'
       - name: Configurator UI shard 1/2
         id: ui_shard_1
         if: ${{ !cancelled() && matrix.python == '3.11' && steps.ui_setup.outcome == 'success' }}
         env:
           UI_SHARD: '1'
+          TZ: UTC
+          PYTHONPATH: scripts:.
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: '"$RUNNER_TEMP/configurator/bin/python" -B -m tests.run_configurator_ui --shard "$UI_SHARD"'
+      - name: Configurator UI shard 2/2
+        id: ui_shard_2
+        if: ${{ !cancelled() && matrix.python == '3.11' && steps.ui_setup.outcome == 'success' }}
+        env:
+          UI_SHARD: '2'
           TZ: UTC
           PYTHONPATH: scripts:.
           PYTHONDONTWRITEBYTECODE: '1'
