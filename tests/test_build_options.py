@@ -148,12 +148,23 @@ sys.stdout.write(Path(os.environ["TEST_FORMULA_METADATA"]).read_text())
                         if select.select([master], [], [], .05)[0]:
                             output += os.read(master, 65536)
                     self.assertIn(b"Use the fixed xplanet2 build profile? [y/N] ", output)
+                    if answer == b"\x04":
+                        # zsh prints the prompt just before it starts to read.
+                        state = ""
+                        while not state.startswith("S") and time.monotonic() < deadline:
+                            state = subprocess.check_output(
+                                ["/bin/ps", "-o", "state=", "-p", str(process.pid)], text=True).strip()
+                        self.assertTrue(state.startswith("S"), (state, output))
                     os.write(master, answer)
-                    self.assertEqual(process.wait(timeout=10), expected, output)
+                    # macOS holds an exiting process until its terminal output is read.
+                    while process.poll() is None and time.monotonic() < deadline:
+                        if select.select([master], [], [], .05)[0]:
+                            output += os.read(master, 65536)
+                    self.assertEqual(process.poll(), expected, output)
                 finally:
                     if process.poll() is None:
                         process.kill()
-                        process.wait()
-                    os.close(master)
                     os.close(slave)
+                    os.close(master)
+                    process.wait()
                 self.assertEqual(list(self.scratch.iterdir()), [])
