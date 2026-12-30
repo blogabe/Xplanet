@@ -17,7 +17,7 @@ update_xplanet() {
         brew_query=$(command -v brew) ||
             fail "use update --homebrew-v2 with the matching Homebrew installation"
         v2_homebrew_bound "$brew_query" ||
-            fail "the saved renderer is not the installed xplanet2 formula; use update --homebrew-v2 explicitly"
+            fail "the saved renderer is not the installed xplanet2 formula, and nothing was changed. If none is saved yet, use update --homebrew-v2. $V2_SWITCH_ADVICE"
         package_formula=blogabe/xplanet/xplanet2
         package_binary=xplanet2
         local_package=v2

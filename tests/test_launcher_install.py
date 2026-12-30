@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 from .build_options_support import INSTALL_BREW_FIXTURE
-from .support import copy_launcher, PROJECT, Sandbox, wait_for_prompt
+from .support import copy_launcher, PROJECT, Sandbox, SWITCH_GUIDE, wait_for_prompt
 
 
 LEGACY_FIXTURES = PROJECT / "tests/fixtures/legacy-setup"
@@ -138,6 +138,31 @@ esac
         same = self.run_install_v2()
         self.assertEqual(same.returncode, 0, same.stdout + same.stderr)
         self.assertEqual(binding.read_bytes(), before)
+
+    def test_retired_cspice_renderer_gets_the_pinned_switch_guide(self):
+        self.prepare_managed_v2_install()
+        self.assertEqual(self.run_install_v2().returncode, 0)
+        keg = self.base / "opt/xplanet2-cspice"
+        shutil.copytree(self.v2_prefix, keg, symlinks=True)
+        binding = self.config.parent / ".state/xplanet/renderer.path"
+        binding.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        binding.write_text(str(keg / "bin/xplanet2") + "\n")
+        binding.chmod(0o600)
+        old_keg = {path: path.read_bytes() for path in keg.rglob("*") if path.is_file()}
+        old_config = {path: path.read_bytes() for path in self.config.rglob("*") if path.is_file()}
+        self.trace.unlink()
+        blocked = self.run_install_v2()
+        self.assertEqual(blocked.returncode, 1, blocked.stdout + blocked.stderr)
+        self.assertIn("Nothing was changed", blocked.stderr)
+        self.assertIn(SWITCH_GUIDE, blocked.stderr)
+        self.assertNotIn("Use update", blocked.stderr)
+        self.assertEqual(binding.read_text(), str(keg / "bin/xplanet2") + "\n")
+        self.assertEqual({path: path.read_bytes() for path in keg.rglob("*") if path.is_file()},
+                         old_keg)
+        self.assertEqual({path: path.read_bytes() for path in self.config.rglob("*")
+                          if path.is_file()}, old_config)
+        self.assertEqual(self.trace.read_text().splitlines(),
+                         ["brew --prefix --installed blogabe/xplanet/xplanet2"])
 
     def test_fresh_v2_installs_despite_output_from_failed_prefix_lookup(self):
         self.prepare_managed_v2_install()
