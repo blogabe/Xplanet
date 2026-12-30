@@ -485,11 +485,11 @@ if False:""")
         self.success('start')
         original, job = self.snapshot(self.plist), self.state.read_bytes()
         self.trace.unlink()
-        selector = self.root / 'config/desktop.scene'
+        selector = self.root / 'config/desktop-v2.scene'
         selector.write_text('v1 ' + 'a' * 64 + '\n')
         result = self.invoke('restart')
         self.assertEqual(result.returncode, 2, result.stderr)
-        self.assertIn('selected scene', result.stderr)
+        self.assertIn('a TOML Configurator scene is selected', result.stderr)
         self.assertEqual(self.state.read_bytes(), job)
         self.assertEqual(self.snapshot(self.plist), original)
         self.assert_not_started_or_stopped()

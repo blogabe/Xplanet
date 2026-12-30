@@ -18,7 +18,6 @@ requested workflow:
 - `lib/xplanet/management.zsh`: orchestrate the interactive management menu.
 - `lib/xplanet/management-dashboard.zsh` and `lib/xplanet/management-view.zsh`: collect and present dashboard status.
 - `lib/xplanet/management-input.zsh` and `lib/xplanet/management-troubleshooting.zsh`: handle terminal input and recovery guidance.
-- `lib/xplanet/scene.zsh`: validate and resolve the immutable selected revision.
 - `lib/xplanet/python-runtime.zsh`: explicit interpreter selection and provider preparation.
 - `lib/xplanet/diagnostics.zsh`: explicit renderer-support collection and saved evidence.
 - `run-totalmarker`: select compatible Python and invoke the data CLI.
@@ -64,8 +63,7 @@ sampled clock identifies an attempt; it is not a per-request network audit trail
 | Personal config and `.plist` files | User-owned, preserved by setup, excluded from source |
 | `config/scenes/` | User-owned named native scene library and associated frozen data; explicit new-copy saves |
 | `config/desktop-v2.scene` | Reviewed TOML selection for the next explicit start/restart; absence leaves the custom policy in effect |
-| `config/desktop.scene` | Historical 1.x selector; clear explicitly before using v2 |
-| `.state/xplanet/scenes/` | Retained tool-managed scene revisions; validate native/resource hashes, not disposable cache |
+| `config/desktop.scene` | Selection from Xplanet 1.x; refused and never changed until you move it away |
 | `.state/configurator/venv/` | Explicitly prepared isolated UI runtime; separately replaceable |
 | `.state/configurator/drafts/` | Historical 1.x private drafts, if present; preserve during runtime rebuilds |
 | `.state/configurator/binary-evidence.json` | Bounded historical binary-support cache; not proof of running scene |

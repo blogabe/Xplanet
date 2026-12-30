@@ -137,6 +137,6 @@ class SavedSceneUITest(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual((config / "working-copy-copy.toml").read_text(), source.text)
                     self.assertEqual(saved.read_text(), edited)
                     self.assertEqual(anchor.read_text(), DEFAULT_TOML_SOURCE)
-                    self.assertFalse((config / "desktop.scene").exists())
+                    self.assertFalse((config / "desktop-v2.scene").exists())
             finally:
                 await app.session.close()

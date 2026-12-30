@@ -13,8 +13,7 @@ import sys
 import tomllib
 import uuid
 
-from .handoff import digest, real_path
-from .selection import prepare_state, read_file, UncertainSelection
+from .selection import digest, prepare_state, read_file, real_path, UncertainSelection
 from .scene_features import check_local_renderer
 from .native_dependencies import (
     CAPABILITY as NATIVE_DEPENDENCIES,
@@ -76,10 +75,8 @@ def require_mode(root):
         raise ValueError("This checkout has not opted into v2 TOML scenes.")
     if os.path.lexists(root / "config/desktop.scene"):
         raise ValueError(
-            "Clear the legacy Configurator selection (config/desktop.scene) first. "
-            "Run ./scripts/xplanet.sh config --show-selection, then "
-            "./scripts/xplanet.sh config --use-legacy --expect-selected CURRENT_ID "
-            "with the displayed ID. If inspection fails, see docs/launcher-config-migration.md."
+            "config/desktop.scene selects an Xplanet 1.x scene. Move that file out of config/ "
+            "and keep it as a backup, then review the TOML scene again."
         )
 
 

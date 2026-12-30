@@ -17,9 +17,7 @@ require Textual.
 - `replay_ui.py`, `scene_cues.py` and `mission_replay.py` handle frame-time
   replay and the offline mission atlas. `replay_bundle.py`, `scene_pack.py`
   and `scene_registry.py` handle offline data and scene portability.
-- The headless 1.6.2 launcher can still inspect or roll back an existing
-  native selection. See [legacy launcher compatibility](apply-design.md)
-  and the renderer's [legacy import path](import.md).
+- Old `.conf` files come in through the renderer's [import path](import.md).
 
 The editor trusts local scene references; it is not a security sandbox.
 Pack and bundle boundaries have separate path, integrity, and size checks.

@@ -70,7 +70,7 @@ class GalleryUITest(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual((config / name).read_text(), area.text)
                     self.assertEqual(template.read_text(), source)
                     self.assertFalse(app.gallery_unsaved)
-                    self.assertFalse((config / "desktop.scene").exists())
+                    self.assertFalse((config / "desktop-v2.scene").exists())
             finally:
                 await app.session.close()
 

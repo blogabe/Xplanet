@@ -6,6 +6,7 @@ update_xplanet() {
     local update_git_dir update_lock_fd update_recovery update_result
     local rollback_start='' rollback_target='' rollback_package=''
     local package_formula=blogabe/xplanet/xplanet package_binary=xplanet
+    v2_refuse_old_selection
     if [[ "${local_package:-v1}" == v2 ]]; then
         v2_desktop_requested || fail "xplanet2 update requires a v2 TOML checkout"
         package_formula="blogabe/xplanet/${local_v2_formula:-xplanet2}"
@@ -268,6 +269,8 @@ prepare_update_repository() {
 
 advance_update_repository() {
     local dirty
+    # The selection may have appeared since the update started.
+    v2_refuse_old_selection
     [[ "$("$git_bin" -C "$project_root" symbolic-ref --quiet --short HEAD)" == "$update_branch" &&
        "$("$git_bin" -C "$project_root" rev-parse --verify 'HEAD^{commit}')" == "$update_starting_head" ]] ||
         fail "checkout changed during Homebrew review; update stopped"
@@ -285,15 +288,12 @@ advance_update_repository() {
 }
 
 guard_update_scene_selection() {
-    local selector="$project_root/config/desktop.scene"
     local toml_selector="$project_root/config/desktop-v2.scene"
     retained_keg='' retained_digest=''
+    v2_refuse_old_selection
     if [[ -e "$toml_selector" || -L "$toml_selector" ]]; then
         plan_retained_keg ||
             fail "a TOML Configurator scene is selected, and this update cannot keep the renderer it was reviewed with: $REPLY. The selection, launcher, and renderer were not changed. See Homebrew updates with a selected scene in docs/management.md."
-    fi
-    if [[ -e "$selector" || -L "$selector" ]]; then
-        fail "a Configurator scene is selected and may be bound to the renderer Homebrew is about to replace. Use 'config --show-selection' then 'config --use-legacy --expect-selected CURRENT_ID' with the displayed ID before updating. For v2, review and Apply your TOML scene after rebuilding. The selection and renderer were not changed."
     fi
 }
 

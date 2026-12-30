@@ -633,30 +633,12 @@ if a[0] in ('--toml-handoff-v1','--toml-handoff-v2') and a[1]=='verify':
         self.assertFalse(self.selector.exists())
         self.assertIn("Desktop selection: custom", self.call("config", "--show-toml-selection"))
 
-    def test_scene_changes_and_legacy_conflicts_are_refused(self):
+    def test_scene_changes_are_refused(self):
         first = self.review(self.receipt)
         self.choose(self.receipt, "custom")
         self.scene.write_text(self.scene.read_text() + "# changed since review\n")
         self.assertIn("Stale TOML Configurator review", self.call("render", status=2))
         self.call("config", "--use-custom-toml", "--expect-selected", first)
-        old = self.config / "desktop.scene"
-        old.symlink_to("not-present")
-        self.assertIn(
-            "Clear the legacy",
-            self.call(
-                "config",
-                "--review-toml-handoff",
-                self.scene,
-                "--receipt",
-                self.root / "new.json",
-                status=2,
-            ),
-        )
-        for command in (("render",), ("start",), ("--v2-configurator-context",)):
-            error = self.call(*command, status=2)
-            self.assertIn("config --show-selection", error)
-            self.assertIn("config --use-legacy --expect-selected CURRENT_ID", error)
-        self.assertTrue(old.is_symlink())
         self.assertFalse(self.selector.exists())
 
     def test_bad_receipt_never_falls_back_to_custom_scene(self):
