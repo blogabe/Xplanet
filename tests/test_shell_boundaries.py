@@ -1,10 +1,9 @@
 """The public entry separates standalone/bootstrap/data and macOS workflows."""
 import os
-import shlex
 from pathlib import Path
 import subprocess
 
-from .support import Sandbox, copy_launcher
+from .support import Sandbox, copy_launcher, write_renderer
 
 
 class ShellBoundaryTests(Sandbox):
@@ -62,7 +61,9 @@ class ShellBoundaryTests(Sandbox):
         display.write_bytes(original_display)
         config=self.root/'config'
         config.mkdir()
-        (config/'xp.def').write_text('XPLANET_HOME='+shlex.quote(str(self.root))+'\nEARTH_MAP_PRE=world/world\n')
+        (config/'launcher.toml').write_text('[maps]\nmonthly_set = "world"\n')
+        renderer=self.root/'xplanet2'
+        write_renderer(renderer)
         maps=self.root/'maps/world'
         maps.mkdir(parents=True)
         source=maps/'world.200411.3x5400x2700.png'
@@ -74,7 +75,8 @@ class ShellBoundaryTests(Sandbox):
         date.write_text('#!/bin/sh\nprintf "11\\n"\n')
         date.chmod(0o700)
         selected=subprocess.run([str(self.entry),'earth'],cwd=self.base,
-                                env={**os.environ,'HOME':str(self.base),'ZDOTDIR':str(startup),'PATH':str(tools)+':/usr/bin:/bin'},
+                                env={**os.environ,'HOME':str(self.base),'ZDOTDIR':str(startup),
+                                     'XPLANET_V2_MANAGED_BIN':str(renderer),'PATH':str(tools)+':/usr/bin:/bin'},
                                 capture_output=True,text=True,timeout=5)
         self.assertEqual(selected.returncode,0,selected.stderr)
         self.assertIn('Earth map changed',selected.stdout)

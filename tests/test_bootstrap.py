@@ -109,7 +109,7 @@ if not os.environ.get("NO_INSTALLER"):
         )
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertEqual((self.home / "install-command").read_text(), "install\n")
-        self.assertEqual((self.home / "install-options").read_text(), "--homebrew-v2\n")
+        self.assertEqual((self.home / "install-options").read_text(), "\n")
         self.assertEqual((self.home / "install-answer").read_text(), "interactive answer\n")
         calls = self.calls()
         self.assertEqual(calls[0], ["curl", "-fsSL", url])
@@ -172,14 +172,6 @@ raise SystemExit(subprocess.call(
         self.assertIn("/feature/your-branch/scripts/xp-bootstrap.sh", [call for call in self.calls() if call[0] == "curl"][0][-1])
         self.assertIn("feature/your-branch", self.calls()[-1])
         self.assertEqual((self.home / "install-answer").read_text(), "branch answer\n")
-
-    def test_legacy_bootstrap_from_main_refuses_before_download_or_clone(self):
-        result = self.run_bootstrap("bootstrap", "--legacy-1.6")
-        self.assertEqual(result.returncode, 2, result.stderr)
-        self.assertIn("main no longer contains legacy templates", result.stderr)
-        self.assertEqual(self.calls(), [])
-        self.assertFalse((self.home / ".xplanet").exists())
-
 
     def test_failed_entry_download_in_documented_command_never_executes(self):
         # curl writes a complete entry point before failing, as a stronger case
@@ -278,23 +270,19 @@ raise SystemExit(subprocess.call(
         self.assertEqual(self.calls(), [])
         self.assertFalse((self.home / ".xplanet").exists())
 
-    def test_bootstrap_forwards_package_selector_without_probing(self):
+    def test_bootstrap_accepts_the_package_selector_without_probing(self):
         result = self.run_bootstrap("bootstrap", "--homebrew-v2", "--defaults")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.home / "install-options").read_text().splitlines(),
-                         ["--homebrew-v2", "--defaults"])
+                         ["--defaults"])
         self.assertFalse(any(call[0] == "brew" for call in self.calls()))
 
-    def test_duplicate_package_selectors_are_rejected_before_download(self):
-        result = self.run_bootstrap("bootstrap", "--homebrew-v2", "--legacy-1.6")
-        self.assertEqual(result.returncode, 2)
-        self.assertEqual(self.calls(), [])
-
-    def test_build_choices_are_forwarded_to_installer(self):
-        result = self.run_bootstrap("bootstrap", "--with-cspice", "--without-giflib")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual((self.home / "install-options").read_text().splitlines(),
-                         ["--with-cspice", "--without-giflib"])
+    def test_unknown_options_are_rejected_before_download(self):
+        for option in ("--legacy-1.6", "--with-cspice", "--homebrew-v2"):
+            with self.subTest(option=option):
+                result = self.run_bootstrap("bootstrap", "--homebrew-v2", option)
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(self.calls(), [])
 
     def test_conflicting_build_modes_are_rejected_before_download(self):
         for flags in (("--defaults", "--with-cspice"), ("--defaults", "--defaults"),

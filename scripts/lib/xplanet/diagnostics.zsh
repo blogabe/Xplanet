@@ -29,31 +29,22 @@ renderer_diagnostics() (
         if [[ "$explicit" == false ]]; then
             load_helpers display
             if v2_desktop_requested ||
-               [[ -e "$project_root/config/xp.def" || -L "$project_root/config/xp.def" ||
-                  -e "$project_root/config/desktop.scene" || -L "$project_root/config/desktop.scene" ||
+               [[ -e "$project_root/config/desktop.scene" || -L "$project_root/config/desktop.scene" ||
                   -e "$project_root/config/desktop-v2.scene" || -L "$project_root/config/desktop-v2.scene" ]]; then
                 desktop_command
                 renderer=$XPLANET_BIN selection=configured
                 if [[ -n "$V2_REACTIVE" ]]; then
                     mode=reactive
-                elif [[ -n "$V2_SCENE" ]]; then
+                else
                     mode=authored
                     options+=(--scene "$V2_SCENE" --scene-root "$V2_SCENE_ROOT")
-                else
-                    mode=legacy
                 fi
-                options+=(--mode "$mode" --transport "$XPLANET_DESKTOP_TRANSPORT")
+                options+=(--mode "$mode" --transport "$V2_TRANSPORT")
                 if [[ -n "$V2_FIT" ]]; then options+=(--fit); fi
                 if [[ -n "$V2_PLACEMENT" ]]; then options+=(--placement); fi
             fi
         fi
-        if [[ "$mode" == legacy || "${renderer:t}" == xplanet ]]; then
-            path_choice=$(whence -p xplanet) || path_choice=''
-            [[ -n "$path_choice" ]] || path_choice=$(whence -p xplanet2) || path_choice=''
-        else
-            path_choice=$(whence -p xplanet2) || path_choice=''
-            [[ -n "$path_choice" ]] || path_choice=$(whence -p xplanet) || path_choice=''
-        fi
+        path_choice=$(whence -p xplanet2) || path_choice=''
         [[ -n "$renderer" ]] || renderer="$path_choice"
         [[ -n "$renderer" ]] || fail "no renderer on PATH; use diagnostics --renderer /absolute/path/to/xplanet2"
         [[ -z "$path_choice" ]] || options+=(--path-choice "${path_choice:a}")

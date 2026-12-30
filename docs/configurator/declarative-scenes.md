@@ -58,7 +58,7 @@ PYTHONPATH=scripts python3 -m configurator.mission_replay --output Voyager-1-Rep
 
 You can also open a specific TOML scene, including one created by the importer.
 JSON remains supported for machine-authored scenes. The editor does not
-change older `xp.conf`/`xp.def` views or start the desktop display.
+start the desktop display.
 
 With a renderer that supports authored `maps.quality`, set `quality = "linear"`
 under `[maps]` to opt in to linear-light texture processing. Omitting the

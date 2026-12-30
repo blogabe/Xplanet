@@ -23,9 +23,10 @@ generated source ZIP. The complete package includes the renderer, launcher
 files, and seasonal maps. Older renderer-only downloads are in the
 [renderer releases](https://github.com/blogabe/xplanet-renderer/releases).
 
-Xplanet 2 ships TOML setup examples. For an older installation, see the
-[v2 migration guide](docs/launcher-config-migration.md) or the separate
-[legacy 1.6.2 release](https://github.com/blogabe/xplanet-legacy/releases/tag/v1.6.2).
+Xplanet 2 ships TOML setup examples; see the
+[configuration guide](docs/launcher-config-migration.md). The original 1.6.2
+renderer and its launcher stay available as the
+[archived 1.6.2 release](https://github.com/blogabe/xplanet-legacy/releases/tag/v1.6.2).
 
 ## Install on macOS
 
@@ -53,7 +54,7 @@ checkout.
 This prepares missing files without fetching live feeds, registering jobs or
 starting the desktop. Use `./scripts/xplanet.sh setup` to review automation or
 `./scripts/xplanet.sh start` to start the desktop. The stock scene does not
-display managed live feeds. See [setup and build choices](docs/management.md).
+display managed live feeds. See [setup and installation](docs/management.md).
 
 ## First render from a complete archive
 

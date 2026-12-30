@@ -12,8 +12,7 @@ from totalmarker.config import load
 from totalmarker.paths import RootFS
 from totalmarker import santa_replay as santa
 
-from .native_renderer_cwd import solid_png
-from .native_renderer_overlays import pixels
+from .native_renderer_overlays import pixels, solid_png
 from .test_meteor_draft import PEAK
 
 

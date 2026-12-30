@@ -1,4 +1,4 @@
-# Native, data-only v2 launcher policy. Leave shell evaluations to v1 only.
+# Native, data-only launcher policy.
 # The last guide on changing packages. It also covers the one retired after 2.2.0.
 V2_SWITCH_ADVICE='To change to the current xplanet2 formula and keep the old package for rollback, follow the 2.2.4 guide: https://github.com/blogabe/Xplanet/blob/fd76645a100531db1eb74dafb0db18d9a545b8a1/docs/management.md#switch-homebrew-variants'
 
@@ -95,6 +95,11 @@ v2_desktop_requested() {
     return 1
 }
 
+v2_require_configuration() {
+    v2_desktop_requested ||
+        fail "no Xplanet 2 configuration in this checkout; run scripts/xplanet.sh install, or copy config/xplanet.example.toml to config/xplanet.toml and run setup"
+}
+
 # A scene selected with Xplanet 1.x is never replaced by another one silently.
 v2_refuse_old_selection() {
     local old="$project_root/config/desktop.scene"
@@ -102,7 +107,7 @@ v2_refuse_old_selection() {
         fail "config/desktop.scene selects an Xplanet 1.x scene, which this launcher cannot show. Nothing was changed. To use the current configuration instead, move that file out of config/ and keep it as a backup."
 }
 
-# Existing or ambiguous configuration always requires an explicit migration.
+# Existing or ambiguous configuration is never replaced.
 v2_fresh_checkout() {
     local name
     [[ -d "$project_root/config" && ! -L "$project_root/config" &&

@@ -9,8 +9,13 @@ import tempfile
 
 from .support import PROJECT, Sandbox
 
+NO_CONFIGURATION = "no Xplanet 2 configuration in this checkout"
+BUILD_FLAGS = ("--legacy-1.6", "--homebrew-v2-cspice", "--with-cspice", "--with-pango",
+               "--with-netpbm", "--with-all", "--without-giflib", "--without-jpeg",
+               "--without-jpeg-turbo", "--without-libpng", "--without-libtiff")
 HANDOFF_OPTIONS = ("--export-handoff", "--check-handoff", "--apply-handoff",
-                   "--select-revision", "--use-legacy", "--show-selection")
+                   "--select-revision", "--use-legacy", "--show-selection", "--legacy-1.6",
+                   "--view")
 
 
 def snapshot(base):
@@ -88,6 +93,14 @@ class RemovedOptionTests(Sandbox):
             self.assertEqual(snapshot(self.base), before)
             self.assertFalse(self.calls.exists(), self.calls.exists() and self.calls.read_text())
 
+    def test_build_and_package_options(self):
+        launcher = self.checkout / "scripts/xplanet.sh"
+        for flag in BUILD_FLAGS:
+            self.assert_refused([launcher, "install", flag])
+            self.assert_refused([launcher, "install", "--homebrew-v2", flag])
+            self.assert_refused([launcher, "update", flag])
+            self.assert_refused([launcher, "bootstrap", flag], "bootstrap accepts only --defaults")
+
     def test_legacy_scene_options(self):
         launcher = self.checkout / "scripts/xplanet.sh"
         for flag in HANDOFF_OPTIONS:
@@ -125,3 +138,29 @@ class RemovedOptionTests(Sandbox):
                 (config / "desktop.scene").symlink_to(target)
             self.assert_refused([self.checkout / "scripts/xplanet.sh", "install", "--homebrew-v2",
                                  "--defaults"], "before")
+
+    def test_checkout_with_only_a_legacy_configuration(self):
+        launcher = self.checkout / "scripts/xplanet.sh"
+        for command in (("preview",), ("render",), ("start",), ("restart",), ("earth",),
+                        ("update",), ("update", "--keep-options")):
+            self.assert_refused([launcher, *command], NO_CONFIGURATION)
+        # Without a scene selection or renderer it is still not a fresh checkout.
+        (self.checkout / "config/desktop.scene").unlink()
+        (self.checkout / ".state/xplanet/renderer.path").unlink()
+        self.assert_refused([launcher, "install", "--defaults"], "earlier configuration")
+
+    def test_old_totalmarker_settings(self):
+        config = self.checkout / "config/totalmarker.toml"
+        runner = [self.checkout / "scripts/run-totalmarker", "--root", self.checkout]
+        self.assert_refused([*runner, "--config", "config/totalmarker.ini", "labels"],
+                            "INI settings are no longer supported")
+        for text, replacement in (
+            ('[cloud]\nurl = "https://private.invalid/map"\n', "cloud.custom.url_template"),
+            ('CloudPassword = "private.invalid"\n', "password under [cloud.xeric]"),
+            ('[legacy]\nQuakeOutput = "private.invalid"\n', "quake.output"),
+            ('[quake]\ncheck_interval_seconds = 900\n', "quake.check_interval_minutes"),
+            ('[santa]\nenabled = true\noutput = "private.invalid"\n', "Santa feed is gone"),
+        ):
+            config.write_text(text)
+            self.assert_refused([*runner, "--config", "config/totalmarker.toml", "labels"],
+                                "is no longer supported", replacement)

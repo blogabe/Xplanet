@@ -1,15 +1,17 @@
 """Repository and formula refresh tests use only local Git and fake brew."""
+import copy
 import json
 import signal
 import time
 import os
-import shlex
 import shutil
 import subprocess
 import sys
 
-from .build_options_support import FORMULA_JSON
-from .support import copy_launcher, Sandbox, stub_desktop_launchctl, SWITCH_GUIDE
+from .support import (
+    copy_launcher, Sandbox, stub_desktop_launchctl, SWITCH_GUIDE, write_presenter, write_renderer)
+
+FORMULA_INFO = {"formulae": [{"full_name": "blogabe/xplanet/xplanet2", "options": []}]}
 
 
 class LauncherUpdateTests(Sandbox):
@@ -45,11 +47,11 @@ class LauncherUpdateTests(Sandbox):
         self.tap.mkdir()
         self.git(self.tap, "init", "-b", "main")
         self.identity(self.tap)
-        self.formula = self.tap / "xplanet.rb"
-        self.formula.write_text("class Xplanet < Formula\n  revision 99\nend\n")
+        self.formula = self.tap / "xplanet2.rb"
+        self.formula.write_text("class Xplanet2 < Formula\n  revision 99\nend\n")
         self.git(self.tap, "add", self.formula.name)
         self.git(self.tap, "commit", "-m", "initial formula")
-        self.prefix = self.base / "opt/xplanet"
+        self.prefix = self.base / "opt/xplanet2"
         self.prefix.mkdir(parents=True)
         self.receipt = self.prefix / "INSTALL_RECEIPT.json"
         self.write_receipt(self.git(self.tap, "rev-parse", "HEAD"))
@@ -69,7 +71,7 @@ with open(os.environ["TM_BREW_TRACE"], "a") as trace:
     trace.write(json.dumps(args) + "\n")
 tap = Path(os.environ["TM_BREW_TAP"])
 prefix = Path(os.environ["TM_BREW_PREFIX"])
-if args == ["info", "--json=v2", "--formula", "blogabe/xplanet/xplanet"]:
+if args == ["info", "--json=v2", "--formula", "blogabe/xplanet/xplanet2"]:
     print(os.environ["TM_FORMULA_INFO"])
     sys.exit(0)
 if args == ["update"]:
@@ -80,12 +82,12 @@ if args == ["--repository", "blogabe/xplanet"]:
     if os.environ.get("TM_BREW_TAP_MISSING") == "1":
         sys.exit(1)
     print(tap)
-elif args == ["--prefix", "--installed", "blogabe/xplanet/xplanet"]:
+elif args == ["--prefix", "--installed", "blogabe/xplanet/xplanet2"]:
     print(prefix)
-elif args == ["formula", "blogabe/xplanet/xplanet"]:
-    print(tap / "xplanet.rb")
+elif args == ["formula", "blogabe/xplanet/xplanet2"]:
+    print(tap / "xplanet2.rb")
 elif args[:4] == ["reinstall", "--formula", "--build-from-source",
-                 "blogabe/xplanet/xplanet"]:
+                 "blogabe/xplanet/xplanet2"]:
     if ready := os.environ.get("TM_BREW_REBUILD_READY"):
         import signal
         import time
@@ -98,7 +100,7 @@ elif args[:4] == ["reinstall", "--formula", "--build-from-source",
             sys.exit(99)
     if os.environ.get("TM_BREW_REINSTALL_FAIL") == "1":
         if os.environ.get("TM_BREW_REMOVE_RENDERER") == "1":
-            (prefix / "bin/xplanet").unlink()
+            (prefix / "libexec/bin/xplanet2").unlink()
         if os.environ.get("TM_BREW_EDIT_CHECKOUT") == "1":
             Path(os.environ["TM_UPDATE_ROOT"], "tracked.txt").write_text("local edit\n")
         sys.exit(1)
@@ -106,12 +108,8 @@ elif args[:4] == ["reinstall", "--formula", "--build-from-source",
     data = json.loads(receipt.read_text())
     data["source"]["tap_git_head"] = subprocess.check_output(
         ["git", "-C", str(tap), "rev-parse", "HEAD"], text=True).strip()
-    data["used_options"] = [] if os.environ.get("TM_BREW_LOSE_OPTIONS") else args[4:]
+    data["used_options"] = ["--with-extra"] if os.environ.get("TM_BREW_ADD_OPTIONS") else args[4:]
     receipt.write_text(json.dumps(data))
-    if replacement := os.environ.get("TM_BREW_REINSTALL_RENDERER"):
-        source = Path(replacement)
-        shutil.copy2(source, prefix / "bin/xplanet")
-        shutil.copy2(source.with_name("xplanet-desktop"), prefix / "bin/xplanet-desktop")
     with open(os.environ["TM_EVENT_TRACE"], "a") as events:
         events.write("reinstall\n")
 else:
@@ -124,33 +122,30 @@ else:
             "TM_BREW_TAP": str(self.tap),
             "TM_BREW_PREFIX": str(self.prefix),
             "TM_UPDATE_ROOT": str(self.root),
-            "TM_FORMULA_INFO": FORMULA_JSON,
+            "TM_FORMULA_INFO": json.dumps(FORMULA_INFO),
         })
 
     def prepare_renderer_fixture(self):
         self.running = self.base / "running.json"
         self.running.write_text("[]")
         self.events = self.base / "renderer-events.txt"
-        self.mock_renderer = self.base / "mock-xplanet"
-        self.mock_renderer.write_text(
-            '#!/bin/sh\nif [ "$1" = -version ]; then printf "Compiled with support for:\\n\\tGIF\\n\\tJPEG\\n\\tPNG\\n\\tTIFF\\nFrame pipe: 1\\n"; exit 0; fi\n'
-            'printf "start\\n" >> "$TM_EVENT_TRACE"\n')
-        self.mock_renderer.chmod(0o700)
-        helper = self.mock_renderer.with_name("xplanet-desktop")
-        helper.write_text('#!/bin/sh\nrenderer="$1"; shift 6; exec "$renderer" "$@"\n')
-        helper.chmod(0o700)
+        package = self.prefix / "libexec/bin"
+        package.mkdir(parents=True)
         (self.prefix / "bin").mkdir()
-        shutil.copy2(self.mock_renderer, self.prefix / "bin/xplanet")
-        shutil.copy2(helper, self.prefix / "bin/xplanet-desktop")
+        self.renderer = package / "xplanet2"
+        write_renderer(self.renderer)
+        self.presenter = package / "xplanet-desktop"
+        write_presenter(self.presenter)
+        self.presenter.write_text(self.presenter.read_text().replace(
+            "renderer=$1\n", 'printf "start\\n" >> "$TM_EVENT_TRACE"\nrenderer=$1\n'))
+        (self.prefix / "bin/xplanet2").symlink_to("../libexec/bin/xplanet2")
         config = self.root / "config"
         config.mkdir()
-        (config / "xp.conf").write_text("# fixture\n")
-        (config / "xp.def").write_text(
-            "XPLANET_BIN=" + shlex.quote(str(self.mock_renderer)) + "\n"
-            "XPLANET_HOME=" + shlex.quote(str(self.root)) + "\n"
-            "XPLANET_CONFIG=" + shlex.quote(str(config)) + "\n"
-            "XPLANET_PROJECTION=lambert\n"
-            "XPLANET_LONGITUDE=-118\n")
+        (config / "xplanet.toml").write_text("schema_version = 1\n")
+        self.binding = self.root / ".state/xplanet/renderer.path"
+        self.binding.parent.mkdir(parents=True, mode=0o700)
+        self.binding.write_text(str(self.prefix / "bin/xplanet2") + "\n")
+        self.binding.chmod(0o600)
         process_stub = "#!" + sys.executable + "\n" + """
 import json
 import os
@@ -165,7 +160,7 @@ if name == "pgrep":
         sys.exit(2)
     if args[:3] != ["-u", str(os.geteuid()), "-x"]:
         sys.exit(4)
-    if args[3:] != ["xplanet"]: sys.exit(1)
+    if args[3:] != ["xplanet2"]: sys.exit(1)
     for pid in pids:
         print(pid)
     sys.exit(0 if pids else 1)
@@ -195,7 +190,7 @@ sys.exit(4)
         })
 
     def write_receipt(self, commit, *, tap="blogabe/xplanet",
-                      options=("--with-cspice", "--without-giflib")):
+                      options=()):
         self.receipt.write_text(json.dumps({
             "source": {"tap": tap, "tap_git_head": commit,
                        "path": str(self.formula)},
@@ -204,7 +199,7 @@ sys.exit(4)
 
     def change_formula(self):
         self.formula.write_text(
-            f"class {'Xplanet2' if self.formula.name == 'xplanet2.rb' else 'Xplanet'} < Formula\n  revision 99\n"
+            "class Xplanet2 < Formula\n  revision 99\n"
             "  patch do\n    sha256 'updated-pin'\n  end\nend\n")
         self.git(self.tap, "add", self.formula.name)
         self.git(self.tap, "commit", "-m", "change patch pin without revision bump")
@@ -237,52 +232,7 @@ sys.exit(4)
             env={**self.environment, **overrides},
             text=True, capture_output=True, timeout=10)
 
-    def prepare_managed_v2(self):
-        config = self.root / "config"
-        (config / "launcher.toml").write_text("# explicit v2 checkout\n")
-        self.stable_prefix = self.prefix
-        self.prefix = self.base / "opt/xplanet2"
-        self.receipt = self.prefix / "INSTALL_RECEIPT.json"
-        self.environment["TM_BREW_PREFIX"] = str(self.prefix)
-        (self.prefix / "libexec/bin").mkdir(parents=True)
-        (self.prefix / "bin").mkdir()
-        binary = self.prefix / "libexec/bin/xplanet2"
-        binary.write_text("""#!/bin/sh
-if [ "$1" = --launcher-policy-v1 ]; then
-  printf 'policy\t1\nscene\tscene.toml\nlive\tfalse\ntransport\tone-shot\n'
-  [ -z "${TM_V2_POLICY_RENDERER:-}" ] || printf 'renderer\\t%s\\n' "$TM_V2_POLICY_RENDERER"
-else
-  printf 'Xplanet 0.1.0 (Rust renderer)\nFrame pipe: 1\n'
-fi
-""")
-        binary.chmod(0o700)
-        shutil.copy2(self.stable_prefix / "bin/xplanet-desktop",
-                     self.prefix / "libexec/bin/xplanet-desktop")
-        (self.prefix / "bin/xplanet2").symlink_to("../libexec/bin/xplanet2")
-        brew = self.fake_bin / "brew"
-        text = brew.read_text().replace("blogabe/xplanet/xplanet", "blogabe/xplanet/xplanet2")
-        text = text.replace('"xplanet.rb"', '"xplanet2.rb"').replace(
-            'prefix / "bin/xplanet"', 'prefix / "libexec/bin/xplanet2"'
-        ).replace('prefix / "bin/xplanet-desktop"', 'prefix / "libexec/bin/xplanet-desktop"')
-        brew.write_text(text)
-        self.formula = self.tap / "xplanet2.rb"
-        self.formula.write_text("class Xplanet2 < Formula\nend\n")
-        self.git(self.tap, "add", self.formula.name)
-        self.git(self.tap, "commit", "-m", "stage opt-in formula")
-        self.write_receipt(self.git(self.tap, "rev-parse", "HEAD"), options=())
-        self.environment["TM_FORMULA_INFO"] = json.dumps({"formulae": [
-            {"full_name": "blogabe/xplanet/xplanet2", "options": []}
-        ]})
-
-    def test_opted_in_checkout_never_falls_through_to_stable_update(self):
-        self.prepare_managed_v2()
-        result = self.update()
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("--homebrew-v2", result.stderr)
-        self.assertEqual(self.brew_calls(), [])
-
-    def test_missing_managed_v2_never_uses_stable_or_path(self):
-        self.prepare_managed_v2()
+    def test_missing_package_never_falls_back_to_path(self):
         brew = self.fake_bin / "brew"
         script = brew.read_text()
         a = 'elif args == ["--prefix", "--installed", "blogabe/xplanet/xplanet2"]:\n    print(prefix)'
@@ -291,103 +241,70 @@ fi
         result = self.update("--homebrew-v2")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("not installed", result.stderr)
-        self.assertFalse(any("blogabe/xplanet/xplanet" in args for args in self.brew_calls()))
         self.assertFalse(any("reinstall" in args for args in self.brew_calls()))
 
-    def test_managed_v2_refresh_uses_distinct_formula_and_empty_flags(self):
-        self.prepare_managed_v2()
-        stable = (self.tap / "xplanet.rb").read_bytes()
-        stable_keg = [
-            self.stable_prefix / path
-            for path in ("bin/xplanet", "bin/xplanet-desktop", "INSTALL_RECEIPT.json")
-        ]
-        stable_bytes = [path.read_bytes() for path in stable_keg]
+    def test_bare_update_requires_the_saved_binding(self):
         self.change_formula()
-        self.publish("new.txt", "upstream\n")
-        # Fresh package provenance and sync should each refer to the same v2 lane.
-        result = self.update("--homebrew-v2", "--keep-options")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn(["reinstall", "--formula", "--build-from-source",
-                       "blogabe/xplanet/xplanet2"], self.brew_calls())
-        self.assertFalse(any("blogabe/xplanet/xplanet" in args for args in self.brew_calls()))
-        self.assertEqual((self.tap / "xplanet.rb").read_bytes(), stable)
-        self.assertEqual([path.read_bytes() for path in stable_keg], stable_bytes)
-        self.assertEqual((self.root / "new.txt").read_text(), "upstream\n")
+        self.binding.unlink()
+        refused = self.update("--keep-options")
+        self.assertEqual(refused.returncode, 2, refused.stdout + refused.stderr)
+        self.assertIn("use update --homebrew-v2", refused.stderr)
+        self.assertFalse(any(call[0] == "reinstall" for call in self.brew_calls()))
+        explicit = self.update("--homebrew-v2", "--keep-options")
+        self.assertEqual(explicit.returncode, 0, explicit.stdout + explicit.stderr)
+        installs = [args for args in self.brew_calls() if args[0] == "reinstall"]
+        self.assertEqual(installs, [["reinstall", "--formula", "--build-from-source",
+                                     "blogabe/xplanet/xplanet2"]])
 
     def test_retired_cspice_formula_is_refused_without_changes(self):
         # 2.2.0 also shipped as xplanet2-cspice. Its keg is no longer supported:
         # neither a saved binding nor its old option may update anything.
-        self.prepare_managed_v2()
         keg = self.base / "opt/xplanet2-cspice"
         shutil.copytree(self.prefix, keg, symlinks=True)
         receipt = keg / "INSTALL_RECEIPT.json"
         receipt.write_text(receipt.read_text().replace("xplanet2.rb", "xplanet2-cspice.rb"))
-        binding = self.root / ".state/xplanet/renderer.path"
-        binding.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        binding.write_text(str(keg / "bin/xplanet2") + "\n")
-        binding.chmod(0o600)
-        old_binding = binding.read_bytes()
+        self.binding.write_text(str(keg / "bin/xplanet2") + "\n")
+        old_binding = self.binding.read_bytes()
         old_keg = {path: path.read_bytes() for path in keg.rglob("*") if path.is_file()}
         old_head = self.git(self.root, "rev-parse", "HEAD")
         self.publish("new.txt", "upstream\n")
         for arguments, message in (
             (("--keep-options",), SWITCH_GUIDE),
             (("--homebrew-v2", "--keep-options"), "renderer binding differs from the selected xplanet2 keg"),
-            (("--homebrew-v2-cspice", "--keep-options"), "Expected --defaults, --keep-options"),
+            (("--homebrew-v2-cspice", "--keep-options"), "Unexpected update option"),
         ):
             with self.subTest(arguments=arguments):
                 result = self.update(*arguments)
                 self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
                 self.assertIn(message, result.stderr)
-                self.assertEqual(binding.read_bytes(), old_binding)
+                self.assertEqual(self.binding.read_bytes(), old_binding)
                 self.assertEqual({path: path.read_bytes() for path in old_keg}, old_keg)
                 self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), old_head)
                 self.assertFalse(any(call[0] in ("install", "reinstall", "upgrade")
                                      for call in self.brew_calls()))
 
-    def test_bare_update_uses_bound_formula(self):
-        self.prepare_managed_v2()
-        binding = self.root / ".state/xplanet/renderer.path"
-        binding.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        binding.write_text(str(self.prefix / "bin/xplanet2") + "\n")
-        binding.chmod(0o600)
-        stable = (self.stable_prefix / "bin/xplanet").read_bytes()
-        self.change_formula()
-        self.publish("new.txt", "upstream\n")
-        result = self.update("--keep-options")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        installs = [args for args in self.brew_calls() if args[0] == "reinstall"]
-        self.assertEqual(installs, [["reinstall", "--formula", "--build-from-source",
-                                     "blogabe/xplanet/xplanet2"]])
-        self.assertEqual((self.stable_prefix / "bin/xplanet").read_bytes(), stable)
-
-    def test_managed_v2_accepts_equivalent_global_bin_link_for_binding_and_policy(self):
-        self.prepare_managed_v2()
+    def test_accepts_equivalent_global_bin_link_for_binding_and_policy(self):
         public = self.base / "merged-bin/xplanet2"
         public.parent.mkdir()
         public.symlink_to(self.prefix / "bin/xplanet2")
-        binding = self.root / ".state/xplanet/renderer.path"
-        binding.parent.mkdir(parents=True)
-        binding.write_text(str(public) + "\n")
-        binding.chmod(0o600)
-        result = self.update(
-            "--homebrew-v2", "--keep-options", TM_V2_POLICY_RENDERER=str(public),
-        )
+        self.binding.write_text(str(public) + "\n")
+        policy = self.root / "config/launcher.toml"
+        policy.write_text(f'[renderer]\npath = "{public}"\n')
+        result = self.update("--homebrew-v2", "--keep-options")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(binding.read_text(), str(public) + "\n")
-        result = self.update(
-            "--homebrew-v2", "--keep-options",
-            TM_V2_POLICY_RENDERER=str(self.stable_prefix / "bin/xplanet"),
-        )
+        self.assertEqual(self.binding.read_text(), str(public) + "\n")
+        other = self.base / "other-renderer"
+        shutil.copy2(self.renderer, other)
+        policy.write_text(f'[renderer]\npath = "{other}"\n')
+        result = self.update("--homebrew-v2", "--keep-options")
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
         self.assertIn("renderer.path conflicts", result.stderr)
-        self.assertEqual(binding.read_text(), str(public) + "\n")
+        self.assertEqual(self.binding.read_text(), str(public) + "\n")
 
-    def test_managed_v2_update_refuses_nonprivate_presenter_before_rebuild(self):
-        self.prepare_managed_v2()
-        helper = self.prefix / "libexec/bin/xplanet-desktop"
-        helper.unlink()
-        helper.symlink_to(self.stable_prefix / "bin/xplanet-desktop")
+    def test_update_refuses_nonprivate_presenter_before_rebuild(self):
+        outside = self.base / "xplanet-desktop"
+        self.presenter.rename(outside)
+        self.presenter.symlink_to(outside)
         self.change_formula()
         self.publish("new.txt", "upstream\n")
         before = self.git(self.root, "rev-parse", "HEAD")
@@ -397,13 +314,12 @@ fi
         self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), before)
         self.assertFalse(any(call[0] == "reinstall" for call in self.brew_calls()))
 
-    def test_managed_v2_does_not_consume_private_rc1_recovery_record(self):
-        self.prepare_managed_v2()
+    def test_does_not_consume_private_rc1_recovery_record(self):
         start = self.git(self.root, "rev-parse", "HEAD")
         self.publish("new.txt", "upstream\n")
         target = self.git(self.publisher, "rev-parse", "HEAD")
         record = self.root / ".git/xplanet-update-recovery"
-        saved = f"2\nmain\n{start}\n{target}\nunavailable\nblogabe/xplanet/xplanet@2\n"
+        saved = f"2\nmain\n{start}\n{target}\nunavailable\nblogabe/xplanet/xplanet2@2\n"
         record.write_text(saved)
         result = self.update("--homebrew-v2", "--keep-options")
         self.assertNotEqual(result.returncode, 0)
@@ -412,8 +328,7 @@ fi
         self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), start)
         self.assertEqual(self.brew_calls(), [])
 
-    def test_managed_v2_selected_scene_unchanged_recipe_does_not_touch_desktop(self):
-        self.prepare_managed_v2()
+    def test_selected_scene_unchanged_recipe_does_not_touch_desktop(self):
         selector = self.root / "config/desktop-v2.scene"
         selector.write_text("native selection fixture")
         self.running.write_text(json.dumps(["101"]))
@@ -428,7 +343,6 @@ fi
 
     def prepare_selected_upgrade(self, **metadata):
         """A selected scene, a 2.2.4 keg behind opt, and a changed formula."""
-        self.prepare_managed_v2()
         rack = self.base / "Cellar/xplanet2"
         rack.mkdir(parents=True)
         self.old_keg, self.new_keg = rack / "2.2.4", rack / "2.2.5"
@@ -481,8 +395,6 @@ elif args == ["upgrade", "--formula", "--build-from-source", "blogabe/xplanet/xp
 else:
     sys.exit(4)
 """))
-        pgrep = self.fake_bin / "pgrep"
-        pgrep.write_text(pgrep.read_text().replace('["xplanet"]', '["xplanet2"]'))
         self.change_formula()
         self.publish("new.txt", "upstream\n")
         self.running.write_text(json.dumps(["101"]))
@@ -641,38 +553,8 @@ else:
                 self.assert_scene_and_desktop_kept()
                 self.assertFalse(any(call[0] == "upgrade" for call in self.brew_calls()))
 
-    def test_managed_v2_interrupted_reinstall_recovers_only_selected_keg(self):
-        self.prepare_managed_v2()
-        original = self.git(self.root, "rev-parse", "HEAD")
-        self.change_formula()
-        self.publish("new.txt", "upstream\n")
-        status, _, error = self.interrupt_rebuild(
-            signal.SIGTERM, arguments=("--homebrew-v2", "--keep-options"))
-        self.assertEqual(status, 143, error)
-        self.assertIn("restored the previous launcher", error)
-        self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), original)
-        self.assertFalse(any("blogabe/xplanet/xplanet" in args for args in self.brew_calls()))
-
-    def test_managed_v2_failed_reinstall_recovers_its_original_keg(self):
-        self.prepare_managed_v2()
-        original = self.git(self.root, "rev-parse", "HEAD")
-        self.change_formula()
-        self.publish("new.txt", "upstream\n")
-        result = self.update("--homebrew-v2", "--keep-options", TM_BREW_REINSTALL_FAIL="1")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("restored the previous launcher", result.stderr)
-        self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), original)
-        prefix_query = ["--prefix", "--installed", "blogabe/xplanet/xplanet2"]
-        self.assertGreaterEqual(self.brew_calls().count(prefix_query), 2)
-        self.assertFalse(any("blogabe/xplanet/xplanet" in args for args in self.brew_calls()))
-
-    def test_bound_v2_failed_reinstall_preserves_renderer_and_running_display(self):
-        self.prepare_managed_v2()
-        binding = self.root / ".state/xplanet/renderer.path"
-        binding.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        binding.write_text(str(self.prefix / "bin/xplanet2") + "\n")
-        binding.chmod(0o600)
-        package = [binding, self.receipt, self.prefix / "libexec/bin/xplanet2",
+    def test_failed_reinstall_preserves_renderer_and_running_display(self):
+        package = [self.binding, self.receipt, self.prefix / "libexec/bin/xplanet2",
                    self.prefix / "libexec/bin/xplanet-desktop"]
         original_package = [path.read_bytes() for path in package]
         original_head = self.git(self.root, "rev-parse", "HEAD")
@@ -712,7 +594,7 @@ else:
         result = self.update()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Checking the configured Git upstream", result.stdout)
-        self.assertIn("Checking the blogabe/xplanet Homebrew formula", result.stdout)
+        self.assertIn("Checking the blogabe/xplanet/xplanet2 Homebrew formula", result.stdout)
         self.assertIn("formula unchanged", result.stdout)
         self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), target)
         self.assertEqual(self.git(self.root, "rev-parse", "@{upstream}"), target)
@@ -774,7 +656,7 @@ else:
         self.publish("unfetched.txt", "upstream\n")
         before = self.git(self.root, "rev-parse", "origin/main")
         self.git(self.root, "branch", "--unset-upstream")
-        result = self.update()
+        result = self.update("--homebrew-v2")
         self.assertEqual(result.returncode, 2)
         self.assertIn("configured upstream", result.stderr)
         self.assertEqual(self.git(self.root, "rev-parse", "origin/main"), before)
@@ -861,13 +743,13 @@ else:
         (self.tap / "README.md").write_text("unrelated\n")
         self.git(self.tap, "add", "README.md")
         self.git(self.tap, "commit", "-m", "tap documentation")
-        result = self.update()
+        result = self.update("--homebrew-v2")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("formula unchanged", result.stdout)
         self.assertEqual(self.brew_calls(), [["update"], ["--repository", "blogabe/xplanet"],
-                         ["--prefix", "--installed", "blogabe/xplanet/xplanet"],
-                         ["formula", "blogabe/xplanet/xplanet"],
-                         ["info", "--json=v2", "--formula", "blogabe/xplanet/xplanet"]])
+                         ["--prefix", "--installed", "blogabe/xplanet/xplanet2"],
+                         ["formula", "blogabe/xplanet/xplanet2"],
+                         ["info", "--json=v2", "--formula", "blogabe/xplanet/xplanet2"]])
 
     def test_same_revision_formula_change_reinstalls_once_with_installed_options(self):
         self.change_formula()
@@ -877,10 +759,10 @@ else:
         self.assertIn("formula changed; rebuilding from source", result.stdout)
         self.assertIn("build options verified", result.stdout)
         calls = self.brew_calls()
-        self.assertEqual(calls[-1], ["--prefix", "--installed", "blogabe/xplanet/xplanet"])
+        self.assertEqual(calls[-1], ["--prefix", "--installed", "blogabe/xplanet/xplanet2"])
         rebuild = next(call for call in calls if call[0] == "reinstall")
         self.assertEqual(rebuild[:4], ["reinstall", "--formula", "--build-from-source",
-                                      "blogabe/xplanet/xplanet"])
+                                      "blogabe/xplanet/xplanet2"])
         self.assertCountEqual(rebuild[4:], original_options)
         self.assertEqual(json.loads(self.receipt.read_text())["source"]["tap_git_head"],
                          self.git(self.tap, "rev-parse", "HEAD"))
@@ -1095,7 +977,7 @@ os.execv(git, [git, *args])
         self.publish("upstream.txt", "advanced\n")
         self.running.write_text(json.dumps(["101"]))
         status, _, error = self.interrupt_rebuild(
-            signal.SIGTERM, lambda: (self.prefix / "bin/xplanet").unlink(),
+            signal.SIGTERM, lambda: self.renderer.unlink(),
         )
         self.assertEqual(status, 143, error)
         self.assertIn("no rollback was performed", error)
@@ -1108,7 +990,7 @@ os.execv(git, [git, *args])
         self.publish("upstream.txt", "advanced\n")
         def overlapping_update():
             before = self.brew_calls()
-            result = self.update()
+            result = self.update("--homebrew-v2")
             self.assertEqual(result.returncode, 2, result.stderr)
             self.assertIn("another update is running", result.stderr)
             self.assertEqual(self.brew_calls(), before)
@@ -1221,11 +1103,11 @@ os.execv(git, [git, *args])
         self.change_formula()
         self.write_receipt(self.git(self.tap, "rev-parse", "HEAD~1"),
                            tap="homebrew/core")
-        wrong = self.update()
+        wrong = self.update("--homebrew-v2")
         self.assertEqual(wrong.returncode, 2)
         self.assertIn("refusing to switch formula", wrong.stderr)
         self.receipt.unlink()
-        missing = self.update()
+        missing = self.update("--homebrew-v2")
         self.assertEqual(missing.returncode, 2)
         self.assertIn("no Homebrew receipt", missing.stderr)
         self.assertFalse(any(call[0] == "reinstall" for call in self.brew_calls()))
@@ -1248,7 +1130,7 @@ os.execv(git, [git, *args])
         old_head = self.git(self.root, "rev-parse", "HEAD")
         brew = self.fake_bin / "brew"
         brew.rename(self.fake_bin / "brew-hidden")
-        result = self.update()
+        result = self.update("--homebrew-v2")
         self.assertEqual(result.returncode, 2)
         self.assertIn("Homebrew is unavailable", result.stderr)
         self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), old_head)
@@ -1271,15 +1153,15 @@ os.execv(git, [git, *args])
                            options=("--with-cspice", "--custom-option"))
         result = self.update()
         self.assertEqual(result.returncode, 2)
-        self.assertIn("unsupported build option", result.stderr)
+        self.assertIn("unexpected build options", result.stderr)
         self.assertFalse(any(call[0] == "reinstall" for call in self.brew_calls()))
 
     def test_changed_options_after_rebuild_are_not_reported_as_success_or_restarted(self):
         self.change_formula()
         self.running.write_text(json.dumps(["101"]))
-        result = self.update(TM_BREW_LOSE_OPTIONS="1")
+        result = self.update(TM_BREW_ADD_OPTIONS="1")
         self.assertEqual(result.returncode, 2)
-        self.assertIn("different build options", result.stderr)
+        self.assertIn("unexpected build options", result.stderr)
         self.assertEqual(json.loads(self.running.read_text()), ["101"])
         self.assertEqual(self.events.read_text().splitlines(), ["reinstall"])
 
@@ -1295,7 +1177,7 @@ os.execv(git, [git, *args])
              "requires macOS 99.0"),
         ):
             with self.subTest(changes=changes):
-                metadata = json.loads(FORMULA_JSON)
+                metadata = copy.deepcopy(FORMULA_INFO)
                 metadata["formulae"][0].update(changes)
                 result = self.update(TM_FORMULA_INFO=json.dumps(metadata))
                 self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
@@ -1370,109 +1252,13 @@ os.execv(git, [git, *args])
                 self.assertFalse(any(call[0] == "reinstall" for call in self.brew_calls()))
                 selector.unlink()
 
-    def test_retired_png_option_migrates_only_when_png_is_mandatory(self):
-        self.change_formula()
+    def test_launcher_does_not_advance_if_unchanged_package_lacks_its_presenter(self):
         self.publish("advanced.txt", "new\n")
+        self.presenter.unlink()
         old_head = self.git(self.root, "rev-parse", "HEAD")
-        self.write_receipt(self.git(self.tap, "rev-parse", "HEAD~1"),
-                           options=("--without-libpng", "--without-giflib", "--with-cspice"))
-        metadata = json.loads(FORMULA_JSON)
-        formula = metadata["formulae"][0]
-        formula["options"] = [option for option in formula["options"]
-                              if option["option"] != "--without-libpng"]
-        missing = self.update(TM_FORMULA_INFO=json.dumps(metadata))
-        self.assertEqual(missing.returncode, 2, missing.stdout + missing.stderr)
-        self.assertIn("no longer supported: --without-libpng", missing.stderr)
-        self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), old_head)
-        formula["dependencies"] = ["libpng"]
-        result = self.update(TM_FORMULA_INFO=json.dumps(metadata))
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("retires the old --without-libpng", result.stdout)
-        reinstall = [call[4:] for call in self.brew_calls() if call[0] == "reinstall"]
-        self.assertEqual(len(reinstall), 1)
-        self.assertCountEqual(reinstall[0], ["--without-giflib", "--with-cspice"])
-        self.assertCountEqual(json.loads(self.receipt.read_text())["used_options"], reinstall[0])
-        self.assertEqual((self.root / "advanced.txt").read_text(), "new\n")
-
-    def test_legacy_reduced_codec_receipt_migrates_without_asking_old_renderer_to_validate(self):
-        self.change_formula()
-        self.publish("advanced.txt", "new\n")
-        self.write_receipt(self.git(self.tap, "rev-parse", "HEAD~1"),
-                           options=("--without-giflib", "--without-libpng"))
-        metadata = json.loads(FORMULA_JSON)
-        formula = metadata["formulae"][0]
-        formula["options"] = [option for option in formula["options"]
-                              if option["option"] != "--without-libpng"]
-        formula["dependencies"] = ["libpng"]
-        package = self.prefix / "bin/xplanet"
-        definition = self.root / "config/xp.def"
-        definition.write_text(definition.read_text().replace(
-            shlex.quote(str(self.mock_renderer)), shlex.quote(str(package))))
-        package.write_text(
-            "#!/bin/sh\ncase $1 in\n"
-            "-version) printf '%s\\n' 'Xplanet 1.4.0' 'Compiled with support for:' "
-            "'\tJPEG' '\tTIFF';;\n"
-            "-validate) printf 'old validator called\\n' >> \"$TM_EVENT_TRACE\"; exit 1;;\n"
-            "*) exit 99;;\nesac\n"
-        )
-        (self.prefix / "bin/xplanet-desktop").unlink()
-        self.mock_renderer.write_text(
-            "#!/bin/sh\ncase $1 in\n"
-            "-version) printf '%s\\n' 'Xplanet 1.6.0' 'Compiled with support for:' "
-            "'\tJPEG' '\tPNG' '\tTIFF' 'Frame pipe: 1';;\n"
-            "-validate) printf '%s\\n' '{\"diagnostics\":[]}'; "
-            "printf 'new validator called\\n' >> \"$TM_EVENT_TRACE\";;\n"
-            "*) printf 'start\\n' >> \"$TM_EVENT_TRACE\";;\nesac\n"
-        )
-        self.running.write_text(json.dumps(["101"]))
-        result = self.update(TM_FORMULA_INFO=json.dumps(metadata),
-                             TM_BREW_REINSTALL_RENDERER=str(self.mock_renderer))
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("Legacy renderer: checking map formats with the rebuilt renderer", result.stdout)
-        self.assertIn("retires the old --without-libpng", result.stdout)
-        self.assertEqual(json.loads(self.receipt.read_text())["used_options"], ["--without-giflib"])
-        self.assertEqual((self.root / "advanced.txt").read_text(), "new\n")
-        events = self.events.read_text().splitlines()
-        self.assertNotIn("old validator called", events)
-        self.assertEqual(events[:3], ["reinstall", "new validator called", "TERM 101"])
-        self.assertEqual(events[-1], "start")
-
-    def test_reduced_codec_stock_map_blocks_rebuild_before_launcher_advances(self):
-        self.change_formula()
-        self.publish("advanced.txt", "new\n")
-        old_head = self.git(self.root, "rev-parse", "HEAD")
-        self.write_receipt(self.git(self.tap, "rev-parse", "HEAD~1"),
-                           options=("--without-jpeg-turbo",))
-        package = self.prefix / "bin/xplanet"
-        definition = self.root / "config/xp.def"
-        definition.write_text(definition.read_text().replace(
-            shlex.quote(str(self.mock_renderer)), shlex.quote(str(package))))
-        image = self.root / "earth.jpg"
-        image.write_bytes(bytes.fromhex("ffd8ffe0"))
-        report = json.dumps({"diagnostics": [
-            {"code": "invalid_image", "field": "earth.map", "path": str(image)}
-        ]})
-        package.write_text(
-            "#!/bin/sh\ncase $1 in\n"
-            "-version) printf '%s\\n' 'Compiled with support for:' "
-            "'\tGIF' '\tPNG' '\tTIFF' 'Frame pipe: 1';;\n"
-            + "-validate) printf '%s\\n' " + shlex.quote(report) + "; exit 1;;\n"
-            "*) exit 99;;\nesac\n"
-        )
-        result = self.update()
+        result = self.update("--homebrew-v2")
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
-        self.assertIn("lacks JPEG support required by earth.map (earth.jpg)", result.stderr)
-        self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), old_head)
-        self.assertFalse(any(call[0] == "reinstall" for call in self.brew_calls()))
-        self.assertFalse(self.events.exists())
-
-    def test_launcher_does_not_advance_if_unchanged_tap_lacks_fileless_helper(self):
-        self.publish("advanced.txt", "new\n")
-        (self.prefix / "bin/xplanet-desktop").unlink()
-        old_head = self.git(self.root, "rev-parse", "HEAD")
-        result = self.update()
-        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
-        self.assertIn("requires the packaged xplanet-desktop", result.stderr)
+        self.assertIn("private renderer or presenter layout", result.stderr)
         self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), old_head)
         self.assertFalse(any(call[0] == "reinstall" for call in self.brew_calls()))
 
@@ -1481,6 +1267,6 @@ os.execv(git, [git, *args])
             result = subprocess.run([str(self.launcher), "update", flag], cwd=self.base,
                                     env=self.environment, capture_output=True, text=True)
             self.assertEqual(result.returncode, 2, result.stderr)
-            self.assertIn("preserves installed options", result.stderr)
+            self.assertIn("Unexpected update option", result.stderr)
             self.assertFalse(self.trace.exists())
             self.assertNotIn("Checking the configured Git upstream", result.stdout)

@@ -12,21 +12,7 @@ fail() {
 (( $# >= 1 )) || fail "expected a repository branch or tag from xplanet.sh"
 ref=$1
 shift
-package=()
-case "${1:-}" in
-    --homebrew-v2|--legacy-1.6)
-        package=("$1"); shift ;;
-esac
-if [[ "${1:-}" == --defaults ]]; then
-    (( $# == 1 )) || fail "--defaults cannot be combined with build flags"
-else
-    for option in "$@"; do
-        [[ "$option" =~ '^--(with|without)-[A-Za-z0-9-]+$' ]] || fail "unsupported install option"
-    done
-fi
-if [[ "${package[1]:-}" == --legacy-1.6 && "$ref" == main ]]; then
-    fail "main no longer contains legacy templates; use a separate 1.6.2 checkout with its own configuration"
-fi
+[[ $# == 0 || ( $# == 1 && "$1" == --defaults ) ]] || fail "unsupported install option"
 [[ "$ref" =~ '^[A-Za-z0-9][A-Za-z0-9._/-]*$' ]] || fail "invalid repository ref"
 [[ "${HOME:-}" == /* && -d "$HOME" ]] || fail "HOME must be an existing absolute directory"
 destination="$HOME/.xplanet"
@@ -46,4 +32,4 @@ print -- "Cloning Xplanet ($ref) into $destination..."
     fail "clone failed; inspect $destination before removing it and retrying"
 [[ -f "$destination/scripts/xplanet.sh" && -x "$destination/scripts/xplanet.sh" ]] ||
     fail "checkout has no executable scripts/xplanet.sh; inspect $destination"
-exec "$destination/scripts/xplanet.sh" install "${package[@]}" "$@"
+exec "$destination/scripts/xplanet.sh" install "$@"

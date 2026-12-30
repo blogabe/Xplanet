@@ -13,11 +13,7 @@ management_selection_facts() {
         fi
         return 0
     fi
-    if v2_fresh_checkout; then
-        management_selection='no scene configured; Guided setup installs Xplanet 2'
-        return 0
-    fi
-    management_selection='custom configuration (xp.def / xp.conf)'
+    management_selection='no scene configured; Guided setup installs Xplanet 2'
 }
 
 # A private job group bounds UI latency, including interpreter discovery. Only

@@ -13,34 +13,20 @@ import subprocess
 import sys
 import tomllib
 
-from .support import PROJECT, Sandbox, wait_for_prompt, copy_launcher, stub_launchctl
+from .support import (
+    PROJECT, Sandbox, copy_launcher, stub_launchctl, wait_for_prompt, write_presenter,
+    write_renderer)
 
-
-LEGACY_FIXTURES = PROJECT / "tests/fixtures/legacy-setup"
 
 CAP_CONFIG = b'[volcano]\nprovider = "cap"\nurl = "https://volcano.si.edu/news/WeeklyVolcanoCAP.xml"\n'
 
 
 class SetupTests(Sandbox):
-    def test_literal_map_assignment_accepts_quotes_export_and_never_executes_expressions(self):
-        scripts,env,_=self._shell_fixture()
-        definition=self.root/'config/xp.def'
-        original=definition.read_text()
-        for assignment in ('export EARTH_MAP_PRE="world/world"',"EARTH_MAP_PRE='world/world'",' EARTH_MAP_PRE = world/world ', 'EARTH_MAP_PRE=world'):
-            definition.write_text(original.replace('EARTH_MAP_PRE=world/world',assignment))
-            result=self._inspect(scripts,env,'--dry-run')
-            self.assertEqual(result.returncode,0,(assignment,result.stderr))
-        sentinel=self.base/'must-not-execute'
-        definition.write_text(original.replace('EARTH_MAP_PRE=world/world','EARTH_MAP_PRE=$(touch '+str(sentinel)+')'))
-        result=self._inspect(scripts,env,'--dry-run')
-        self.assertEqual(result.returncode,2)
-        self.assertFalse(sentinel.exists())
-
     def test_help_returns_before_configuration_prerequisites_or_actions(self):
         scripts, env, products = self._shell_fixture()
         guard = self.base / "help-must-not-execute"
-        (self.root / "mock-xplanet").unlink()
-        (self.root / "config/xp.def").write_text("print unexpected > " + shlex.quote(str(guard)) + "\n")
+        renderer = self.root / "xplanet2"
+        renderer.write_text("#!/bin/sh\nprintf unexpected > " + shlex.quote(str(guard)) + "\nexit 97\n")
         runner = scripts / "run-totalmarker"
         runner.write_text("#!/bin/sh\nprintf unexpected > " + shlex.quote(str(guard)) + "\nexit 97\n")
         runner.chmod(0o700)
@@ -68,12 +54,7 @@ class SetupTests(Sandbox):
     def test_public_stock_templates_prepare_without_private_maps(self):
         scripts, env, _ = self._shell_fixture()
         shutil.rmtree(self.root / "maps")
-        for name in ("xp.conf", "xp.def"):
-            example = (LEGACY_FIXTURES / name).read_text()
-            if name == "xp.def":
-                example = example.replace("XPLANET_BIN=\n",
-                                          "XPLANET_BIN=" + shlex.quote(str(self.root / "mock-xplanet")) + "\n")
-            (self.root / "config" / name).write_text(example)
+        (self.root / "config/launcher.toml").unlink()
         dry = self._inspect(scripts, env, "--dry-run")
         self.assertEqual(dry.returncode, 0, dry.stderr)
         self.assertIn("Would link markers/earth", dry.stdout)
@@ -88,8 +69,7 @@ class SetupTests(Sandbox):
     def test_v2_stock_setup_keeps_stock_scene_and_binds_renderer(self):
         scripts, env, products = self._shell_fixture()
         config = self.root / "config"
-        for name in ("xp.conf", "xp.def"):
-            (config / name).unlink()
+        (config / "xplanet.toml").unlink()
         renderer = self.root / "package/bin/xplanet2"
         renderer.parent.mkdir(parents=True)
         renderer.write_text("#!/bin/sh\nprintf 'policy\\t1\\nscene\\tstock\\nlive\\ttrue\\ntransport\\tone-shot\\n'\n")
@@ -102,8 +82,6 @@ class SetupTests(Sandbox):
         result = self._inspect(scripts, env, "--defaults", input="")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse((config / "xplanet.toml").exists())
-        self.assertFalse((config / "xp.conf").exists())
-        self.assertFalse((config / "xp.def").exists())
         self.assertTrue((config / "earth").is_file())
         binding = self.root / ".state/xplanet/renderer.path"
         self.assertEqual(binding.read_text(), str(renderer) + "\n")
@@ -121,6 +99,7 @@ class SetupTests(Sandbox):
         config = self.root / "config"
         renderer = self.root / "mock-xplanet"
         renderer.write_text("#!/bin/sh\nprintf 'policy\\t1\\nscene\\tconfig/missing.toml\\nlive\\ttrue\\ntransport\\tone-shot\\n'\n")
+        renderer.chmod(0o700)
         (config / "launcher.toml").write_text('[desktop]\nscene="config/missing.toml"\n')
         env["XPLANET_V2_MANAGED_BIN"] = str(renderer)
         result = self._inspect(scripts, env, "--defaults", input="")
@@ -167,18 +146,10 @@ class SetupTests(Sandbox):
         super().setUp()
         config = self.root / "config"
         config.mkdir()
-        xplanet = self.root / "mock-xplanet"
-        xplanet.write_text("#!/bin/sh\nprintf '%s\\n' 'Frame pipe: 1'\n")
-        helper = self.root / "xplanet-desktop"
-        helper.write_text("#!/bin/sh\nexit 99\n")
-        helper.chmod(0o700)
-        xplanet.chmod(0o700)
-        (config / "xp.conf").write_bytes(b"marker_file=markers/quake\n")
-        (config / "xp.def").write_text(
-            "#EARTH_MAP_PRE=other/other\nEARTH_MAP_PRE=world/world\n"
-            "XPLANET_BIN=" + shlex.quote(str(xplanet)) + "\n"
-            "XPLANET_HOME=" + shlex.quote(str(self.root)) + "\n"
-            "XPLANET_CONFIG=" + shlex.quote(str(config)) + "\n")
+        write_renderer(self.root / "xplanet2")
+        write_presenter(self.root / "xplanet-desktop")
+        (config / "xplanet.toml").write_text("schema_version = 1\n")
+        (config / "launcher.toml").write_text('[maps]\nmonthly_set = "world"\n')
         (config / "totalmarker.example.toml").write_bytes(CAP_CONFIG)
         (config / "earth.example").write_bytes(b"earth example\n")
         self.sources = {
@@ -230,9 +201,8 @@ class SetupTests(Sandbox):
         bathymetry = self.root / "maps/bathymetry/gebco_bathy.21601x10801.jpg"
         bathymetry.parent.mkdir()
         bathymetry.write_bytes(b"bathymetry")
-        definition = self.root / "config/xp.def"
-        definition.write_text(definition.read_text().replace(
-            "EARTH_MAP_PRE=world/world", "EARTH_MAP_PRE=world.topo.bathy/world.topo.bathy"))
+        (self.root / "config/launcher.toml").write_text(
+            '[maps]\nmonthly_set = "world.topo.bathy"\n')
         maps = self.root / "maps/world.topo.bathy"
         maps.mkdir()
         for month in range(1, 13):
@@ -280,55 +250,52 @@ class SetupTests(Sandbox):
         self.assertFalse((self.root / "arcs").exists())
         self.assertFalse(products.exists())
 
-    def test_fresh_config_bootstrap_waits_for_confirmation_and_is_repeatable(self):
-        spaced = self.base / "fresh root with spaces"
-        self.root.rename(spaced)
-        self.root = spaced
+    def test_fresh_config_waits_for_confirmation_and_is_repeatable(self):
+        self.move_fixture_root(self.base / "fresh root with spaces")
         config = self.root / "config"
-        for name in ("xp.conf", "xp.def"):
-            (config / name).unlink()
-            shutil.copy2(LEGACY_FIXTURES / name,
-                         config / f"{name}.example")
-        bin_dir = self.base / "bin with spaces"
-        bin_dir.mkdir()
-        xplanet = bin_dir / "xplanet"
-        xplanet.write_text("#!/bin/sh\nexit 0\n")
-        xplanet.chmod(0o700)
+        (config / "xplanet.toml").rename(config / "xplanet.example.toml")
         scripts, env, _ = self._shell_fixture()
-        env["PATH"] = f"{bin_dir}:{env['PATH']}"
-        env["XPLANET_INSTALLED_BIN"] = str(xplanet)
         dry = self._inspect(scripts, env, "--dry-run")
         self.assertEqual(dry.returncode, 0, dry.stderr)
-        self.assertIn("Would copy config/xp.conf", dry.stdout)
-        self.assertIn("Would copy config/xp.def", dry.stdout)
+        self.assertIn("Would copy config/xplanet.toml", dry.stdout)
+        self.assertIn("Would record v2 renderer binding", dry.stdout)
         self.assertEqual(self._inspect(scripts, env, "--check").returncode, 1)
         declined = self._inspect(scripts, env, input="n\n")
         self.assertEqual(declined.returncode, 3, declined.stderr)
-        self.assertFalse((config / "xp.conf").exists())
-        self.assertFalse((config / "xp.def").exists())
+        self.assertFalse((config / "xplanet.toml").exists())
+        self.assertFalse((self.root / ".state").exists())
         accepted = self._inspect(scripts, env, input="y\nq\n")
         self.assertEqual(accepted.returncode, 3, accepted.stderr)
-        expected = (config / "xp.conf.example").read_bytes().replace(
-            b"night_map=night.jpg\n", b"night_map=.state/totalmarker/aurora/night-current\n")
-        self.assertEqual((config / "xp.conf").read_bytes(), expected)
-        definition = (config / "xp.def").read_text()
-        self.assertIn("XPLANET_BIN=", definition)
-        self.assertIn(str(xplanet).replace(" ", "\\ "), definition)
+        self.assertEqual((config / "xplanet.toml").read_bytes(),
+                         (config / "xplanet.example.toml").read_bytes())
+        self.assertEqual((self.root / ".state/xplanet/renderer.path").read_text(),
+                         str(self.root / "xplanet2") + "\n")
         self.assertEqual(self._inspect(scripts, env, "--check").returncode, 0)
         self.assertEqual(self._inspect(scripts, env, input="y\nq\n").returncode, 3)
-        self.assertEqual((config / "xp.def").read_text(), definition)
+
+    def test_setup_without_a_v2_configuration_refuses_before_changes(self):
+        config = self.root / "config"
+        for name in ("xplanet.toml", "launcher.toml"):
+            (config / name).unlink()
+        marker = self.base / "sourced"
+        (config / "xp.def").write_text("touch " + shlex.quote(str(marker)) + "\n")
+        scripts, env, _ = self._shell_fixture()
+        for mode in ("--dry-run", "--check", "--defaults"):
+            with self.subTest(mode=mode):
+                result = self._inspect(scripts, env, mode)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn("no Xplanet 2 configuration in this checkout", result.stderr)
+        self.assertFalse(marker.exists())
+        self.assertFalse((self.root / "arcs").exists())
 
     def test_restore_personal_files_at_first_prompt_preserves_and_uses_them(self):
         config = self.root / "config"
         restored = {
-            "xp.conf": b"marker_file=markers/quake\n",
-            "xp.def": (config / "xp.def").read_bytes(),
+            "xplanet.toml": b"# Restored scene\nschema_version = 1\n",
             "totalmarker.toml": CAP_CONFIG + b"# Restored setting\n",
             "earth": b"# Restored Earth markers\n",
         }
-        for name in ("xp.conf", "xp.def"):
-            (config / name).unlink()
-            shutil.copy2(LEGACY_FIXTURES / name, config / f"{name}.example")
+        (config / "xplanet.toml").rename(config / "xplanet.example.toml")
         scripts, env, _ = self._shell_fixture()
         process = subprocess.Popen([str(scripts / "xp-setup.sh")], cwd=PROJECT,
                                    env=env, stdin=subprocess.PIPE,
@@ -351,27 +318,15 @@ class SetupTests(Sandbox):
 
     def test_missing_example_names_file_and_preserves_existing_config(self):
         config = self.root / "config"
-        custom = (config / "xp.def").read_bytes()
-        (config / "xp.conf").unlink()
+        policy = (config / "launcher.toml").read_bytes()
+        (config / "xplanet.toml").unlink()
         scripts, env, _ = self._shell_fixture()
         result = self._inspect(scripts, env, "--dry-run")
         self.assertEqual(result.returncode, 2)
-        self.assertIn("config/xp.conf is missing", result.stderr)
-        self.assertIn("separate 1.6.2 checkout", result.stderr)
-        self.assertEqual((config / "xp.def").read_bytes(), custom)
-        self.assertFalse((config / "xp.conf").exists())
-
-    def test_mixed_existing_config_is_not_replaced(self):
-        config = self.root / "config"
-        custom = (config / "xp.conf").read_bytes()
-        (config / "xp.def").unlink()
-        shutil.copy2(LEGACY_FIXTURES / "xp.def", config / "xp.def.example")
-        scripts, env, _ = self._shell_fixture()
-        env["XPLANET_INSTALLED_BIN"] = str(self.root / "mock-xplanet")
-        done = self._inspect(scripts, env, input="y\nq\n")
-        self.assertEqual(done.returncode, 3, done.stderr)
-        self.assertEqual((config / "xp.conf").read_bytes(), custom)
-        self.assertIn("XPLANET_BIN=", (config / "xp.def").read_text())
+        self.assertIn("config/xplanet.toml is missing", result.stderr)
+        self.assertIn("restore the shipped config/xplanet.example.toml", result.stderr)
+        self.assertEqual((config / "launcher.toml").read_bytes(), policy)
+        self.assertFalse((config / "xplanet.toml").exists())
 
     def test_inspection_modes_do_not_need_the_totalmarker_launcher(self):
         scripts, env, _ = self._shell_fixture()
@@ -417,13 +372,13 @@ class SetupTests(Sandbox):
     def test_existing_link_to_other_internal_file_is_not_accepted(self):
         scripts, env, _ = self._shell_fixture()
         (self.root / "images").mkdir()
-        (self.root / "images/earth.png").symlink_to("../config/xp.def")
+        (self.root / "images/earth.png").symlink_to("../config/launcher.toml")
         result = self._inspect(scripts, env, input="y\n")
         self.assertEqual(result.returncode, 2)
         self.assertIn("internal map asset", result.stderr)
         self.assertFalse((self.root / "arcs").exists())
 
-    def test_unsafe_examples_missing_assets_and_invalid_map_prefix(self):
+    def test_unsafe_examples_and_missing_assets(self):
         scripts, env, _ = self._shell_fixture()
         example = self.root / "config/earth.example"
         example.unlink()
@@ -447,10 +402,6 @@ class SetupTests(Sandbox):
         self.assertEqual(result.returncode, 2)
         self.assertIn("specular.png", result.stderr)
         source.write_bytes(b"specular")
-        (self.root / "config/xp.def").write_text("EARTH_MAP_PRE=../../outside\n")
-        result = self._inspect(scripts, env, input="y\n")
-        self.assertEqual(result.returncode, 2)
-        self.assertIn("safe folder/name", result.stderr)
 
     def test_cli_modes_and_space_containing_root(self):
         spaced = self.base / "project with spaces"
@@ -538,13 +489,6 @@ class SetupTests(Sandbox):
     def move_fixture_root(self, target):
         self.root.rename(target)
         self.root = target
-        values = {'XPLANET_BIN': target / 'mock-xplanet', 'XPLANET_HOME': target,
-                  'XPLANET_CONFIG': target / 'config'}
-        definition = target / 'config/xp.def'
-        lines = definition.read_text().splitlines()
-        definition.write_text('\n'.join(
-            line.split('=', 1)[0] + '=' + shlex.quote(str(values[line.split('=', 1)[0]]))
-            if line.split('=', 1)[0] in values else line for line in lines) + '\n')
 
     def _shell_fixture(self):
         scripts = self.root / "scripts"
@@ -566,7 +510,8 @@ class SetupTests(Sandbox):
         env = {"PATH": "/usr/bin:/bin", "TOTALMARKER_PYTHON": sys.executable,
                "PYTHONDONTWRITEBYTECODE": "1", "TM_SETUP_PRODUCTS": str(products),
                "TM_FAIL_PRODUCT": "", "TM_FAIL_MESSAGE": "Mock source unavailable",
-               "TM_FAIL_STATUS": "1", "TM_PYTHON": sys.executable}
+               "TM_FAIL_STATUS": "1", "TM_PYTHON": sys.executable,
+               "XPLANET_V2_MANAGED_BIN": str(self.root / "xplanet2")}
         return scripts, env, products
 
     def _volcano_automation_fixture(self):
@@ -757,17 +702,16 @@ class SetupTests(Sandbox):
     def test_fresh_setup_enables_aurora_without_clouds_or_live_fetch(self):
         scripts, env, _, home, calls = self._volcano_automation_fixture()
         config = self.root / "config"
-        (config / "xp.conf").unlink(missing_ok=True)
+        (config / "xplanet.toml").unlink()
         (config / "totalmarker.toml").unlink(missing_ok=True)
-        shutil.copy2(LEGACY_FIXTURES / "xp.conf", config / "xp.conf.example")
+        (config / "xplanet.example.toml").write_text(
+            '[maps]\nnight = ".state/totalmarker/aurora/night-current"\n')
         base = self.root / "maps/lights/earth_lights_4800.tiff"
         base.parent.mkdir(parents=True, exist_ok=True)
         base.write_bytes(b"test fallback texture")
         self._use_real_aurora_prepare(scripts, env)
         done = self._inspect(scripts, env, input="y\n\nn\nn\nn\nn\ny\n")
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertIn('night_map=.state/totalmarker/aurora/night-current',
-                      (config / "xp.conf").read_text())
         self.assertEqual((self.root / ".state/totalmarker/aurora/night-current").resolve(), base)
         self.assertTrue((home / "Library/LaunchAgents/local.xplanet.aurora.plist").is_symlink())
         self.assertIn("local.xplanet.aurora.plist", calls.read_text())
@@ -777,8 +721,8 @@ class SetupTests(Sandbox):
     def test_migrated_config_with_hex_satellite_colors_prepares_aurora(self):
         scripts, env, _, _, _ = self._volcano_automation_fixture()
         config = self.root / "config"
-        xp_conf = config / "xp.conf"
-        xp_conf.write_text("[earth]\nnight_map=.state/totalmarker/aurora/night-current\n")
+        (config / "xplanet.toml").write_text(
+            '[maps]\nnight = ".state/totalmarker/aurora/night-current"\n')
         base = self.root / "maps/lights/earth_lights_4800.tiff"
         base.parent.mkdir(parents=True, exist_ok=True)
         base.write_bytes(b"test fallback texture")
@@ -954,9 +898,7 @@ color = "0xE196CE"
 
     def test_setup_fileless_requires_a_packaged_pair_and_never_prompts_for_finder_approval(self):
         scripts, env, _, _, calls = self._volcano_automation_fixture()
-        renderer = self.root / "mock-xplanet"
-        renderer.write_text("#!/bin/sh\nprintf '%s\\n' 'Frame pipe: 1'\n")
-        helper = renderer.with_name("xplanet-desktop")
+        helper = self.root / "xplanet-desktop"
         helper.unlink()
         command = [str(scripts / "xplanet.sh"), "setup"]
         answers = "y\n\nn\nn\nn\nn\ny\n"
@@ -965,9 +907,7 @@ color = "0xE196CE"
         self.assertEqual(missing.returncode, 2, missing.stdout + missing.stderr)
         self.assertIn("requires the packaged xplanet-desktop", missing.stderr)
         self.assertFalse(calls.exists())
-        helper = renderer.with_name("xplanet-desktop")
-        helper.write_text("#!/bin/sh\nexit 1\n")  # setup must not start the helper itself
-        helper.chmod(0o700)
+        write_presenter(helper)
         paired = subprocess.run(command, cwd=PROJECT, env=env, input=answers,
                                 capture_output=True, text=True, check=False)
         self.assertEqual(paired.returncode, 0, paired.stdout + paired.stderr)
@@ -976,38 +916,13 @@ color = "0xE196CE"
         self.assertNotIn("allow Finder", paired.stdout)
         self.assertTrue(calls.exists())
 
-    def test_setup_rejects_a_stock_jpeg_map_before_registering_automation(self):
-        scripts, env, _, _, calls = self._volcano_automation_fixture()
-        (self.root / "config/xp.def").write_text(
-            (self.root / "config/xp.def").read_text()
-            + "XPLANET_PROJECTION=lambert\nXPLANET_LONGITUDE=0\n")
-        image = self.root / "earth.jpg"
-        image.write_bytes(bytes.fromhex("ffd8ffe0"))
-        report = json.dumps({"diagnostics": [
-            {"code": "invalid_image", "field": "earth.map", "path": str(image)}
-        ]})
-        renderer = self.root / "mock-xplanet"
-        capabilities = "Compiled with support for:\n\tGIF\n\tPNG\n\tTIFF\nFrame pipe: 1"
-        renderer.write_text(
-            "#!/bin/sh\ncase $1 in\n"
-            + "-version) printf '%s\\n' " + shlex.quote(capabilities) + ";;\n"
-            + "-validate) printf '%s\\n' " + shlex.quote(report) + "; exit 1;;\n"
-            + "*) exit 99;;\nesac\n"
-        )
-        outcome = self._inspect(scripts, env, input="y\n\nn\nn\nn\nn\ny\n")
-        self.assertEqual(outcome.returncode, 2, outcome.stdout + outcome.stderr)
-        self.assertIn("lacks JPEG support required by earth.map (earth.jpg)", outcome.stderr)
-        self.assertIn("no automation was registered", outcome.stderr)
-        self.assertFalse(calls.exists())
-
     def test_toml_setup_reports_desktop_refusal_before_automation(self):
         scripts, env, _, home, calls = self._volcano_automation_fixture()
         config = self.root / "config"
-        for legacy in ("xp.conf", "xp.def"):
-            (config / legacy).unlink()
+        (config / "launcher.toml").unlink()
         scene = config / "xplanet.toml"
         scene.write_text('schema_version = 1\npalette = "rgb.txt"\n')
-        renderer = self.root / "mock-xplanet"
+        renderer = self.root / "xplanet2"
         report = json.dumps({"valid": False, "diagnostics": [{
             "code": "invalid_scene_palette", "field": "palette",
             "path": str(self.root / "rgb.txt"), "message": "missing palette",
@@ -1023,7 +938,7 @@ color = "0xE196CE"
             + "--frame-pipe) [ \"$2\" = 64x64 ] && [ \"$MOCK_TOML_RENDER\" = yes ];;\n"
             + "*) exit 99;;\nesac\n"
         )
-        env.update(XPLANET_V2_MANAGED_BIN=str(renderer), MOCK_TOML_VALID="no", MOCK_TOML_RENDER="no")
+        env.update(MOCK_TOML_VALID="no", MOCK_TOML_RENDER="no")
         answers = "y\n\nn\nn\nn\nn\ny\n"
         refused = self._inspect(scripts, env, input=answers)
         self.assertEqual(refused.returncode, 2, refused.stdout + refused.stderr)
@@ -1047,8 +962,6 @@ color = "0xE196CE"
         self.assertEqual(accepted.returncode, 0, accepted.stdout + accepted.stderr)
         self.assertIn("registration does not confirm a visible update", accepted.stdout)
         self.assertIn("local.xplanet.start.plist", calls.read_text())
-        for legacy in ("xp.conf", "xp.def"):
-            self.assertFalse((config / legacy).exists())
 
     def test_interactive_automation_uses_stub_only(self):
         scripts, env, products = self._shell_fixture()

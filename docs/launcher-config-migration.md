@@ -1,13 +1,11 @@
 # Xplanet 2 configuration
 
-A checkout opts into v2 when you put `config/xplanet.toml` or
-`config/launcher.toml` in that checkout. Merely installing `xplanet2`
-does not change a 1.6.2 checkout. For a first run, copy
+The launcher reads its scene from `config/xplanet.toml` and its own settings
+from `config/launcher.toml`. For a first run, copy
 `config/xplanet.example.toml` to `config/xplanet.toml`, then run
 `scripts/xplanet.sh setup`. If an existing launcher policy selects the installed
 stock scene, switch its `[desktop].scene` to `"config/xplanet.toml"` to use
-the copy. Keep any existing legacy files for rollback,
-but v2 does not load them. `config/earth` stores personal map markers,
+the copy. `config/earth` stores personal map markers,
 and `config/totalmarker.toml` configures the source jobs.
 
 Setup or the first successful start records the discovered v2 executable
@@ -58,10 +56,7 @@ On macOS, opt into literal desktop placement with
 offsets count drawable pixels from left and top; negative signs measure
 from right and bottom, including `-0`. Out-of-bounds pixels are clipped.
 The setting affects desktop presentation only, not previews or exported
-frames. Omit it to fill each display, matching the legacy fileless desktop.
-The legacy fileless presenter filled the screen even when `XPLANET_GEOMETRY`
-included offsets. Carry over those offsets only if you want a smaller image
-placed at its authored size. Placement requires the matching renderer and
+frames. Omit it to fill each display. Placement requires the matching renderer and
 macOS presenter and cannot be combined with a reactive policy. In full-screen
 mode, if a scaled macOS backing exceeds the render budget, the presenter
 renders at the logical display size when that fits. The wallpaper still
@@ -86,25 +81,10 @@ launchd state. The job's first completed frame establishes render
 readiness without decoding the same inputs again in a separate job
 preflight; launchd accepting start is not proof that a frame has appeared.
 
-To migrate a legacy `.conf`, use the renderer's explicit
-`--import-legacy` command from a staged copy with the old assets. Review
-anything that the importer cannot carry over. Copy the resulting TOML scene
-to `config/xplanet.toml` without moving its assets; use the same checkout
-root as its asset base. V2 does not discover or source `xp.def` and does
-not take `.conf` as launcher runtime configuration.
-
-Keep a copy of `xp.def` for rollback. The importer does not read or
-execute it. Move the settings you still need by hand:
-
-| In `xp.def` | In Xplanet 2 |
-| --- | --- |
-| `XPLANET_PROJECTION` and `XPLANET_LONGITUDE` | `projection` and `longitude_deg` under `[camera]` in the scene. |
-| `XPLANET_GEOMETRY=3240x1620+300+0` | Set `width = 3240` and `height = 1620` under `[output]` for previews and file renders. Leave `[desktop].placement` unset to keep the legacy fileless full-screen look. Set `placement = "+300+0"` only if you want the frame placed at that size and offset. |
-| `EARTH_MAP_PRE=world.topo/world.topo` | Set `monthly_set = "world.topo"` under `[maps]` in `launcher.toml` and `day = "images/earth.png"` under `[maps]` in the scene. |
-
-Preview the TOML before selecting it for the desktop. Keep your
-1.6.2 config, checkout, and installed package until you have verified
-the new setup and can switch back if needed.
+To bring over a 1.x `.conf`, [import it once](configurator/import.md) from a
+staged copy with the old assets. Review anything that the importer cannot carry
+over, copy the resulting TOML scene to `config/xplanet.toml` without moving its
+assets, and preview it before selecting it for the desktop.
 
 After a Configurator review, Apply stores a native versioned receipt for
 the saved scene and the effective renderer. The launcher verifies that

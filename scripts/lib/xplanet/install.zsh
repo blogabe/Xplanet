@@ -33,40 +33,24 @@ install_formula_path() {
 }
 
 install_xplanet() {
-    local brew_bin prefix installed package_formula=blogabe/xplanet/xplanet package_binary=xplanet
+    local brew_bin prefix package_formula=blogabe/xplanet/xplanet2
     local fresh_v2=false install_defaults=false
     local -a setup_args
-    if [[ "${local_package:-v1}" == v2 && "${1:-}" == --defaults ]]; then
+    if [[ "${1:-}" == --defaults ]]; then
         install_defaults=true
         setup_args=(--defaults)
     fi
-    if [[ "${local_package:-v1}" == v2 ]]; then
-        if ! v2_desktop_requested; then
-            v2_fresh_checkout || fail "create a reviewed v2 TOML configuration before migrating this 1.6.2 setup"
-            fresh_v2=true
-        fi
-        package_formula=blogabe/xplanet/xplanet2
-        package_binary=xplanet2
-    elif v2_desktop_requested; then
-        fail "this checkout uses v2 TOML; explicitly select --homebrew-v2 or use setup for a custom renderer"
-    fi
-    if [[ "$package_binary" == xplanet ]]; then
-        # v2 no longer includes legacy templates. Stop before touching Homebrew
-        # unless this checkout already has a usable legacy config or template.
-        local legacy legacy_path
-        for legacy in xp.def xp.conf; do
-            legacy_path="$project_root/config/$legacy"
-            [[ -e "$legacy_path" || -L "$legacy_path" ]] || legacy_path="$legacy_path.example"
-            [[ -f "$legacy_path" && ! -L "$legacy_path" ]] ||
-                fail "config/$legacy is missing or not a regular file. To install 1.6.2, use a separate 1.6.2 checkout with its own configuration. For v2, use a clean checkout or follow docs/launcher-config-migration.md."
-        done
+    if ! v2_desktop_requested; then
+        v2_fresh_checkout ||
+            fail "an earlier configuration, scene selection or renderer exists without config/launcher.toml or config/xplanet.toml, so nothing was installed. Restore one of those files, or move the earlier files out of the checkout, before install."
+        fresh_v2=true
     fi
     brew_bin=$(command -v brew) || fail "Homebrew is required for install"
     [[ "$brew_bin" == /* && -x "$brew_bin" ]] || fail "Homebrew must be an executable on PATH"
     # Refuse a different renderer before brew can build/link anything. Setup
     # honors an existing private renderer binding and will not replace it.
     local binding="$project_root/.state/xplanet/renderer.path"
-    if [[ "$package_binary" == xplanet2 && ( -e "$binding" || -L "$binding" ) ]]; then
+    if [[ -e "$binding" || -L "$binding" ]]; then
         local selected_prefix selected_renderer
         if ! v2_policy_binary; then
             install_failed 'Cannot verify the saved renderer binding. Nothing was installed; inspect .state/xplanet/renderer.path.'
@@ -79,30 +63,19 @@ install_xplanet() {
         fi
     fi
     install_renderer "$@" || return $?
-    if [[ "${local_package:-v1}" == v2 ]]; then
-        prefix=$(HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" --prefix --installed "$package_formula") ||
-            install_failed 'Could not locate the installed xplanet2 keg.'
-        v2_homebrew_package_layout "$prefix" ||
-            install_failed 'The xplanet2 keg is missing its private renderer or presenter layout.'
-        [[ "$(build_option_json "$prefix/INSTALL_RECEIPT.json" source.tap)" == blogabe/xplanet &&
-           "$(build_option_json "$prefix/INSTALL_RECEIPT.json" source.path)" == */"${package_formula:t}.rb" ]] ||
-            install_failed 'The xplanet2 receipt does not match the selected formula.'
-        install_v2_scene_preflight "$prefix/bin/xplanet2" "$package_formula" || return $?
-        install_select_python || return $?
-        if [[ "$fresh_v2" == true ]]; then
-            v2_initialize_stock_policy || return $?
-        fi
-        XPLANET_V2_MANAGED_BIN="$prefix/bin/$package_binary" "$script_dir/xp-setup.sh" "${setup_args[@]}"
-        return $?
-    fi
+    prefix=$(HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" --prefix --installed "$package_formula") ||
+        install_failed 'Could not locate the installed xplanet2 keg.'
+    v2_homebrew_package_layout "$prefix" ||
+        install_failed 'The xplanet2 keg is missing its private renderer or presenter layout.'
+    [[ "$(build_option_json "$prefix/INSTALL_RECEIPT.json" source.tap)" == blogabe/xplanet &&
+       "$(build_option_json "$prefix/INSTALL_RECEIPT.json" source.path)" == */"${package_formula:t}.rb" ]] ||
+        install_failed 'The xplanet2 receipt does not match the selected formula.'
+    install_v2_scene_preflight "$prefix/bin/xplanet2" "$package_formula" || return $?
     install_select_python || return $?
-    prefix=$("$brew_bin" --prefix "$package_formula") ||
-        install_failed "Could not locate the installed Xplanet formula."
-    [[ "$prefix" == /* ]] || install_failed "Homebrew returned a non-absolute Xplanet prefix."
-    installed="$prefix/bin/xplanet"
-    [[ -x "$installed" ]] || install_failed "Homebrew Xplanet binary is not executable at $installed."
-    print -- "Xplanet and Python installation steps finished. Continuing to setup."
-    XPLANET_INSTALLED_BIN="$installed" "$script_dir/xp-setup.sh" "${setup_args[@]}"
+    if [[ "$fresh_v2" == true ]]; then
+        v2_initialize_stock_policy || return $?
+    fi
+    XPLANET_V2_MANAGED_BIN="$prefix/bin/xplanet2" "$script_dir/xp-setup.sh" "${setup_args[@]}"
 }
 
 install_select_python() {
@@ -168,14 +141,12 @@ SCENE
 )
 
 install_renderer() {
-    local package_formula="${package_formula:-blogabe/xplanet/xplanet}"
     local formula_file="${package_formula:t}.rb"
     install_brew tap blogabe/xplanet || install_failed "Could not add the Xplanet tap."
     # The build menu loads the formula before install can grant item trust.
     install_brew trust --formula "$package_formula" ||
         install_failed "Could not trust the Xplanet formula; this Homebrew may not support 'brew trust --formula'."
-    local prefix='' receipt='' formula_path='' formula_hash='' build_options_changed=false
-    local -a build_options
+    local prefix='' receipt='' formula_path='' formula_hash=''
     load_helpers build-options
     prefix=$(HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" --prefix --installed "$package_formula" 2>/dev/null) || prefix=''
     if [[ -n "$prefix" ]]; then
@@ -190,20 +161,18 @@ install_renderer() {
         formula_hash=$(shasum -a 256 < "$formula_path") || install_failed 'Could not read the formula being reviewed.'
     fi
     if [[ -n "$receipt" && $# == 0 ]]; then
-        choose_build_options update "$receipt" || return $?
+        review_formula update "$receipt" || return $?
     else
-        choose_build_options install "$receipt" "$@" || return $?
+        review_formula install "$receipt" "$@" || return $?
     fi
     if [[ -n "$receipt" ]]; then
-        [[ "$build_options_changed" == false ]] ||
-            { print -u2 -- 'Existing build choices are kept by this workflow. Use Homebrew directly to change them; no renderer was rebuilt.'; return 2; }
         print -- 'Keeping the installed renderer. Use update to check for a new formula.'
         return 0
     fi
     [[ -f "$formula_path" && "$(shasum -a 256 < "$formula_path")" == "$formula_hash" ]] ||
         install_failed 'The formula changed during review; run install again.'
-    HOMEBREW_NO_AUTO_UPDATE=1 install_brew install --formula --build-from-source "$package_formula" \
-        "${build_options[@]}" || install_failed "Could not build Xplanet from the tap source."
+    HOMEBREW_NO_AUTO_UPDATE=1 install_brew install --formula --build-from-source "$package_formula" ||
+        install_failed "Could not build Xplanet from the tap source."
     prefix=$(HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" --prefix --installed "$package_formula") ||
         install_failed 'Could not find the new renderer receipt.'
     [[ -f "$prefix/.brew/$formula_file" && "$(shasum -a 256 < "$prefix/.brew/$formula_file")" == "$formula_hash" ]] ||

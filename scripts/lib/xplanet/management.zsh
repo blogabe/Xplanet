@@ -9,26 +9,23 @@ management_confirm() {
 
 management_state() {
     local name count=0
-    local -a required=(xp.def xp.conf earth totalmarker.toml)
     # This is presence-only: do not run the policy reader or a renderer on
-    # menu entry. A stock or separately authored v2 scene needs no xplanet.toml.
-    if [[ -e "$project_root/config/launcher.toml" || -L "$project_root/config/launcher.toml" ]]; then
-        required=(launcher.toml earth totalmarker.toml)
-    elif [[ -e "$project_root/config/xplanet.toml" || -L "$project_root/config/xplanet.toml" ]]; then
-        required=(xplanet.toml earth totalmarker.toml)
-    fi
-    for name in "${required[@]}"; do
+    # menu entry. A stock or separately authored scene needs no xplanet.toml.
+    local scene=xplanet.toml
+    [[ -e "$project_root/config/launcher.toml" || -L "$project_root/config/launcher.toml" ]] &&
+        scene=launcher.toml
+    for name in "$scene" earth totalmarker.toml; do
         [[ -f "$project_root/config/$name" && ! -L "$project_root/config/$name" ]] && (( count += 1 ))
     done
     case $count in
         0) print -- new ;;
-        ${#required}) print -- existing ;;
+        3) print -- existing ;;
         *) print -- partial ;;
     esac
 }
 
 management_prerequisites() {
-    local brew_bin renderer='' python='' line value configured=false installed='' setup_result
+    local brew_bin
     management_section "Prerequisites"
     load_helpers v2-policy
     if v2_desktop_requested; then
@@ -38,106 +35,30 @@ management_prerequisites() {
         management_setup_finished
         return $?
     fi
-    if v2_fresh_checkout; then
-        if ! brew_bin=$(command -v brew) || [[ "$brew_bin" != /* || ! -x "$brew_bin" ]]; then
-            print -- "Homebrew is required to install Xplanet 2. Install it separately, then return."
-            management_set_result unavailable "Missing dependencies require Homebrew."
-            return 1
-        fi
-        if (( ${+TOTALMARKER_PYTHON} )) && ! "$script_dir/run-totalmarker" --python-path >/dev/null 2>&1; then
-            print -- "TOTALMARKER_PYTHON is unavailable or incompatible; correct it before continuing."
-            return 1
-        fi
-        print -- "Fresh checkout: use the standard blogabe/xplanet/xplanet2 package."
-        print -- "This leaves any installed 1.6.2 package alone."
-        if ! management_confirm "Continue with Xplanet 2 installation and setup?"; then
-            management_set_result cancelled "Dependency installation was not started."
-            return 3
-        fi
-        management_section "Configuration, data and schedules"
-        "$script_dir/xplanet.sh" install --homebrew-v2 --defaults || return $?
-        "$script_dir/xplanet.sh" setup || return $?
-        management_setup_finished
-        return $?
-    fi
-    # Treat shell-style definitions as configured but unverified. Only setup
-    # interprets them, after the user has requested that workflow.
-    if [[ -f "$project_root/config/xp.def" ]]; then
-        while IFS= read -r line || [[ -n "$line" ]]; do
-            if [[ "$line" =~ '^[[:space:]]*(export[[:space:]]+)?XPLANET_BIN=(.+)$' ]]; then
-                value=$match[2]
-                if [[ "$value" != '""' && "$value" != "''" ]]; then
-                    configured=true
-                    renderer='configured executable (setup will validate)'
-                fi
-            fi
-        done < "$project_root/config/xp.def"
-    fi
-    [[ -n "$renderer" ]] || renderer=$(command -v xplanet 2>/dev/null)
-    brew_bin=$(command -v brew 2>/dev/null)
-    if [[ -n "$brew_bin" && ( "$brew_bin" != /* || ! -x "$brew_bin" ) ]]; then
-        print -u2 -- "Homebrew must be an absolute executable on PATH."
+    if ! v2_fresh_checkout; then
+        print -- "An earlier configuration, scene selection or renderer exists without config/launcher.toml or config/xplanet.toml. Restore one of those files, or move the earlier files out of the checkout, then return."
+        management_set_result unavailable "The configuration is incomplete."
         return 1
     fi
-    if [[ -z "$renderer" && -n "$brew_bin" ]]; then
-        value=$("$brew_bin" --prefix blogabe/xplanet/xplanet 2>/dev/null)
-        [[ "$value" == /* && -x "$value/bin/xplanet" ]] && renderer="$value/bin/xplanet"
+    if ! brew_bin=$(command -v brew) || [[ "$brew_bin" != /* || ! -x "$brew_bin" ]]; then
+        print -- "Homebrew is required to install Xplanet 2. Install it separately, then return."
+        management_set_result unavailable "Missing dependencies require Homebrew."
+        return 1
     fi
-    python=$("$script_dir/run-totalmarker" --python-path 2>/dev/null)
-    print -- "  Xplanet: ${renderer:-missing}"
-    print -- "  Python 3.11+: ${python:-missing}"
-    if [[ -z "$renderer" || -z "$python" ]]; then
-        if [[ -z "$brew_bin" && -z "$renderer" ]]; then
-            print -- "Homebrew is required to install the missing renderer. Install it separately, then return."
-            management_set_result unavailable "Missing dependencies require Homebrew."
-            return 1
-        fi
-        # An explicit override is authoritative; never conceal an invalid one.
-        if [[ -z "$python" && ${+TOTALMARKER_PYTHON} == 1 ]]; then
-            print -- "TOTALMARKER_PYTHON is unavailable or incompatible; correct it before continuing."
-            return 1
-        fi
-        management_section "Missing dependencies"
-        print -- "Proposed changes (Homebrew recommended):"
-        if [[ -z "$renderer" ]]; then
-            print -- "  Add the blogabe/xplanet tap if needed."
-            print -- "  Trust only the blogabe/xplanet/xplanet formula and build it."
-            print -- "  macOS approval may be needed."
-        fi
-        [[ -n "$python" ]] || print -- "  Choose Homebrew (recommended) or uv-managed Python."
-        if ! management_confirm "Install these missing dependencies?"; then
-            management_set_result cancelled "Dependency installation was not started."
-            return 3
-        fi
-        load_helpers install
-        if [[ -z "$renderer" ]]; then
-            (install_renderer) || return
-            value=$("$brew_bin" --prefix blogabe/xplanet/xplanet) || return
-            renderer="$value/bin/xplanet"
-            installed=$renderer
-            [[ -x "$renderer" ]] || { print -u2 -- "Installed Xplanet executable was not found."; return 1; }
-        fi
-        if [[ -z "$python" ]]; then
-            load_helpers python-runtime
-            python_choose_runtime || return
-        fi
-        "$script_dir/run-totalmarker" --python-path >/dev/null || return
+    if (( ${+TOTALMARKER_PYTHON} )) && ! "$script_dir/run-totalmarker" --python-path >/dev/null 2>&1; then
+        print -- "TOTALMARKER_PYTHON is unavailable or incompatible; correct it before continuing."
+        return 1
     fi
-    if [[ -n "$python" && ! -e "$project_root/config/totalmarker.python" &&
-          ${+TOTALMARKER_PYTHON} == 0 && "$(management_state)" != existing ]]; then
-        load_helpers python-runtime
-        python_choose_runtime || return
+    print -- "Fresh checkout: use the standard blogabe/xplanet/xplanet2 package."
+    if ! management_confirm "Continue with Xplanet 2 installation and setup?"; then
+        management_set_result cancelled "Dependency installation was not started."
+        return 3
     fi
     management_section "Configuration, data and schedules"
-    # This handoff is scoped to setup, not a persistent parallel setting.
-    if [[ "$configured" == true && -z "$installed" ]]; then
-        "$script_dir/xp-setup.sh"
-    else
-        XPLANET_INSTALLED_BIN="$renderer" "$script_dir/xp-setup.sh"
-    fi
-    setup_result=$?
-    (( setup_result == 0 )) || return "$setup_result"
+    "$script_dir/xplanet.sh" install --homebrew-v2 --defaults || return $?
+    "$script_dir/xplanet.sh" setup || return $?
     management_setup_finished
+    return $?
 }
 
 management_setup_finished() {

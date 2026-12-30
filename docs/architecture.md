@@ -6,7 +6,7 @@ requested workflow:
 
 - `xp-bootstrap.sh`: acquire a new checkout and invoke install.
 - `lib/xplanet/install.zsh`: Homebrew installation and setup handoff.
-- `lib/xplanet/build-options.zsh`: select and validate renderer build options.
+- `lib/xplanet/build-options.zsh`: check the Homebrew formula and receipt.
 - `lib/xplanet/update.zsh`: Git fast-forward and formula comparison/rebuild.
 - `lib/xplanet/display.zsh`: render, process lifecycle, and monthly map selection.
 - `lib/xplanet/desktop.zsh`: private foreground renderer entrypoint for launchd.
@@ -141,7 +141,7 @@ to Homebrew/uv without owning package or machine migration; see
 [Management](management.md#using-management) owns the operator instructions.
 The shell dashboard reads process/job and next-start metadata independently;
 none identifies the running scene. Setup status counts personal files rather
-than evaluating `xp.def`. Selector metadata is hash-checked; start owns executable
+than validating them. Selector metadata is hash-checked; start owns executable
 and asset revalidation. Invalid metadata is not a custom-configuration fallback.
 
 Interactive entry with a TotalMarker configuration starts the selected Python

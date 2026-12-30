@@ -51,9 +51,7 @@ A minimal input is UTF-8 JSON:
   permissions on Unix. Existing symlinks and overwriting the input are
   refused. This does not grant permission to distribute the file.
 
-To draw it, add the file under `layers.markers` in an authored scene, or
-add `marker_file=personal.markers` to the desired body section of a legacy
-Earth config (using that config's normal marker search paths). Text rendering
+To draw it, add the file under `layers.markers` in an authored scene. Text rendering
 needs an appropriate local font. Keep original and generated private files
 out of public commits, shared scene packs, and deployment directories unless
 you intentionally want to share those locations.
