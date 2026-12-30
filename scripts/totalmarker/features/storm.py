@@ -85,7 +85,7 @@ class _SourceCapture:
             paths = [getattr(settings, key) for key in
                      ("image", "labels", "state", "journal", "lock", "log")]
             for options in (settings.quake, settings.storm, settings.volcano,
-                            settings.norad, settings.eclipse, settings.santa):
+                            settings.norad, settings.eclipse):
                 paths.extend(getattr(options, key) for key in
                              ("marker", "arc", "satellite", "journal") if hasattr(options, key))
             paths.append(settings.norad.satellite + ".tle")

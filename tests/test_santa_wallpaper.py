@@ -6,8 +6,7 @@ import tempfile
 import unittest
 
 from totalmarker.santa_replay import ROUTE, season_window
-from totalmarker.config import load
-from totalmarker.paths import RootFS
+from totalmarker.errors import ConfigError
 from totalmarker.santa_wallpaper import enabled, frame_args
 
 PROJECT = Path(__file__).resolve().parents[1]
@@ -48,30 +47,20 @@ class SantaWallpaperTests(unittest.TestCase):
             self.assertIs(adjusted, self.args)
         self.assertFalse((self.root / ".state").exists())
 
-    def test_current_toggle_does_not_enable_the_historical_feed(self):
-        settings = load(RootFS(self.root), "config/totalmarker.toml")
-        self.assertTrue(enabled(self.root))
-        self.assertFalse(settings.santa.enabled)
-
-    def test_old_desktop_name_is_still_supported(self):
-        self.settings.write_text("[santa_replay]\nenabled = true\n")
-        with frame_args(self.args, self.root, START) as adjusted:
-            self.assertNotEqual(adjusted, self.args)
-
-    def test_current_toggle_takes_precedence_over_the_old_name(self):
-        self.settings.write_text("[santa]\nenabled = false\n[santa_replay]\nenabled = true\n")
-        self.assertFalse(enabled(self.root))
-
-    def test_historical_santa_feed_keeps_its_own_settings(self):
-        self.settings.write_text("[santa]\nenabled = true\nfreshness_seconds = 3600\n")
-        settings = load(RootFS(self.root), "config/totalmarker.toml")
-        self.assertTrue(settings.santa.enabled)
-        self.assertFalse(enabled(self.root))
-
     def test_current_toggle_requires_a_boolean(self):
         self.settings.write_text('[santa]\nenabled = "yes"\n')
         with self.assertRaisesRegex(ValueError, "santa.enabled"):
             enabled(self.root)
+
+    def test_old_feed_settings_never_enable_the_overlay(self):
+        for text in ("[santa]\nenabled = true\nfreshness_seconds = 3600\n",
+                     "[santa]\nenabled = true\nfuture_setting = 1\n",
+                     '"santa.enabled" = true\n',
+                     "[santa_replay]\nenabled = true\n"):
+            with self.subTest(text=text):
+                self.settings.write_text(text)
+                with self.assertRaisesRegex(ConfigError, "no longer supported"):
+                    enabled(self.root)
 
     def test_existing_scene_and_motion(self):
         seen = []

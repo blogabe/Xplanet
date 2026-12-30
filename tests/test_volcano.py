@@ -243,8 +243,8 @@ class VolcanoProviderTests(Sandbox):
         self.assertNotIn(b"PRIVATE_RESPONSE", self.fs.read(settings.log))
 
     def test_successful_poll_refreshes_label_but_failure_does_not(self):
-        settings = self.config("VolcanoCheckIntervalSeconds=0\n"
-                               "LabelWarningVolcano=100\n")
+        settings = self.config("VolcanoCheckIntervalSeconds=0\n")
+        settings = replace(settings, volcano=replace(settings.volcano, warning=100))
         self.run_with(settings, cap_response())
         result, _ = self.run_with(settings, cap_response(), now=NOW + 101)
         self.assertEqual((result.installed_at, result.successful_at), (NOW, NOW + 101))
@@ -355,11 +355,11 @@ class VolcanoProviderTests(Sandbox):
         self.assertIsNone(self.fs.read(settings.state))
 
     def test_toml_options_and_cli_route_remain_offline_in_fixture(self):
-        text = ('[cloud]\nprovider = "custom"\nurl = "https://cloud.example.invalid/c.jpg"\n'
+        text = ('[cloud]\nprovider = "custom"\ncustom.url_template = "https://cloud.example.invalid/c.jpg"\n'
                 '[volcano]\nurl = "https://volcano.example.invalid/cap.xml"\n'
                 'output = "markers/volcano-custom"\nname_enabled = false\n'
                 'circle_size_outer = 15\n'
-                '[labels]\nwarning_volcano_seconds = 123\n')
+                '[labels]\nwarning_volcano_days = 2\n')
         (self.root / "config.toml").write_text(text)
         settings = load(self.fs, "config.toml")
         self.assertEqual(settings.volcano.circle_sizes, (4, 8, 15))

@@ -13,7 +13,7 @@ import tomllib
 
 from totalmarker.santa_replay import ROUTE, frame_at, in_season, read_route, write_overlays
 from totalmarker import meteor_frame
-from totalmarker.config import is_offline_santa_table
+from totalmarker.config import refuse_removed_settings
 from totalmarker.errors import TotalMarkerError
 
 LIMIT = 1024 * 1024
@@ -41,11 +41,11 @@ def toml_value(value):
 def enabled(launcher_root):
     try:
         document = read_document(launcher_root / "config/totalmarker.toml")
-        section = document.get("santa")
-        if not is_offline_santa_table(section):
-            section = document.get("santa_replay", {})
     except FileNotFoundError:
         return False
+    # An old feed table must not turn on the desktop overlay.
+    refuse_removed_settings(document)
+    section = document.get("santa", {})
     if not isinstance(section, dict) or type(section.get("enabled", False)) is not bool:
         raise ValueError("santa.enabled must be a TOML boolean")
     return section.get("enabled", False)
@@ -158,7 +158,7 @@ def run(args, renderer, launcher_root, now, **kwargs):
     with ExitStack() as stack:
         try:
             effective = stack.enter_context(frame_args(args, launcher_root, now))
-        except (OSError, ValueError, TypeError, AttributeError, RecursionError):
+        except (OSError, TotalMarkerError, ValueError, TypeError, AttributeError, RecursionError):
             print("Xplanet Santa replay unavailable; rendering the normal scene.", file=sys.stderr)
             effective = args
         # Meteor refresh must inspect the actual user scene, not the private
@@ -201,6 +201,9 @@ def main(argv):
             return 0 if enabled(launcher_root) else 1
         except FileNotFoundError:
             return 1
+        except TotalMarkerError as error:
+            print(f"Xplanet Santa replay settings could not be used: {error}", file=sys.stderr)
+            return 2
         except (OSError, ValueError, RecursionError):
             print("Xplanet Santa replay settings could not be read.", file=sys.stderr)
             return 2

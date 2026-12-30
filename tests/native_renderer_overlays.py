@@ -68,7 +68,7 @@ def verify(renderer):
         for name in ('home', 'scratch', 'images', 'satellites'):
             (root / name).mkdir()
         (root / 'images/map.png').write_bytes(solid_png((80, 80, 80)))
-        (root / 'config.toml').write_text('[cloud]\nprovider="custom"\nurl="https://unused.invalid/map"\n[norad]\nenabled=true\ncatalog_ids="25544"\ncolor="Magenta"\n[eclipse]\nenabled=true\n')
+        (root / 'config.toml').write_text('[cloud]\nprovider="custom"\ncustom.url_template="https://unused.invalid/map"\n[norad]\nenabled=true\ncatalog_ids="25544"\ncolor="Magenta"\n[eclipse]\nenabled=true\n')
         fs = RootFS(root)
         settings = load(fs, 'config.toml')
         transport = ScriptedTransport(Response(200, {}, SAMPLE))

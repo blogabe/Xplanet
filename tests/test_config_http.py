@@ -21,22 +21,8 @@ class ConfigurationTests(Sandbox):
         with self.assertRaisesRegex(DownloadError, "authentication is missing"):
             settings.auth.resolve({})
 
-    def test_flat_legacy_ini_plaintext_and_unrelated_options_are_preserved(self):
-        settings = self.config("CloudUserName=DUMMY_LEGACY_USER\n"
-                               "CloudPassword=DUMMY_LEGACY_PASSWORD\n"
-                               "CloudResolution=2048\nQuakeMinimumSize=6\n", custom=False)
-        before = (self.root / "config.ini").read_bytes()
-        self.assertEqual(settings.auth.resolve({}),
-                         ("DUMMY_LEGACY_USER", "DUMMY_LEGACY_PASSWORD"))
-        self.assertEqual(settings.unrelated["quakeminimumsize"], "6")
-        self.assertEqual((self.root / "config.ini").read_bytes(), before)
-        self.assertNotIn("DUMMY_LEGACY_PASSWORD", repr(settings))
-        self.assertNotIn("DUMMY_LEGACY_USER", repr(settings))
-
-    def test_custom_does_not_reuse_xeric_or_legacy_secrets(self):
-        settings = self.config("CloudUsername=DUMMY_XERIC_USER\n"
-                               "CloudPassword=DUMMY_XERIC_PASSWORD\n"
-                               "XericUsername=DUMMY_SPECIFIC_USER\n"
+    def test_custom_does_not_reuse_xeric_secrets(self):
+        settings = self.config("XericUsername=DUMMY_SPECIFIC_USER\n"
                                "XericPassword=DUMMY_SPECIFIC_PASSWORD\n")
         self.assertEqual(settings.auth.mode, "none")
         self.assertIsNone(settings.auth.resolve({}))
@@ -61,7 +47,7 @@ class ConfigurationTests(Sandbox):
         with self.assertRaises(ConfigError):
             self.config("CustomUsername=DUMMY_USER\nCustomUsernameEnv=DUMMY_USER_ENV\n")
         with self.assertRaises(ConfigError):
-            self.config("CloudAuthMode=none\nCustomPassword=DUMMY_PASSWORD\n")
+            self.config("CustomAuthMode=none\nCustomPassword=DUMMY_PASSWORD\n")
 
     def test_urls_and_bad_settings_are_rejected_without_echo(self):
         from totalmarker.config import https_url
@@ -73,10 +59,10 @@ class ConfigurationTests(Sandbox):
             with self.assertRaises(ConfigError) as error:
                 https_url(url)
             self.assertNotIn("DUMMY", str(error.exception))
-        for values in ["CloudResolution=123\n", "CloudAuthMode=none\n"]:
+        for values in ["CloudResolution=123\n", "XericAuthMode=none\n"]:
             with self.assertRaises(ConfigError):
                 self.config(values, custom=False)
-        for values in ["LabelWarningCloud=-1\n", "CloudTimeoutSeconds=0\n",
+        for values in ["LabelWarningCloud=-3600\n", "CloudTimeoutSeconds=0\n",
                        "LabelColorOk=Green injected\n", "CloudOutput=../escape.jpg\n"]:
             with self.assertRaises((ConfigError, StorageError)):
                 self.config(values)
@@ -290,7 +276,6 @@ class FetchTests(Sandbox):
         settings = self.config("CustomUsername=DUMMY_USER\nCustomPassword=DUMMY_PASSWORD\n")
         self.assertNotIn(settings.url, repr(settings))
         self.assertNotIn("DUMMY", repr(settings))
-
 
     def test_real_opener_surfaces_redirect_and_not_modified_without_following(self):
         from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
