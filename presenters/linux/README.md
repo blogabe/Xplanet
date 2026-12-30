@@ -89,29 +89,3 @@ settings. Stop Xplanet before changing your wallpaper; otherwise the next
 refresh may cover your new choice. Stopping exposes that choice.
 After an abrupt exit, run restore to clean the private frame cache.
 Xplanet never stops or edits the desktop's own wallpaper program.
-
-## Qualification before 2.2.5 release
-
-The current draft does **not** establish native qualification. Record
-exact renderer, compositor, desktop shell, wallpaper tool, display
-geometry and scale, package identity, and OS. On each row verify two
-distinct five-minute visible refreshes with generated markers,
-Ctrl-C and SIGTERM, kill -9 and explicit recovery where needed,
-logout/login and lock/unlock, first and later render failures, manual
-wallpaper changes, mismatched-aspect edge markers, scaled/rotated output
-and hotplug/correct refusal, competing launchers, and a memory plateau
-after repeated rapid refreshes.
-
-| Native row | Additional checks |
-| --- | --- |
-| KDE Plasma, earlier Debian baseline | Full restoration and old recovery receipt; same activity/screen and fit. |
-| GNOME 50 and 51 | Real repaint after each atomic rename, both light/dark settings and switch, explicit default versus unset, lock screen and memory plateau. |
-| Omarchy ARM64 and stable x64 | Shell/link agreement, native transition under theme lock, shell restart, theme switch and switch back, dropped/late request and logout recovery. |
-| Plain Hyprland | Test swaybg over an existing hyprpaper process before changing the adapter; if it fails, independently qualify hyprpaper for its documented fit and restoration limits. |
-| Sway and Niri | Actual visual ordering, repeated handovers under load, existing wallpaper intact, config reload, compositor restart, failed replacement (including a live process reporting image-load failure), no owned swaybg after parent death, idle screen-off/wake, Niri overview. |
-
-Only the tested desktop/version combinations may be advertised as
-supported. Repeat two visible refreshes and normal/abrupt stop recovery
-with the exact frozen Linux packages. The native tests are distinct from
-CI's isolated settings, fake command, process lifetime, PNG, transaction,
-and routing tests. No renderer change is needed.
