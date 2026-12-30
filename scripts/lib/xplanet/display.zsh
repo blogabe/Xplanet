@@ -271,6 +271,7 @@ desktop_command() {
         XPLANET_DESKTOP_TRANSPORT="$V2_TRANSPORT"
         return 0
     fi
+    v2_refuse_old_selection
     [[ ! -e "$project_root/config/desktop-v2.scene" && ! -L "$project_root/config/desktop-v2.scene" ]] ||
         fail "a TOML Configurator scene is selected; restore the v2 configuration or inspect with ./scripts/xplanet.sh config --show-toml-selection, then use config --use-custom-toml --expect-selected REVIEW_ID to clear it explicitly"
     load_render_config
