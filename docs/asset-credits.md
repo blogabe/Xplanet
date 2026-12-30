@@ -13,9 +13,8 @@ Neither upstream work is relicensed by this project’s license.
 
 ## Bundled runtime assets
 
-The bundled textures include optional planetary maps. The original map guide,
-source archive notes, and the references below record attribution and terms. The retired guide URLs are recorded
-at the end of this page for provenance, not as current instructions.
+The bundled textures include optional planetary maps. The project's retired map
+guide, source archive notes, and the references below record attribution and terms.
 
 | Files / family | Source and credit | Terms / mapping limits |
 | --- | --- | --- |
