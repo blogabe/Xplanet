@@ -76,7 +76,7 @@ class CIPlanTests(unittest.TestCase):
 
     def test_selected_jobs_cannot_fail_cancel_or_skip(self):
         for plan in ("docs", "full"):
-            results = dict.fromkeys(("classify", "docs", "configurator", *FULL_JOBS), "success")
+            results = dict.fromkeys(("classify", "docs", *FULL_JOBS), "success")
             if plan == "docs":
                 results.update(dict.fromkeys(FULL_JOBS, "skipped"))
             self.assertEqual(gate_errors(plan, results), [])
