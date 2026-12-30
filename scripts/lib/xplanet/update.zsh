@@ -7,6 +7,7 @@ update_xplanet() {
     local rollback_start='' rollback_target='' rollback_package=''
     local package_formula=blogabe/xplanet/xplanet2
     v2_require_configuration
+    v2_refuse_old_selection
     if [[ "$explicit_package" == false ]]; then
         # An implicit update requires the saved binding to be this formula's
         # keg, never an ambient command.
@@ -254,6 +255,8 @@ prepare_update_repository() {
 
 advance_update_repository() {
     local dirty
+    # The selection may have appeared since the update started.
+    v2_refuse_old_selection
     [[ "$("$git_bin" -C "$project_root" symbolic-ref --quiet --short HEAD)" == "$update_branch" &&
        "$("$git_bin" -C "$project_root" rev-parse --verify 'HEAD^{commit}')" == "$update_starting_head" ]] ||
         fail "checkout changed during Homebrew review; update stopped"

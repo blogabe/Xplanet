@@ -122,6 +122,7 @@ class RemovedOptionTests(Sandbox):
                 selector.unlink()
                 selector.symlink_to("handoffs/old/scene.conf" if kind == "link" else "missing")
             for command in (("preview",), ("render",), ("start",), ("restart",),
+                            ("update",), ("update", "--keep-options"), ("update", "--homebrew-v2"),
                             ("--v2-configurator-context",), ("config", *review)):
                 with self.subTest(kind=kind):
                     self.assert_refused([launcher, *command], "config/desktop.scene selects")

@@ -75,6 +75,8 @@ if args == ["info", "--json=v2", "--formula", "blogabe/xplanet/xplanet2"]:
     print(os.environ["TM_FORMULA_INFO"])
     sys.exit(0)
 if args == ["update"]:
+    if selector := os.environ.get("TM_BREW_ADDS_SELECTION"):
+        Path(selector).write_text("old\n")
     sys.exit(int(os.environ.get("TM_BREW_UPDATE_EXIT", "0")))
 if args == ["--repository", "blogabe/xplanet"]:
     if os.environ.get("TM_BREW_TAP_MISSING") == "1":
@@ -1183,6 +1185,48 @@ os.execv(git, [git, *args])
                 self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), old_head)
                 self.assertEqual(self.receipt.read_bytes(), receipt)
                 self.assertFalse(any(call[0] == "reinstall" for call in self.brew_calls()))
+
+    def test_old_selection_is_refused_before_any_change(self):
+        selector = self.root / "config/desktop.scene"
+        self.publish("advanced.txt", "new\n")
+        self.running.write_text(json.dumps(["101"]))
+
+        def state():
+            return {str(path): (path.lstat().st_mode, path.lstat().st_mtime_ns,
+                                os.readlink(path) if path.is_symlink()
+                                else path.read_bytes() if path.is_file() else None)
+                    for top in (self.root, self.tap, self.prefix) for path in top.rglob("*")}
+
+        for formula in ("unchanged", "changed"):
+            if formula == "changed":
+                self.change_formula()
+            for kind in ("file", "link", "broken link"):
+                with self.subTest(formula=formula, kind=kind):
+                    if kind == "file":
+                        selector.write_text("old\n")
+                    else:
+                        selector.symlink_to("../tracked.txt" if kind == "link" else "missing")
+                    before = state()
+                    result = self.update()
+                    self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                    self.assertIn("config/desktop.scene selects an Xplanet 1.x scene", result.stderr)
+                    self.assertEqual(state(), before)
+                    self.assertEqual(self.brew_calls(), [])
+                    self.assertFalse(self.events.exists())
+                    selector.unlink()
+
+            with self.subTest(formula=formula, kind="added during the update"):
+                head = self.git(self.root, "rev-parse", "HEAD")
+                receipt = self.receipt.read_bytes()
+                result = self.update(TM_BREW_ADDS_SELECTION=str(selector))
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn("config/desktop.scene selects an Xplanet 1.x scene", result.stderr)
+                self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), head)
+                self.assertEqual(self.receipt.read_bytes(), receipt)
+                self.assertFalse(any(call[0] == "reinstall" for call in self.brew_calls()))
+                self.assertFalse(self.events.exists())
+                selector.unlink()
+                self.trace.unlink()
 
     def test_rebuild_does_not_replace_package_when_scene_is_selected(self):
         self.change_formula()
