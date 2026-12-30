@@ -21,9 +21,10 @@ explicitly preparing the isolated configurator runtime, run:
 PYTHONPATH=scripts:. .state/configurator/venv/bin/python -B -m unittest discover -s tests/configurator/ui -v
 ```
 
-GitHub runs the same UI suite in two parallel shards. Modules stay together
-and new modules go in shard 2 unless assigned to shard 1 for balance. The
-`configurator` check requires both shards to succeed. To reproduce one locally:
+GitHub runs the same UI suite in two separate steps before the full Python 3.11
+macOS suite, using one isolated environment. Modules stay together and new modules
+go in shard 2 unless assigned to shard 1 for balance. The macOS check requires
+both shards to succeed. To reproduce one locally:
 
 ```sh
 PYTHONPATH=scripts:. TZ=UTC .state/configurator/venv/bin/python -B -m tests.run_configurator_ui --shard 1
@@ -65,8 +66,11 @@ example with the real shipped files. Reproduce it in a complete checkout:
 PYTHONPATH=scripts:. TZ=UTC python3 -B -m tests.run_docs
 ```
 
-The full PR lane adds the existing macOS, Plasma, Configurator UI and style,
-and renderer integration checks. Main-branch pushes and manual dispatches
+The full PR lane adds macOS (including headless native presenter), Linux
+Wayland transactions and portable data/configuration, synthetic Windows
+wallpaper checks, Configurator UI/style, and renderer integration checks.
+The UI shards fail on unexpected skipped tests; the Windows checks exercise
+portable C++ logic, not the native Windows desktop. Main-branch pushes and manual dispatches
 retain their full suites. The release qualification process and published
 renderer pin are unchanged.
 
@@ -112,8 +116,8 @@ python3 -B tests/independent_upgrade_matrix.py \
 ```
 
 The macOS gate checks all four pairings, both in-place upgrade orders with
-already applied satellite scenes, v1 schema-3 and negotiated v2 schema-4
-receipts, exact preview frames, and installed-prerequisite pack/replay
+already applied satellite scenes, ordinary schema-3 receipts whose files stay
+live, `--fixed-files` schema-4 receipts, exact preview frames, and installed-prerequisite pack/replay
 verification. The script only writes disposable projects. For an installed
 layout witness with real stock assets, also pass `--stock-share` naming a
 read-only share directory to copy into the disposable fixture.

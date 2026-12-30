@@ -1,11 +1,13 @@
 from argparse import Namespace
 from pathlib import Path
 import tempfile
+import json
 import unittest
 from unittest.mock import patch
 
-from gnome_wallpaper import cache_locked
-from managed_plasma import OWNER, RECEIPT, RenderFailure, Session, run
+from wayland_session import cache_locked
+from plasma_wallpaper import OWNER, PlasmaSession as Session
+from wayland_session import RECEIPT, RenderFailure, run
 from plasma_wallpaper import PICTURE, Picture, Plasma, Refusal
 
 
@@ -46,6 +48,28 @@ class SessionTests(unittest.TestCase):
         fd = self.enterContext(cache_locked(self.cache, owner=OWNER))
         self.session = Session(self.backend, self.cache, fd)
 
+    def test_malformed_receipt_and_prior_session_preserved(self):
+        original = self.session.open()
+        name = self.session.publish(original, None, b"frame")
+        receipt = self.cache / RECEIPT
+        valid = json.loads(receipt.read_text())
+        with self.assertRaisesRegex(Refusal, "prior session"):
+            self.session.open()
+        for corrupt in ({**valid, "current": "../unrelated.png"},
+                        {**valid, "pending": name},
+                        {**valid, "original": {**valid["original"], "plugin": "slideshow"}}):
+            with self.subTest(corrupt=corrupt):
+                raw = json.dumps(corrupt).encode()
+                receipt.write_bytes(raw)
+                before = self.backend.now
+                with self.assertRaisesRegex(Refusal, "invalid Plasma restore receipt"):
+                    self.session.restore()
+                self.assertEqual(self.backend.now, before)
+                self.assertEqual(receipt.read_bytes(), raw)
+                self.assertEqual((self.cache / name).read_bytes(), b"frame")
+        receipt.write_text(json.dumps(valid))
+        self.assertTrue(self.session.restore())
+
     def test_two_slots_and_clean_restore(self):
         original = self.session.open()
         one = self.session.publish(original, None, b"frame one")
@@ -79,7 +103,7 @@ class SessionTests(unittest.TestCase):
         self.assertTrue((self.cache / RECEIPT).exists())
 
     def test_initial_failure_does_not_write(self):
-        with patch("managed_plasma.render", side_effect=RenderFailure), patch("managed_plasma.log_identity") as log:
+        with patch("wayland_session.render", side_effect=RenderFailure), patch("wayland_session.log_identity") as log:
             with self.assertRaisesRegex(Refusal, "initial render failed"):
                 run(Namespace(interval=1), self.session, lambda: False)
         log.assert_called_once()
@@ -93,11 +117,11 @@ class SessionTests(unittest.TestCase):
             self.assertEqual(self.backend.now.image, (self.cache / "frame-a.png").as_uri())
             stopped = True
             raise RenderFailure
-        with patch("managed_plasma.render", side_effect=[b"frame"]) as renderer, patch("managed_plasma.log_identity") as log:
+        with patch("wayland_session.render", side_effect=[b"frame"]) as renderer, patch("wayland_session.log_identity") as log:
             def next_turn(_delay):
                 renderer.side_effect = lambda *_: failure()
-            with patch("managed_plasma.time.sleep", side_effect=next_turn), patch(
-                "managed_plasma.time.monotonic", side_effect=[0, 0, 1, 2]
+            with patch("wayland_session.time.sleep", side_effect=next_turn), patch(
+                "wayland_session.time.monotonic", side_effect=[0, 0, 1, 2]
             ):
                 run(Namespace(interval=1), self.session, lambda: stopped)
         log.assert_called_once()

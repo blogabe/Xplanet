@@ -968,7 +968,19 @@ def load_bytes(fs, raw, path):
                 "INI settings are no longer supported; move them to config/totalmarker.toml "
                 "with the names in config/totalmarker.example.toml")
         values, deferred = _toml_values(raw)
+    try:
+        return _load_settings(fs, values, deferred, path)
+    except ConfigError as exc:
+        # Name the setting as it is written in the file. The names come only from
+        # the fixed table; never substitute configuration values into errors.
+        names = {key.lower(): dotted for dotted, key in TOML_KEYS.items()}
+        message = re.sub(r"\b[A-Z][A-Za-z0-9]+\b",
+                         lambda match: names.get(match[0].lower(), match[0]),
+                         str(exc))
+        raise ConfigError(message) from None
 
+
+def _load_settings(fs, values, deferred, path):
     reader = _ConfigReader(values)
     get, number = reader.get, reader.number
     cloud = _read_cloud(reader)

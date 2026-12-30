@@ -770,7 +770,11 @@ if [[ "$setup_v2" == true ]]; then
 fi
 if [[ "$setup_defaults" == true ]]; then
     print -- "Setup complete. No feeds were refreshed, jobs registered or desktop started."
-    print -- "Run scripts/xplanet.sh start when ready, or scripts/xplanet.sh setup to review automation."
+    if [[ "$OSTYPE" == linux* ]] && ! command -v launchctl >/dev/null 2>&1; then
+        print -- "See docs/portable-install.md for Linux wallpaper and data refresh setup."
+    else
+        print -- "Run scripts/xplanet.sh start when ready, or scripts/xplanet.sh setup to review automation."
+    fi
     exit 0
 fi
 # The separate exploration flow never silently applies proposed desktop files.
@@ -936,7 +940,9 @@ fi
 
 automation_requested=false
 skipped_automation=()
-if ask "Step 3) Install and register Xplanet automation?"; then
+if [[ "$OSTYPE" == linux* ]] && ! command -v launchctl >/dev/null 2>&1; then
+    print -- "Linux: launchd automation is not available. See docs/portable-install.md for wallpaper setup and schedule feeds separately."
+elif ask "Step 3) Install and register Xplanet automation?"; then
     automation_requested=true
     source "$script_dir/lib/xplanet/wallpaper-backends.zsh" || fail "missing wallpaper backend helper"
     resolve_desktop_layer_helper "$XPLANET_BIN" || fail "$REPLY; no automation was registered"

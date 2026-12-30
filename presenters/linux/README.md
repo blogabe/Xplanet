@@ -1,67 +1,91 @@
-# GNOME Wayland wallpaper presenter candidate
+# Wayland foreground wallpaper
 
-An explicit, file-backed adapter for GNOME Shell on Wayland. This is not a
-universal Wayland presenter and is not installed or started by the launcher.
-No X11 fallback, desktop shell scripting, or direct edits to dconf files. It
-takes one finished renderer PNG and uses the documented GNOME background
-schema and Gio API. Both light and dark image URIs change in one delayed
-GSettings transaction; position, rendering style, colors, and screen lock
-settings are untouched. This schema does not select a per-monitor image.
+Xplanet renders on Linux independently of the desktop. The opt-in
+`desktop-wayland` command manages wallpaper on one display without
+installing a login service. See [platform support](../../docs/platform-support.md)
+for tested desktops and versions. No X11 fallback is provided.
 
-Requires system Python 3.11+ with PyGObject and Gio, dconf, and a GNOME Wayland
-user session whose background schema exposes both keys. For example,
-`python3-gi` and `gir1.2-glib-2.0` are the relevant Debian bindings. The
-headless PNG check uses only Python's standard library. Tooling belongs to
-the Linux presenter, not launcher lifecycle or the Rust renderer.
+## Start and stop
 
-## Contract
+Run from the logged-in, non-root desktop session. Requires zsh, Python
+3.11+, and the desktop-specific dependencies below. From the complete
+portable archive:
 
 ```sh
-presenters/linux/gnome_wallpaper.py --check-frame /absolute/frame.png
+root=/absolute/path/to/xplanet
+"$root/bin/xp" desktop-wayland probe
+"$root/bin/xp" desktop-wayland run \
+  --cache "$HOME/.local/state/xplanet-wayland" \
+  --renderer "$root/bin/xplanet2" \
+  --scene "$root/config/xplanet.toml" --project-root "$root"
 ```
 
-The headless command prints the SHA-256 of a valid complete 8-bit RGB/RGBA
-PNG, returning nonzero on bad input. It does not read or change desktop
-settings. Accepts no more than 24 million pixels or 64 MiB encoded bytes.
+Choose a new absolute cache path under an existing, private, user-owned
+parent. Use a separate cache for each desktop; never manually select its
+frame files. The read-only probe checks the session and display, not
+whether a frame is visible. Unknown or ambiguous desktops are refused.
+For Sway started from a console, set `XDG_CURRENT_DESKTOP=sway` and
+`XDG_SESSION_TYPE=wayland` if they are missing.
 
-The explicit `--apply /absolute/frame.png --cache /absolute/private/cache`
-form **sets the desktop background** and must be used only with user opt-in
-from the logged-in GNOME Wayland session. Use a local, dedicated state path
-inside the user's private writable directory, typically under XDG state.
-On first use the cache path must not exist; the presenter marks its own
-new private directory and later refuses to adopt an unmarked directory.
-Do not pick images inside the cache manually, point any other settings
-at them, or share a cache path between independent desktop sessions.
+The default interval is 300 seconds; use `--interval SECONDS` to change it.
+Match scene dimensions to the display and its scaling. Frames must be
+8-bit RGB/RGBA PNGs, at most 64 MiB and 24 million pixels. A failed
+first render leaves the wallpaper unchanged; later failures keep the
+last good frame. The supplied TOML, not Configurator Apply, selects the
+scene. Meteor and Santa overlays work here; schedule TotalMarker source
+feeds separately.
 
-Each call validates the complete PNG before writing any files or settings.
-It serializes updates, stages a private immutable digest-named payload,
-then reads back both live settings. An unchanged frame already referenced
-by both keys is not applied again. Unreferenced managed history is pruned
-at the next call, not immediately after a wallpaper change. Both preceding
-light/dark references survive a transition, so there are normally two
-managed frames and at most three if the prior keys referred to different
-images. A failed or interrupted apply retains both referenced files and the
-candidate; the next attempt checks the actual settings before cleanup.
-The adapter never guesses based on an mtime, never selects another desktop
-automatically, and touches only its own private cache.
+Ctrl-C or SIGTERM releases the wallpaper. After interruption, preserve
+the cache and run:
 
-## Headless check and native gate
+```sh
+"$root/bin/xp" desktop-wayland restore --cache "$HOME/.local/state/xplanet-wayland"
+```
 
-Run `presenters/linux/tests/check.sh` on Linux with Gio and
-`glib-compile-schemas`. Tests set a temporary keyfile backend, unset session
-D-Bus, and confirm the public `--apply` route refuses that environment.
-Mocked failures cover last-good retention, corrupt PNGs, concurrent
-publishers, temp recovery, cache ownership, and content deduplication.
+This replaces `desktop-plasma`, including recovery of its existing
+caches. Do not remove recovery files while the desktop may reference
+them.
 
-The first native guest test is against a disposable GNOME Wayland session:
-save then restore both original keys; check an actual Xplanet frame in
-light and dark style; switch between backgrounds; inject render failure,
-interrupted publication and dconf write refusal; verify the visible desktop
-remains usable. Check scaling/placement and live GNOME/dconf behavior
-before wiring it into startup. No GNOME compositor or settings of the
-working session were exercised during headless verification. KDE, other
-compositors, per-monitor scenes, schedules, and lock screen are out of scope
-for this adapter.
+## Plasma
 
-- [GNOME background schema](https://github.com/GNOME/gsettings-desktop-schemas/blob/master/schemas/org.gnome.desktop.background.gschema.xml.in)
-- [Gio Settings delayed apply](https://docs.gtk.org/gio/class.Settings.html#delay-apply-mode)
+Requires Qt 6 qdbus (for example `qdbus-qt6` on Debian), Plasma Wayland,
+and the static picture plugin. Xplanet preserves the user's fit settings.
+If restoration refuses, choose your wallpaper in Plasma Settings.
+If you chose a new wallpaper while Xplanet ran, keep that choice and
+use a **new cache path** for the next run. Retain the old cache until
+you confirm that the desktop no longer references its frames.
+
+## GNOME
+
+Requires GNOME Wayland and Gio bindings for `/usr/bin/python3`
+(`python3-gi` on Ubuntu/Debian or `python3-gobject` on Fedora).
+Both light and dark wallpaper settings must be writable and the picture
+enabled. Native layout and cropping may differ from macOS; existing
+style and colors are preserved. Changing either wallpaper outside
+Xplanet stops refresh without overwriting your choice. If restoration
+refuses, keep the same cache and retry after unlocking the settings.
+Restoration does not require the original display layout.
+
+## Hyprland and Omarchy
+
+Omarchy 4 requires its native shell; Xplanet refuses if it isn't ready.
+Native cropping, the lock screen, and the next login may be affected.
+Omit `--restore-fit`. If a wallpaper switch cannot be confirmed, retain
+the cache, wait for the switch to settle, and retry restore. If it never
+lands, log out and back in, then run restore. Never force a restore over
+another wallpaper or display.
+
+Plain Hyprland requires already-running hyprpaper with modern
+`wallpaper` and `listactive` IPC. Supply the original fit with
+`--restore-fit cover` (default), `contain`, or `tile`. Fill and slideshow
+rules return when hyprpaper restarts from its configuration. Paths with
+commas are refused. Xplanet does not start or stop the daemon.
+
+## Sway and Niri
+
+Requires `swaybg` and working `swaymsg` or `niri` IPC. Xplanet displays
+the full image, with possible bars, without changing your wallpaper
+settings. Stop Xplanet before changing your wallpaper; otherwise the next
+refresh may cover your new choice. Stopping exposes that choice.
+After an abrupt exit, run restore to clean the private frame cache.
+Xplanet never stops or edits the desktop's own wallpaper program.

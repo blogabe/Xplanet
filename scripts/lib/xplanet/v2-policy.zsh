@@ -79,7 +79,7 @@ v2_check_accent_renderer_version() {
     version=$match[1]
     advice='Use the matching complete Xplanet archive or select a renderer at 2.2.4 or later, then retry.'
     if [[ "$executable" == */Cellar/xplanet2/* ]]; then
-        advice="Run 'brew update && brew upgrade blogabe/xplanet/xplanet2', then retry. Use 'xp diagnostics' if the launcher still selects the old binary."
+        advice="Run 'brew update && brew upgrade blogabe/xplanet/xplanet2', then retry. Use './scripts/xplanet.sh diagnostics' if the launcher still selects the old binary."
     fi
     fail "renderer $version ($executable) does not support this launcher's accent labels; xplanet2 2.2.4 or later is required. $advice"
 }
@@ -300,7 +300,7 @@ v2_desktop_command() {
             fi
         else
             v2_verified_selection ||
-                fail "TOML selection could not be verified; no custom scene was substituted"
+                fail "TOML selection could not be verified; reopen the saved scene with ./scripts/xplanet.sh config and review/apply it again; no custom scene was substituted"
         fi
         V2_SCENE="$REPLY"
         V2_REACTIVE=''

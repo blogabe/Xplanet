@@ -168,9 +168,10 @@ interrupted_update_rebuild() {
         message="Interrupted ($signal_name); restored the previous launcher and verified the previous renderer is intact."
     elif [[ "$rebuild_started" == true && "$rollback_uncertain" == false ]] &&
          verify_updated_package && clear_verified_update_record; then
-        message="Interrupted ($signal_name); the rebuilt renderer was verified. The desktop was not restarted. Run xplanet.sh restart if you want to reload the desktop."
+        message="Interrupted ($signal_name); the rebuilt renderer was verified. The desktop was not restarted. ${${retained_keg:+Review and apply the selected scene again, then run xplanet.sh restart.}:-Run xplanet.sh restart if you want to reload the desktop.}"
     else
-        message="Interrupted ($signal_name); $rollback_detail. Check the launcher and Homebrew before restarting."
+        retained_keg_outcome
+        message="Interrupted ($signal_name); $rollback_detail. Check the launcher and Homebrew before restarting.$REPLY"
     fi
     write_update_record "$update_result" "$message" ||
         print -u2 -- 'Could not save the interrupted update result.'
@@ -285,8 +286,88 @@ advance_update_repository() {
 
 guard_update_scene_selection() {
     local toml_selector="$project_root/config/desktop-v2.scene"
+    retained_keg='' retained_digest=''
     if [[ -e "$toml_selector" || -L "$toml_selector" ]]; then
-        fail "a TOML Configurator scene is selected. Use 'config --show-toml-selection' and then 'config --use-custom-toml --expect-selected CURRENT_ID' with the displayed ID before a managed rebuild; then re-review. The selection and renderer were not changed."
+        plan_retained_keg ||
+            fail "a TOML Configurator scene is selected, and this update cannot keep the renderer it was reviewed with: $REPLY. The selection, launcher, and renderer were not changed. See Homebrew updates with a selected scene in docs/management.md."
+    fi
+}
+
+# A selected scene names the exact executable it was reviewed with. Only a
+# version upgrade installs beside that keg; a reinstall, or a recipe change at
+# the same version, replaces it. Refuse whenever the old keg would not survive.
+plan_retained_keg() {
+    local keg="${prefix:A}" metadata available revision
+    REPLY='only an xplanet2 version upgrade can keep it'
+    [[ "$package_binary" == xplanet2 ]] || return 1
+    REPLY='the installed keg has an unexpected location'
+    [[ "$keg" == */Cellar/"${package_formula:t}"/* && "${keg:h:t}" == "${package_formula:t}" ]] || return 1
+    REPLY='Homebrew did not report the available version'
+    metadata=$(HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" info --json=v2 --formula "$package_formula") || return 1
+    available=$(build_option_json - formulae.0.versions.stable string <<< "$metadata") &&
+        revision=$(build_option_json - formulae.0.revision integer <<< "$metadata") &&
+        [[ "$available" =~ '^[0-9A-Za-z][0-9A-Za-z.+_-]*$' && "$revision" == <-> ]] || return 1
+    (( revision == 0 )) || available+="_$revision"
+    REPLY="the formula changed without a newer version than ${keg:t}"
+    [[ "$available" != "${keg:t}" &&
+       "$(build_option_json - formulae.0.outdated bool <<< "$metadata")" == true ]] || return 1
+    REPLY="version $available is already in the Homebrew Cellar"
+    [[ ! -e "${keg:h}/$available" && ! -L "${keg:h}/$available" ]] || return 1
+    REPLY='the installed renderer or presenter could not be verified'
+    retained_digest=$(update_package_digest "$keg") || return 1
+    retained_keg="$keg"
+}
+
+# 'brew cleanup' leaves a keg alone while a path listed in its .keepme file
+# exists. Other checkouts can have their own references there, so only append.
+retained_keg_protected() {
+    local keepme="$retained_keg/.keepme" reference="$project_root/config/desktop-v2.scene"
+    [[ -e "$reference" && -f "$keepme" && ! -L "$keepme" && -r "$keepme" ]] &&
+        LC_ALL=C grep -Fxq -- "$reference" "$keepme"
+}
+
+# Runs before the launcher or Homebrew changes anything. The reference is true
+# whether or not the upgrade succeeds, so a failure never has to remove it.
+protect_retained_keg() {
+    local keepme="$retained_keg/.keepme" reference="$project_root/config/desktop-v2.scene"
+    local separator='' descriptor
+    [[ -n "$retained_keg" ]] || return 0
+    REPLY="this checkout's path cannot be listed in $keepme"
+    # Homebrew reads one path per line and strips surrounding whitespace.
+    [[ "$reference" != *[[:cntrl:]]* ]] || return 1
+    if [[ -e "$keepme" || -L "$keepme" ]]; then
+        REPLY="$keepme is not a readable regular text file; review it before retrying"
+        [[ -f "$keepme" && ! -L "$keepme" && -r "$keepme" ]] &&
+            LC_ALL=C tr -d '\000' < "$keepme" | cmp -s - "$keepme" &&
+            iconv -f UTF-8 -t UTF-8 "$keepme" >/dev/null 2>&1 || return 1
+        retained_keg_protected && return 0
+        [[ ! -s "$keepme" || -z "$(tail -c 1 "$keepme")" ]] || separator=$'\n'
+    fi
+    REPLY="$keepme could not be written, so 'brew cleanup' could remove the old renderer"
+    zmodload zsh/system &&
+        sysopen -a -o creat,nofollow -m 644 -u descriptor "$keepme" 2>/dev/null || return 1
+    print -rn -u $descriptor -- "$separator$reference"$'\n' || { exec {descriptor}>&-; return 1; }
+    exec {descriptor}>&-
+    retained_keg_protected
+}
+
+# After a failure Homebrew may already have linked the new version.
+retained_keg_outcome() {
+    REPLY=''
+    [[ -n "$retained_keg" ]] || return 0
+    REPLY=" The selected scene was not changed. Its renderer is kept at $retained_keg."
+    [[ "${prefix:A}" == "$retained_keg" ]] ||
+        REPLY+=" Homebrew no longer links that version; see Homebrew updates with a selected scene in docs/management.md."
+}
+
+rebuild_updated_formula() {
+    if [[ -n "$retained_keg" ]]; then
+        # Unlike reinstall, upgrade never moves or replaces the old keg.
+        HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 "$brew_bin" upgrade --formula \
+            --build-from-source "$package_formula"
+    else
+        HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" reinstall --formula --build-from-source \
+            "$package_formula" "${build_options[@]}"
     fi
 }
 
@@ -320,6 +401,7 @@ update_tap_formula() {
     local brew_bin git_bin tap_root prefix receipt formula_path installed_path
     local installed_commit installed_blob current_blob installed_rel current_rel
     local installed_tap tap_dirty running_before
+    local retained_keg='' retained_digest=''
     local rebuild_started=false rollback_uncertain=false rollback_detail rollback_python
     brew_bin=$(command -v brew) || fail "Homebrew is unavailable; the launcher checkout was not advanced"
     [[ "$brew_bin" == /* && -x "$brew_bin" ]] || fail "Homebrew must be an executable on PATH"
@@ -424,6 +506,8 @@ update_tap_formula() {
     trap 'interrupted_update_rebuild INT 130' INT
     trap 'interrupted_update_rebuild HUP 129' HUP
     trap 'interrupted_update_rebuild TERM 143' TERM
+    protect_retained_keg ||
+        fail "the renderer selected with your Configurator scene could not be protected: $REPLY. The selection, launcher, and renderer were not changed."
     if [[ -z "$rollback_start" && "$update_target" != "$update_starting_head" ]]; then
         rollback_start=$update_starting_head
         rollback_target=$update_target
@@ -440,17 +524,24 @@ update_tap_formula() {
     advance_update_repository
     print -- "Xplanet tap formula changed; rebuilding from source with installed options."
     rebuild_started=true
-    if ! HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" reinstall --formula --build-from-source \
-        "$package_formula" "${build_options[@]}"; then
+    if ! rebuild_updated_formula; then
         if recover_update_rebuild; then
             fail "Xplanet formula reinstall failed; restored the previous launcher and verified the previous renderer is intact"
         fi
-        fail "Xplanet formula reinstall failed; $rollback_detail. Check the launcher and Homebrew before restarting"
+        retained_keg_outcome
+        fail "Xplanet formula reinstall failed; $rollback_detail. Check the launcher and Homebrew before restarting.$REPLY"
     fi
     verify_updated_package || fail "$REPLY"
     clear_verified_update_record || fail "could not clear the verified update record"
     trap - INT HUP TERM
     print -- "Xplanet tap formula and build options verified."
+    if [[ -n "$retained_keg" ]]; then
+        print -- "The selected Configurator scene and its receipt were not changed. The previous renderer is kept at $retained_keg."
+        [[ -z "$running_before" ]] ||
+            print -- "The desktop was not restarted; it keeps the renderer it started with."
+        print -- "To move to the new renderer, run './scripts/xplanet.sh config', open the scene, choose Review desktop Apply, and then run './scripts/xplanet.sh restart'. Until you apply it, a stopped desktop will not start."
+        return 0
+    fi
     if [[ -n "$running_before" ]]; then
         print -- "Restarting the running Xplanet display with the updated formula..."
         restart_xplanet || fail "Xplanet was reinstalled, but the display could not be restarted"
@@ -485,6 +576,14 @@ verify_updated_package() {
         { REPLY="Xplanet reinstall provenance cannot be verified"; return 1; }
     [[ "$refreshed_blob" == "$current_blob" ]] ||
         { REPLY="Xplanet reinstall did not record the updated formula; check Homebrew before retrying"; return 1; }
+    if [[ -n "$retained_keg" && "$(update_package_digest "$retained_keg")" != "$retained_digest" ]]; then
+        REPLY="the new renderer was installed, but the previous one at $retained_keg changed or no longer runs; no automatic restart was attempted"
+        return 1
+    fi
+    if [[ -n "$retained_keg" ]] && ! retained_keg_protected; then
+        REPLY="the new renderer was installed, but $retained_keg/.keepme no longer protects the previous one from 'brew cleanup'; no automatic restart was attempted"
+        return 1
+    fi
     verify_build_options "$refreshed_receipt" || { REPLY="Xplanet rebuild options could not be verified; no automatic restart was attempted"; return 1; }
     if [[ "$package_binary" == xplanet2 ]] && ! v2_homebrew_package_layout "$refreshed_prefix"; then
         REPLY="the rebuilt xplanet2 private renderer or presenter layout is missing; no automatic restart was attempted"
