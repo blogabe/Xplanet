@@ -6,6 +6,7 @@ update_xplanet() {
     local update_git_dir update_lock_fd update_recovery update_result
     local rollback_start='' rollback_target='' rollback_package=''
     local package_formula=blogabe/xplanet/xplanet package_binary=xplanet
+    v2_refuse_old_selection
     if [[ "${local_package:-v1}" == v2 ]]; then
         v2_desktop_requested || fail "xplanet2 update requires a v2 TOML checkout"
         package_formula=blogabe/xplanet/xplanet2
@@ -268,6 +269,8 @@ prepare_update_repository() {
 
 advance_update_repository() {
     local dirty
+    # The selection may have appeared since the update started.
+    v2_refuse_old_selection
     [[ "$("$git_bin" -C "$project_root" symbolic-ref --quiet --short HEAD)" == "$update_branch" &&
        "$("$git_bin" -C "$project_root" rev-parse --verify 'HEAD^{commit}')" == "$update_starting_head" ]] ||
         fail "checkout changed during Homebrew review; update stopped"

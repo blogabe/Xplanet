@@ -118,5 +118,5 @@ to reopen and apply the intended scene.
 
 A checkout can still have a scene selected with Xplanet 1.x, named
 `config/desktop.scene` (without `-v2`). It blocks preview, render, desktop
-start, review and a renderer update until you move that file out of `config/`.
+start, review and every update until you move that file out of `config/`.
 Keep it as a backup; nothing else has to change.
