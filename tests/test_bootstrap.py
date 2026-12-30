@@ -45,28 +45,10 @@ class BootstrapTests(unittest.TestCase):
             "BOOT_INSTALLER": str(self.installer),
         }
         self.env.pop("XPLANET_BOOTSTRAP_REF", None)
-        self.brew_prefix = self.base / "brew-prefix"
-        (self.brew_prefix / "bin").mkdir(parents=True)
-        self.env["BOOT_BREW_PREFIX"] = str(self.brew_prefix)
         self.stub("brew", """
 args = sys.argv[1:]
 with open(os.environ["BOOT_TRACE"], "a") as f: f.write(json.dumps(["brew", *args]) + "\\n")
-if os.environ.get("HOMEBREW_NO_AUTO_UPDATE") != "1":
-    raise SystemExit("bootstrap must not update Homebrew")
-prefix = Path(os.environ["BOOT_BREW_PREFIX"])
-if args == ["--prefix"]:
-    print(prefix)
-elif args == ["--repository", "blogabe/xplanet"]:
-    print(prefix / "tap")
-elif len(args) == 3 and args[:2] == ["--prefix", "--installed"]:
-    if args[2] not in ("blogabe/xplanet/xplanet2", "blogabe/xplanet/xplanet2-cspice"):
-        raise SystemExit("unexpected formula name")
-    keg = prefix / "opt" / args[2].rsplit("/", 1)[-1]
-    if not keg.is_dir():
-        raise SystemExit(1)
-    print(keg)
-else:
-    raise SystemExit("bootstrap may only inspect Homebrew")
+raise SystemExit("bootstrap must not run Homebrew itself")
 """)
         self.stub("curl", '''
 args = sys.argv[1:]
@@ -117,17 +99,17 @@ if not os.environ.get("NO_INSTALLER"):
                                           "https://github.com/blogabe/Xplanet.git", str(self.home / ".xplanet")])
         self.assertEqual(list(self.downloads.iterdir()), [])
 
-    def test_public_one_line_cspice_bootstrap_returns_installer_failure(self):
+    def test_public_one_line_bootstrap_returns_installer_failure(self):
         url = "https://raw.githubusercontent.com/blogabe/Xplanet/main/scripts/xplanet.sh"
         script = "s=$(curl -fsSL " + url + ") && eval \"$s\""
         result = subprocess.run(
-            ["/bin/zsh", "-c", script, "--", "bootstrap", "--homebrew-v2-cspice"],
+            ["/bin/zsh", "-c", script, "--", "bootstrap", "--homebrew-v2"],
             cwd=self.base, env={**self.env, "INSTALL_EXIT": "1"}, input="interactive answer\n",
             text=True, capture_output=True, timeout=10,
         )
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertEqual((self.home / "install-command").read_text(), "install\n")
-        self.assertEqual((self.home / "install-options").read_text(), "--homebrew-v2-cspice\n")
+        self.assertEqual((self.home / "install-options").read_text(), "--homebrew-v2\n")
         self.assertEqual((self.home / "install-answer").read_text(), "interactive answer\n")
         calls = self.calls()
         self.assertEqual(calls[0], ["curl", "-fsSL", url])
@@ -296,74 +278,15 @@ raise SystemExit(subprocess.call(
         self.assertEqual(self.calls(), [])
         self.assertFalse((self.home / ".xplanet").exists())
 
-    def installed_formula(self, name, linked=False):
-        binary = self.brew_prefix / "opt" / name / "bin/xplanet2"
-        binary.parent.mkdir(parents=True)
-        binary.write_text("#!/bin/sh\nexit 0\n")
-        binary.chmod(0o755)
-        if linked:
-            (self.brew_prefix / "bin/xplanet2").symlink_to(binary)
-
-    def test_bare_bootstrap_keeps_only_installed_cspice(self):
-        self.installed_formula("xplanet2-cspice")
-        result = self.run_bootstrap("bootstrap", "--defaults")
+    def test_bootstrap_forwards_package_selector_without_probing(self):
+        result = self.run_bootstrap("bootstrap", "--homebrew-v2", "--defaults")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.home / "install-options").read_text().splitlines(),
-                         ["--homebrew-v2-cspice", "--defaults"])
-
-    def test_bare_bootstrap_does_not_choose_a_retired_formula(self):
-        self.installed_formula("xplanet2-cspice", linked=True)
-        tap = self.brew_prefix / "tap"
-        tap.mkdir()
-        (tap / "xplanet2.rb").touch()
-        result = self.run_bootstrap()
-        self.assertEqual(result.returncode, 2)
-        self.assertIn("xplanet2-cspice is retired", result.stderr)
-        self.assertFalse((self.home / ".xplanet").exists())
-        self.assertTrue((self.brew_prefix / "bin/xplanet2").is_symlink())
-
-    def test_bootstrap_can_keep_canonical_with_retired_rollback_keg(self):
-        self.installed_formula("xplanet2-cspice")
-        self.installed_formula("xplanet2", linked=True)
-        tap = self.brew_prefix / "tap"
-        tap.mkdir()
-        (tap / "xplanet2.rb").touch()
-        result = self.run_bootstrap()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual((self.home / "install-options").read_text(), "--homebrew-v2\n")
-
-    def test_bootstrap_keeps_linked_cspice_over_unlinked_standard(self):
-        self.installed_formula("xplanet2")
-        self.installed_formula("xplanet2-cspice", linked=True)
-        result = self.run_bootstrap()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual((self.home / "install-options").read_text(), "--homebrew-v2-cspice\n")
-        self.assertTrue((self.brew_prefix / "bin/xplanet2").is_symlink())
-
-    def test_bootstrap_keeps_linked_standard_over_unlinked_cspice(self):
-        self.installed_formula("xplanet2", linked=True)
-        self.installed_formula("xplanet2-cspice")
-        result = self.run_bootstrap()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual((self.home / "install-options").read_text(), "--homebrew-v2\n")
-
-    def test_two_unlinked_kegs_require_explicit_selection_before_clone(self):
-        self.installed_formula("xplanet2")
-        self.installed_formula("xplanet2-cspice")
-        result = self.run_bootstrap()
-        self.assertEqual(result.returncode, 2)
-        self.assertIn("both Xplanet 2 formulas are installed", result.stderr)
-        self.assertFalse((self.home / ".xplanet").exists())
-
-    def test_bootstrap_forwards_explicit_cspice_without_probing(self):
-        result = self.run_bootstrap("bootstrap", "--homebrew-v2-cspice", "--defaults")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual((self.home / "install-options").read_text().splitlines(),
-                         ["--homebrew-v2-cspice", "--defaults"])
+                         ["--homebrew-v2", "--defaults"])
         self.assertFalse(any(call[0] == "brew" for call in self.calls()))
 
     def test_duplicate_package_selectors_are_rejected_before_download(self):
-        result = self.run_bootstrap("bootstrap", "--homebrew-v2", "--homebrew-v2-cspice")
+        result = self.run_bootstrap("bootstrap", "--homebrew-v2", "--legacy-1.6")
         self.assertEqual(result.returncode, 2)
         self.assertEqual(self.calls(), [])
 

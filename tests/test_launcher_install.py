@@ -7,16 +7,16 @@ import subprocess
 import sys
 
 from .build_options_support import INSTALL_BREW_FIXTURE
-from .support import copy_launcher, PROJECT, Sandbox, wait_for_prompt
+from .support import copy_launcher, PROJECT, Sandbox, SWITCH_GUIDE, wait_for_prompt
 
 
 LEGACY_FIXTURES = PROJECT / "tests/fixtures/legacy-setup"
 
 
 class LauncherInstallTests(Sandbox):
-    def prepare_managed_v2_install(self, formula_name="xplanet2"):
+    def prepare_managed_v2_install(self):
         (self.config / "launcher.toml").write_text("# v2\n")
-        self.v2_prefix = self.base / "opt" / formula_name
+        self.v2_prefix = self.base / "opt/xplanet2"
         (self.v2_prefix / "libexec/bin").mkdir(parents=True)
         (self.v2_prefix / "bin").mkdir()
         fonts = self.v2_prefix / "libexec/share/xplanet/fonts"
@@ -42,7 +42,7 @@ fi
 printf 'bound %s\n' "$XPLANET_V2_MANAGED_BIN" >> "$TM_TRACE"
 printf 'setup %s\n' "$*" >> "$TM_TRACE"
 """)
-        formula = self.v2_prefix / f"{formula_name}.rb"
+        formula = self.v2_prefix / "xplanet2.rb"
         formula.write_text("class Xplanet2 < Formula; end\n")
         self._script(self.bin / "brew", '''#!/bin/sh
 printf 'brew %s\n' "$*" >> "$TM_TRACE"
@@ -63,8 +63,7 @@ case "$*" in
     printf '{"source":{"tap":"blogabe/xplanet","path":"%s/xplanet2.rb"},"used_options":[]}\n' "$TM_PREFIX" > "$TM_PREFIX/INSTALL_RECEIPT.json" ;;
   *) exit 19 ;;
 esac
-'''.replace("blogabe/xplanet/xplanet2", f"blogabe/xplanet/{formula_name}")
-     .replace("xplanet2.rb", f"{formula_name}.rb"))
+''')
 
     def run_install_v2(self, flag="--homebrew-v2"):
         return subprocess.run(
@@ -115,75 +114,84 @@ esac
         self.assertFalse((self.config / "xp.conf").exists())
         self.assertIn("brew trust --formula blogabe/xplanet/xplanet2", self.trace.read_text())
 
-    def test_retired_cspice_option_points_to_explicit_switch(self):
-        self.prepare_managed_v2_install("xplanet2-cspice")
-        (self.v2_prefix / "xplanet2-cspice.rb").unlink()
-        result = self.run_install_v2("--homebrew-v2-cspice")
-        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        self.assertIn("Switch Homebrew variants", result.stderr)
-        self.assertNotIn("trust --formula", self.trace.read_text())
-        self.assertNotIn("build-from-source", self.trace.read_text())
-
-    def test_managed_v2_cspice_uses_its_own_formula_without_touching_stable(self):
-        self.prepare_managed_v2_install("xplanet2-cspice")
-        stable = (self.prefix / "bin/xplanet").read_bytes()
-        result = self.run_install_v2("--homebrew-v2-cspice")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        calls = self.trace.read_text().splitlines()
-        self.assertIn("brew trust --formula blogabe/xplanet/xplanet2-cspice", calls)
-        self.assertNotIn("brew trust --formula blogabe/xplanet/xplanet2", calls)
-        self.assertIn(f"bound {self.v2_prefix}/bin/xplanet2", calls)
-        self.assertEqual((self.prefix / "bin/xplanet").read_bytes(), stable)
-
-    def test_existing_v2_binding_blocks_a_different_formula_before_brew_changes(self):
-        self.prepare_managed_v2_install("xplanet2-cspice")
-        self.assertEqual(self.run_install_v2("--homebrew-v2-cspice").returncode, 0)
+    def test_existing_v2_binding_blocks_a_different_renderer_before_brew_changes(self):
+        self.prepare_managed_v2_install()
+        self.assertEqual(self.run_install_v2().returncode, 0)
+        other = self.base / "other/bin/xplanet2"
+        other.parent.mkdir(parents=True)
+        self._script(other, "#!/bin/sh\nexit 0\n")
         binding = self.config.parent / ".state/xplanet/renderer.path"
         binding.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        binding.write_text(str(self.v2_prefix / "bin/xplanet2") + "\n")
+        binding.write_text(str(other) + "\n")
         binding.chmod(0o600)
-        before = binding.read_bytes()
         self.trace.unlink()
 
-        blocked = self.run_install_v2("--homebrew-v2")
+        blocked = self.run_install_v2()
         self.assertEqual(blocked.returncode, 1, blocked.stdout + blocked.stderr)
         self.assertIn("selected formula differs from the saved renderer", blocked.stderr)
-        self.assertEqual(binding.read_bytes(), before)
+        self.assertEqual(binding.read_text(), str(other) + "\n")
         calls = self.trace.read_text().splitlines()
         self.assertEqual(calls, ["brew --prefix --installed blogabe/xplanet/xplanet2"])
 
-        same = self.run_install_v2("--homebrew-v2-cspice")
+        binding.write_text(str(self.v2_prefix / "bin/xplanet2") + "\n")
+        before = binding.read_bytes()
+        same = self.run_install_v2()
         self.assertEqual(same.returncode, 0, same.stdout + same.stderr)
         self.assertEqual(binding.read_bytes(), before)
 
-    def test_fresh_cspice_installs_despite_output_from_failed_prefix_lookup(self):
-        self.prepare_managed_v2_install("xplanet2-cspice")
+    def test_retired_cspice_renderer_gets_the_pinned_switch_guide(self):
+        self.prepare_managed_v2_install()
+        self.assertEqual(self.run_install_v2().returncode, 0)
+        keg = self.base / "opt/xplanet2-cspice"
+        shutil.copytree(self.v2_prefix, keg, symlinks=True)
+        binding = self.config.parent / ".state/xplanet/renderer.path"
+        binding.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        binding.write_text(str(keg / "bin/xplanet2") + "\n")
+        binding.chmod(0o600)
+        old_keg = {path: path.read_bytes() for path in keg.rglob("*") if path.is_file()}
+        old_config = {path: path.read_bytes() for path in self.config.rglob("*") if path.is_file()}
+        self.trace.unlink()
+        blocked = self.run_install_v2()
+        self.assertEqual(blocked.returncode, 1, blocked.stdout + blocked.stderr)
+        self.assertIn("Nothing was changed", blocked.stderr)
+        self.assertIn(SWITCH_GUIDE, blocked.stderr)
+        self.assertNotIn("Use update", blocked.stderr)
+        self.assertEqual(binding.read_text(), str(keg / "bin/xplanet2") + "\n")
+        self.assertEqual({path: path.read_bytes() for path in keg.rglob("*") if path.is_file()},
+                         old_keg)
+        self.assertEqual({path: path.read_bytes() for path in self.config.rglob("*")
+                          if path.is_file()}, old_config)
+        self.assertEqual(self.trace.read_text().splitlines(),
+                         ["brew --prefix --installed blogabe/xplanet/xplanet2"])
+
+    def test_fresh_v2_installs_despite_output_from_failed_prefix_lookup(self):
+        self.prepare_managed_v2_install()
         (self.config / "launcher.toml").unlink()
         for name in ("xp.def", "xp.conf"):
             (self.config / name).unlink(missing_ok=True)
         self.environment["TM_FAILED_PREFIX_OUTPUT"] = "1"
-        result = self.run_install_v2("--homebrew-v2-cspice")
+        result = self.run_install_v2()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertNotIn("Keeping the installed renderer", result.stdout)
         calls = self.trace.read_text().splitlines()
-        self.assertIn("brew install --formula --build-from-source blogabe/xplanet/xplanet2-cspice",
+        self.assertIn("brew install --formula --build-from-source blogabe/xplanet/xplanet2",
                       calls)
         self.assertIn("scene parser checked", calls)
         self.assertIn("setup --defaults", calls)
         self.assertIn('scene = "stock"', (self.config / "launcher.toml").read_text())
 
-    def test_existing_incompatible_cspice_refuses_before_python_or_setup(self):
-        self.prepare_managed_v2_install("xplanet2-cspice")
-        self.assertEqual(self.run_install_v2("--homebrew-v2-cspice").returncode, 0)
+    def test_existing_incompatible_v2_refuses_before_python_or_setup(self):
+        self.prepare_managed_v2_install()
+        self.assertEqual(self.run_install_v2().returncode, 0)
         self.trace.unlink()
         (self.config / "launcher.toml").unlink()
         for name in ("xp.def", "xp.conf"):
             (self.config / name).unlink(missing_ok=True)
         self.environment["TM_OLD_V2"] = "offset"
-        result = self.run_install_v2("--homebrew-v2-cspice")
+        result = self.run_install_v2()
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("xplanet2 2.2.4 or later", result.stderr)
-        self.assertIn("Switch Homebrew variants", result.stderr)
+        self.assertIn("brew upgrade blogabe/xplanet/xplanet2", result.stderr)
         self.assertIn("Keeping the installed renderer", result.stdout)
         calls = self.trace.read_text().splitlines()
         self.assertIn("scene parser checked", calls)

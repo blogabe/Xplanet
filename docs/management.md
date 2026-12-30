@@ -1066,85 +1066,13 @@ scene. Supply your own SPICE kernels for scenes that use them. Run
 `xplanet` command and presenter alone.
 
 After setup, `./scripts/xplanet.sh update --keep-options` keeps your
-build choices. The historical `--homebrew-v2-cspice` option is for the
-2.2.0 tap only; switch the old installation once as described below.
+build choices.
 
 Existing 1.6.2 configurations are not migrated by install or update.
 Use the [one-time migration](launcher-config-migration.md) to review a
 TOML replacement. The v2 checkout no longer ships setup templates for
 `xp.conf` or `xp.def`. Keep the 1.6.2 keg and a separate legacy checkout
 with its own configuration for rollback.
-
-### Switch Homebrew variants
-
-The `xplanet2-cspice` formula is retired.
-Switch to the current `xplanet2` formula. Keep the installed
-2.2.0 keg for rollback; the launcher does not unlink it or replace its
-saved binding automatically.
-
-To switch variants, first back up the checkout's personal configuration.
-Check the backup destination before making any changes:
-
-```zsh
-test ! -e .state/xplanet/renderer.path.before-switch &&
-  test ! -L .state/xplanet/renderer.path.before-switch
-```
-
-If either check fails, preserve that backup and stop here. If a reviewed
-scene is selected, note it and return to custom using its exact current
-selection ID. The new renderer needs a fresh review.
-
-From the checkout:
-
-```zsh
-./scripts/xplanet.sh stop &&
-  brew unlink xplanet2-cspice
-```
-
-Skip the unlink if the old formula is already unlinked. If the destination
-formula is already installed, update and link it before launcher setup.
-Launcher install deliberately keeps an existing keg; it does not upgrade
-or link it for you:
-
-```zsh
-brew update &&
-  HOMEBREW_NO_INSTALL_CLEANUP=1 brew upgrade blogabe/xplanet/xplanet2 &&
-  brew link blogabe/xplanet/xplanet2
-```
-
-Skip those three commands if the destination formula is not yet installed.
-Stop if any command fails. Preserve the old binding, then let the launcher
-install or bind the selected formula:
-
-```zsh
-mv -n .state/xplanet/renderer.path .state/xplanet/renderer.path.before-switch &&
-  test ! -e .state/xplanet/renderer.path &&
-  test ! -L .state/xplanet/renderer.path &&
-  HOMEBREW_NO_INSTALL_CLEANUP=1 ./scripts/xplanet.sh install --homebrew-v2 --defaults
-```
-
-If there is no saved binding, run just the install command.
-If you set a custom `[renderer].path` in `launcher.toml`, check that it
-names the intended renderer; setup does not silently change your policy.
-
-Verify the exact selected executable, rather than whichever binary happens
-to be on PATH:
-
-```zsh
-target_prefix=$(brew --prefix --installed blogabe/xplanet/xplanet2) &&
-  "$target_prefix/bin/xplanet2" -version &&
-  [[ "$(command -v xplanet2)" -ef "$target_prefix/bin/xplanet2" ]]
-```
-
-Confirm the version matches the current tap formula and that the output
-contains a `CSPICE_N...` line. Verify the scene and re-review any fixed
-selection before starting. On failure, keep the desktop stopped, unlink the new formula if
-linked, relink the previous one, and restore the saved binding. Keep the old
-keg until the new setup is confirmed. Leave the separate 1.6.2 `xplanet`
-formula alone.
-
-Rollback uses the retained installed keg, not a fresh install of the
-retired formula. Do not run Homebrew cleanup until the switch is verified.
 
 ### Homebrew updates with a selected scene
 
@@ -1218,13 +1146,8 @@ renderer and presenter must come from the same retained keg. Leave a
 stale review receipt out of that checkout and review the intended scene
 again. Preview there before starting the desktop.
 
-For a switch from the retired `xplanet2-cspice` keg, you can instead unlink
-the new `xplanet2` and relink the retained old keg with
-`brew link xplanet2-cspice`, then restore the saved binding and use the
-prior launcher. Do not force-overwrite links or treat this as a fresh
-install of the old formula. If the prior keg or its dependencies are
-gone, stop and recover from a saved package; don't assume this rollback
-will work.
+If the prior keg or its dependencies are gone, stop and recover from a
+saved package; don't assume this rollback will work.
 
 ### Select a reviewed TOML desktop scene (Xplanet 2)
 

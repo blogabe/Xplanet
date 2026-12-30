@@ -45,7 +45,7 @@ install_xplanet() {
             v2_fresh_checkout || fail "create a reviewed v2 TOML configuration before migrating this 1.6.2 setup"
             fresh_v2=true
         fi
-        package_formula="blogabe/xplanet/${local_v2_formula:-xplanet2}"
+        package_formula=blogabe/xplanet/xplanet2
         package_binary=xplanet2
     elif v2_desktop_requested; then
         fail "this checkout uses v2 TOML; explicitly select --homebrew-v2 or use setup for a custom renderer"
@@ -63,19 +63,19 @@ install_xplanet() {
     fi
     brew_bin=$(command -v brew) || fail "Homebrew is required for install"
     [[ "$brew_bin" == /* && -x "$brew_bin" ]] || fail "Homebrew must be an executable on PATH"
-    # Refuse a cross-keg request before brew can build/link anything. Setup
+    # Refuse a different renderer before brew can build/link anything. Setup
     # honors an existing private renderer binding and will not replace it.
     local binding="$project_root/.state/xplanet/renderer.path"
     if [[ "$package_binary" == xplanet2 && ( -e "$binding" || -L "$binding" ) ]]; then
         local selected_prefix selected_renderer
         if ! v2_policy_binary; then
-            install_failed 'Cannot verify the saved renderer binding. Nothing was installed; see Switch Homebrew variants in docs/management.md.'
+            install_failed 'Cannot verify the saved renderer binding. Nothing was installed; inspect .state/xplanet/renderer.path.'
         fi
         selected_renderer="${REPLY:A}"
         if ! selected_prefix=$(HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" --prefix --installed "$package_formula" 2>/dev/null) ||
            ! v2_homebrew_package_layout "$selected_prefix" ||
            [[ "${selected_prefix:A}/libexec/bin/xplanet2" != "$selected_renderer" ]]; then
-            install_failed 'The selected formula differs from the saved renderer. Nothing was installed. Use update to keep your current renderer, or follow Switch Homebrew variants in docs/management.md.'
+            install_failed "The selected formula differs from the saved renderer. Nothing was changed. $V2_SWITCH_ADVICE"
         fi
     fi
     install_renderer "$@" || return $?
@@ -123,8 +123,7 @@ install_select_python() {
 # scenes this launcher uses. Exercise only the parser before setup creates any
 # configuration, selects Python or starts a job. Do not upgrade behind the user.
 install_v2_scene_preflight() (
-    local renderer=$1 formula=$2 scratch executable="${1:A}" choice=--homebrew-v2
-    [[ "$formula" != */xplanet2-cspice ]] || choice=--homebrew-v2-cspice
+    local renderer=$1 formula=$2 scratch executable="${1:A}"
     scratch=$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/xplanet-install-scene.XXXXXXXX") ||
         install_failed 'Could not create a temporary compatibility scene.'
     trap 'rm -rf -- "$scratch"' EXIT
@@ -163,9 +162,7 @@ SCENE
     local report
     if ! report=$("$renderer" --validate --scene "$scratch/compatibility.toml" --project-root "$scratch") ||
        [[ ! "$report" =~ '"valid"[[:space:]]*:[[:space:]]*true' ]]; then
-        local advice="Run 'brew update && brew upgrade $formula', then run './scripts/xplanet.sh install $choice' from this checkout."
-        [[ "$choice" != --homebrew-v2-cspice ]] ||
-            advice='Follow Switch Homebrew variants in docs/management.md and use the canonical xplanet2 formula.'
+        local advice="Run 'brew update && brew upgrade $formula', then run './scripts/xplanet.sh install --homebrew-v2' from this checkout."
         install_failed "The installed ${formula:t} cannot validate the accent-label scene required by this launcher. Use xplanet2 2.2.4 or later. No setup files or jobs were changed. $advice"
     fi
 )
@@ -174,10 +171,6 @@ install_renderer() {
     local package_formula="${package_formula:-blogabe/xplanet/xplanet}"
     local formula_file="${package_formula:t}.rb"
     install_brew tap blogabe/xplanet || install_failed "Could not add the Xplanet tap."
-    if [[ "$package_formula" == blogabe/xplanet/xplanet2-cspice ]] &&
-       ! install_formula_path "$formula_file" >/dev/null; then
-        install_failed 'The old xplanet2-cspice recipe is unavailable. On the full-profile tap use xplanet2; see Switch Homebrew variants in docs/management.md.'
-    fi
     # The build menu loads the formula before install can grant item trust.
     install_brew trust --formula "$package_formula" ||
         install_failed "Could not trust the Xplanet formula; this Homebrew may not support 'brew trust --formula'."
