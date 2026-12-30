@@ -1,6 +1,7 @@
 """Removed options and settings are refused, and nothing on disk changes."""
 import os
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import sys
@@ -48,6 +49,15 @@ class RemovedOptionTests(Sandbox):
         getconf = self.tools / "getconf"
         getconf.write_text(f'#!/bin/sh\nprintf "%s\\n" "{runtime.resolve()}"\n')
         getconf.chmod(0o700)
+        if sys.platform != "darwin":
+            # The display lock calls the macOS stat by path, so this copy uses a stand-in.
+            stat = self.tools / "stat"
+            stat.write_text('#!/bin/sh\ncase "$2" in\n%Lp) format=%a ;;\n'
+                            '%d:%i:%u:%Lp) format=%d:%i:%u:%a ;;\n*) exit 98 ;;\nesac\n'
+                            'exec /usr/bin/stat -c "$format" "$3"\n')
+            stat.chmod(0o700)
+            lifecycle = self.checkout / "scripts/lib/xplanet/lifecycle.zsh"
+            lifecycle.write_text(lifecycle.read_text().replace("/usr/bin/stat", shlex.quote(str(stat))))
         # A personal 1.6.2 setup with an applied legacy scene, and old installations.
         for name, text in {
             "checkout/config/xp.conf": "[earth]\nmap=day.png\n",
