@@ -27,8 +27,9 @@ with no personal configuration. Do not run these checks on a working desktop.
    the scan catches a test build root without exposing a personal path.
 3. **Test Apple-silicon Homebrew.** Use the default prefix and test a fresh
    install of `blogabe/xplanet/xplanet2`, including `brew test`.
-   Test updates from both historical 2.2.0 formula names without auto-cleanup:
-   the canonical upgrade and the explicit switch from the retired formula.
+   Test the update from the historical 2.2.0 `xplanet2` formula without
+   auto-cleanup. Check that a renderer saved from the retired `xplanet2-cspice`
+   formula is refused, with the checkout, binding and keg unchanged.
    Confirm the new binding and keep the previous keg intact. Also upgrade from the
    release before this one, then roll back to it and render with its dependencies
    intact. Keep that release's downloads and tap path available. On a disposable
