@@ -1,4 +1,7 @@
 # Native, data-only v2 launcher policy. Leave shell evaluations to v1 only.
+# The last guide on changing packages. It also covers the one retired after 2.2.0.
+V2_SWITCH_ADVICE='To change to the current xplanet2 formula and keep the old package for rollback, follow the 2.2.4 guide: https://github.com/blogabe/Xplanet/blob/fd76645a100531db1eb74dafb0db18d9a545b8a1/docs/management.md#switch-homebrew-variants'
+
 v2_executable_path() {
     [[ "$1" == /* && "$1" != *[[:cntrl:]]* && -f "$1" && -x "$1" ]]
 }

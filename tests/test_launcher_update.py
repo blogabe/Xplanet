@@ -9,7 +9,7 @@ import subprocess
 import sys
 
 from .build_options_support import FORMULA_JSON
-from .support import copy_launcher, Sandbox, stub_desktop_launchctl
+from .support import copy_launcher, Sandbox, stub_desktop_launchctl, SWITCH_GUIDE
 
 
 class LauncherUpdateTests(Sandbox):
@@ -329,7 +329,8 @@ fi
         old_head = self.git(self.root, "rev-parse", "HEAD")
         self.publish("new.txt", "upstream\n")
         for arguments, message in (
-            (("--keep-options",), "the saved renderer is not the installed xplanet2 formula"),
+            (("--keep-options",), SWITCH_GUIDE),
+            (("--homebrew-v2", "--keep-options"), "renderer binding differs from the selected xplanet2 keg"),
             (("--homebrew-v2-cspice", "--keep-options"), "Expected --defaults, --keep-options"),
         ):
             with self.subTest(arguments=arguments):

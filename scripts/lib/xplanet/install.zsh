@@ -75,7 +75,7 @@ install_xplanet() {
         if ! selected_prefix=$(HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" --prefix --installed "$package_formula" 2>/dev/null) ||
            ! v2_homebrew_package_layout "$selected_prefix" ||
            [[ "${selected_prefix:A}/libexec/bin/xplanet2" != "$selected_renderer" ]]; then
-            install_failed 'The selected formula differs from the saved renderer. Nothing was installed. Use update to keep your current renderer, or move .state/xplanet/renderer.path aside to bind the installed formula.'
+            install_failed "The selected formula differs from the saved renderer. Nothing was changed. $V2_SWITCH_ADVICE"
         fi
     fi
     install_renderer "$@" || return $?
