@@ -117,7 +117,7 @@ class DesktopAgentTests(unittest.TestCase):
         self.assertEqual(sum(line.startswith('bootstrap ') for line in self.calls()), 2)
         self.assertFalse((self.root / '.state/xplanet/desktop.plist').exists())
 
-    def register_login_slots(self):
+    def register_login_slots(self, job_state="\tjob state = uninitialized"):
         (self.root / 'logs').mkdir(exist_ok=True)
         self.install()
         slot = "local.xplanet.desktop.alt"
@@ -128,7 +128,9 @@ class DesktopAgentTests(unittest.TestCase):
         alt.write_bytes(plistlib.dumps(doc))
         alt.chmod(0o600)
         alt_state = self.bin / "launchctl.alt.json"
-        never_run = "\tactive count = 0\n\truns = 0\n\tjob state = uninitialized"
+        never_run = "\tactive count = 0\n\truns = 0"
+        if job_state is not None:
+            never_run += "\n" + job_state
         self.register(self.plist, _running=False, _extra_print=never_run)
         alt_state.write_text(json.dumps(
             {**doc, "_path": str(alt), "_running": False, "_extra_print": never_run}
@@ -143,6 +145,50 @@ class DesktopAgentTests(unittest.TestCase):
         self.assertFalse(alt_state.exists())
         self.assertEqual(self.snapshot(self.plist), original)
         self.assertEqual(self.renders.read_text().splitlines(), ["render"])
+
+    def test_login_start_recovers_owned_never_run_slots_without_job_state(self):
+        # Some macOS releases omit the internal job state for idle registrations.
+        alt, alt_state = self.register_login_slots(job_state=None)
+        original = self.snapshot(self.plist)
+        self.success("start")
+        self.assertFalse(alt.exists())
+        self.assertFalse(alt_state.exists())
+        self.assertEqual(self.snapshot(self.plist), original)
+        self.assertEqual(self.renders.read_text().splitlines(), ["render"])
+
+    def test_login_start_refuses_other_or_ambiguous_job_states(self):
+        for job_state in ("\tjob state = running", "\tjob state = ",
+                          "\tjob state = uninitialized\n\tjob state = running",
+                          "\tjob state = uninitialized\n\tjob state = uninitialized"):
+            with self.subTest(job_state=job_state):
+                alt, alt_state = self.register_login_slots(job_state=job_state)
+                files = (self.plist, self.state, alt, alt_state)
+                original = [self.snapshot(path) for path in files]
+                refused = self.invoke("start")
+                self.assertEqual(refused.returncode, 2, refused.stderr)
+                self.assertIn("two Xplanet desktop slots", refused.stderr)
+                self.assertEqual([self.snapshot(path) for path in files], original)
+                self.assert_not_started_or_stopped()
+
+    def test_login_start_requires_inactive_never_run_evidence_without_job_state(self):
+        for extra_print in ("\tactive count = 0", "\truns = 0",
+                            "\tactive count = 1\n\truns = 0",
+                            "\tactive count = 0\n\truns = 1",
+                            "\tactive count = 0\n\truns = 0\n\tpid = 909",
+                            "\tactive count = 0\n\truns = 0\n\truns = 1",
+                            "\tactive count = 0\n\truns = 0\n\tstate = running"):
+            with self.subTest(extra_print=extra_print):
+                alt, alt_state = self.register_login_slots(job_state=None)
+                doc = json.loads(alt_state.read_text())
+                doc["_extra_print"] = extra_print
+                alt_state.write_text(json.dumps(doc))
+                files = (self.plist, self.state, alt, alt_state)
+                original = [self.snapshot(path) for path in files]
+                refused = self.invoke("start")
+                self.assertEqual(refused.returncode, 2, refused.stderr)
+                self.assertIn("two Xplanet desktop slots", refused.stderr)
+                self.assertEqual([self.snapshot(path) for path in files], original)
+                self.assert_not_started_or_stopped()
 
     def test_login_start_keeps_files_when_bootout_fails(self):
         alt, alt_state = self.register_login_slots()

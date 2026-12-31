@@ -159,12 +159,24 @@ desktop_plist_fingerprint() {
 # neither has a launch trigger. Recover that specific state, not a partial
 # handoff or jobs from another checkout. Called under the lifecycle lock.
 desktop_login_slot_is_unused() {
-    local info=$1
-    [[ $'\n'"$info"$'\n' == *$'\n\tstate = not running\n'* &&
-       $'\n'"$info"$'\n' == *$'\n\tactive count = 0\n'* &&
-       $'\n'"$info"$'\n' == *$'\n\truns = 0\n'* &&
-       $'\n'"$info"$'\n' == *$'\n\tjob state = uninitialized\n'* &&
-       $'\n'"$info"$'\n' != *$'\n\tpid = '* ]]
+    local info=$1 line state=0 active=0 runs=0 job_state=0
+    # Older macOS can omit the internal job state. The required counters,
+    # external state, and absence of a PID must still prove it has never run.
+    # Reject contradictory or duplicate top-level evidence.
+    while IFS= read -r line; do
+        case "$line" in
+            $'\tstate ='*)
+                [[ "$line" == $'\tstate = not running' ]] && (( ++state == 1 )) || return 1 ;;
+            $'\tactive count ='*)
+                [[ "$line" == $'\tactive count = 0' ]] && (( ++active == 1 )) || return 1 ;;
+            $'\truns ='*)
+                [[ "$line" == $'\truns = 0' ]] && (( ++runs == 1 )) || return 1 ;;
+            $'\tjob state ='*)
+                [[ "$line" == $'\tjob state = uninitialized' ]] && (( ++job_state == 1 )) || return 1 ;;
+            $'\tpid ='*) return 1 ;;
+        esac
+    done <<< "$info"
+    (( state == 1 && active == 1 && runs == 1 ))
 }
 
 desktop_recover_login_slots() (
