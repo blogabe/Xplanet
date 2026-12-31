@@ -126,6 +126,8 @@ two exact commits in both repositories:
 [renderer](https://github.com/blogabe/xplanet-renderer/actions/runs/53013680812)
 and [launcher](https://github.com/blogabe/Xplanet/actions/runs/53013677705).
 All seven files were downloaded anonymously and match the published manifests.
+The Homebrew formula moved to 2.2.5 in tap commit
+[`cf7634f`](https://github.com/blogabe/homebrew-xplanet/commit/cf7634f324591849df50a7438aa53f79e23b2d4c).
 
 | Asset | SHA-256 |
 | --- | --- |
@@ -150,6 +152,7 @@ repeated.
 | Target | Qualification |
 | --- | --- |
 | macOS Apple silicon | Clean guest: Homebrew install with `brew test`, upgrades from 2.2.0 and 2.2.4, rollback, Configurator Apply, the map cache across a login, and a replacement that fails while drawing. Repeated on the published files: install, `brew test`, restart, and a login with both job files saved. |
+| macOS Apple silicon, physical Mac | Off screen: all 36 seasonal maps, centered fit, and fresh TotalMarker markers, with maps and markers identical to 2.2.4. Live: restart, two scheduled refreshes with fresh markers, refusal of an outdated review, rollback in both directions, stop, and start. Repeated with the rebuilt Homebrew version: restart and a refresh. |
 | macOS Intel | No-Homebrew install on macOS 15.8.5: stock and real-SPK scenes, all 36 seasonal maps, labels, and the map cache match 2.2.4. Live refresh, a refused scene, rollback, stop, and start. Repeated on the published files: restart, stop, start, and a reboot with both job files saved. |
 | Linux ARM64 and x64 | Stock, authored, and real-SPK scenes, all 36 seasonal maps, and bundled dependencies. Wallpaper with restoration on the desktops listed in [platform support](platform-support.md#linux-wallpaper-support). |
 | Windows ARM64 and x64 | Native command-line renders on Windows 11: stock, authored, and real-SPK scenes, and all 36 seasonal maps. No managed wallpaper claim. |
@@ -157,13 +160,17 @@ repeated.
 Not tested:
 
 - Niri, GNOME 50, Omarchy on ARM64, and a second physical display.
+- On the physical Apple silicon Mac: how easy the labels are to read on the
+  real screen, sleep and wake, and a display change.
+- Plasma on x64: scheduled refresh and crash recovery.
 - Intel Macs on macOS 15.0 to 15.3, and the Configurator window on an Intel Mac.
 - Gatekeeper and SmartScreen prompts for downloads made in a browser.
 - Plasma: long memory use and picture crop. GNOME: the lock screen picture,
   picture shape, and crop.
 - Hyprland: lock and unlock, slideshow, `fill`, and rotation. Omarchy: a late
-  or dropped wallpaper request, and long memory use.
-- Sway: the screen turning off when idle and waking, and picture crop.
+  or dropped wallpaper request, picture crop and geometry, and long memory use.
+- Sway: the screen turning off when idle and waking, flash timing when one
+  picture replaces another, and picture crop.
 
 The platform support page inside the 2.2.5 packages still lists every
 Linux desktop as not yet tested, because it was written before these tests.

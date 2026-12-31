@@ -25,21 +25,24 @@ this does not add Windows feed automation.
 ## Linux wallpaper support
 
 Xplanet 2.2.5 was tested on these desktops in virtual machines. On each one
-it refreshed, stopped, and recovered from a crash, and the original
-wallpaper came back. Versions not listed have not been tested.
+the original wallpaper came back after a normal stop and after a crash.
+Versions not listed have not been tested.
 
 | Desktop | Tested with 2.2.5 | Full checks | Shorter checks |
 |---|---|---|---|
-| KDE Plasma | Plasma 6.3.6 on Debian 13.8 | ARM64 | x64 |
+| KDE Plasma | Plasma 6.3.6 on Debian 13.8 | ARM64 | x64: start and stop only |
 | GNOME | GNOME 51 on Ubuntu 26.10 | ARM64 | x64 |
 | Hyprland | Hyprland 0.56.2 with hyprpaper 0.8.4 on Ubuntu 26.10 | ARM64 | x64 |
 | Omarchy | Omarchy 4.6.3 with Hyprland 0.57.2 | x64 | None; ARM64 not tested |
 | Sway | Sway 1.12 with swaybg 1.2.2 on Ubuntu 26.10 | ARM64 | x64 |
 | Niri | Not yet tested | None | None |
 
-The full checks also cover failed renders, a second launcher, and login or
-lock changes. The [2.2.5 record](release-verification.md#published-225)
-lists what was not tested on each desktop.
+The full checks cover refresh, stop, crash recovery, failed renders, a second
+launcher, and login or lock changes. The shorter checks cover refresh, stop,
+and crash recovery. Plasma on x64 is the exception: only starting, and
+restoring the wallpaper after SIGTERM and Ctrl-C, were tested there. The
+[2.2.5 record](release-verification.md#published-225) lists what was not
+tested on each desktop.
 
 Other Wayland desktops and X11 are not supported by this route.
 See the [Linux wallpaper guide](../presenters/linux/README.md) for
