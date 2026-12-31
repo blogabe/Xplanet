@@ -113,6 +113,68 @@ changed bytes. Keep the final checksum receipt outside the artifacts it
 identifies: record it in the published release notes or a separate
 qualification record on the repository's default branch.
 
+#### Published 2.2.5
+
+[Renderer](https://github.com/blogabe/xplanet-renderer/releases/tag/v2.2.5)
+and [Xplanet](https://github.com/blogabe/Xplanet/releases/tag/v2.2.5),
+published December 31, 2026. Public tags resolve to renderer
+`03d3df277b04a5ad1101473e350d33ac70e27253` (tree
+`58d5e80a3b79aa3c916492910aef6092c9a02f2e`) and launcher
+`d00d7670c14ca3c43758b4f006962ec479675c0f` (tree
+`4d60cd0917d8e51a8c8f6f9ce41d7406e1f90592`). Hosted checks passed with these
+two exact commits in both repositories:
+[renderer](https://github.com/blogabe/xplanet-renderer/actions/runs/53013680812)
+and [launcher](https://github.com/blogabe/Xplanet/actions/runs/53013677705).
+All seven files were downloaded anonymously and match the published manifests.
+The Homebrew formula moved to 2.2.5 in tap commit
+[`cf7634f`](https://github.com/blogabe/homebrew-xplanet/commit/cf7634f324591849df50a7438aa53f79e23b2d4c).
+
+| Asset | SHA-256 |
+| --- | --- |
+| `xplanet-2.2.5-linux-arm64.tar.gz` | `9b926f4999cbae2f4086682b2e49f65817c808060c2c56e997458fc0d5437241` |
+| `xplanet-2.2.5-linux-x64.tar.gz` | `62cf92e1f978839160599d40cc33972e0fa8d979d87254dad0fe067686ddb005` |
+| `xplanet-2.2.5-macos-x86_64.tar.gz` | `bad4288cfdec8363ebf91244198e896d731c862ced89493706ada8c8f95ecadc` |
+| `xplanet-2.2.5-source.tar.gz` | `280bcdf6d40ee99fdff59e75e699602e27e88314421f5b9f3ea94706c690ffa9` |
+| `xplanet-2.2.5-windows-arm64.zip` | `1de452c642cd248e82faaf9895f029082bdfb439b00d62de136b47e51a54270a` |
+| `xplanet-2.2.5-windows-build-source.tar.gz` | `b20737c9c0e53d46960bb3484cd68689e29b022391fdcbd34a714763b9effdf5` |
+| `xplanet-2.2.5-windows-x64.zip` | `597a0134901c60fd74711cbd642a8010b9025c7ee82ecc0f87009e642e0cb48c` |
+
+Most tests ran on a December 30 build from launcher
+`e52a397cbf31e8aa618be4ee6c9b080bcd02a021`. After a reboot on macOS
+15.8.5 with both desktop job files saved, that build did not start the
+desktop. [Pull request 182](https://github.com/blogabe/Xplanet/pull/182)
+fixed this, and all files were rebuilt. The programs in the published
+packages are byte-identical to the earlier ones; only the launcher fix, the
+recorded commits, and the checksums differ. Every portable package was
+then started again on its own system, and the Mac checks named below were
+repeated.
+
+| Target | Qualification |
+| --- | --- |
+| macOS Apple silicon | Clean guest: Homebrew install with `brew test`, upgrades from 2.2.0 and 2.2.4, rollback, Configurator Apply, the map cache across a login, and a replacement that fails while drawing. Repeated on the published files: install, `brew test`, restart, and a login with both job files saved. |
+| macOS Apple silicon, physical Mac | Off screen: all 36 seasonal maps, centered fit, and fresh TotalMarker markers, with maps and markers identical to 2.2.4. Live: restart, two scheduled refreshes with fresh markers, refusal of an outdated review, rollback in both directions, stop, and start. Repeated with the rebuilt Homebrew version: restart and a refresh. |
+| macOS Intel | No-Homebrew install on macOS 15.8.5: stock and real-SPK scenes, all 36 seasonal maps, labels, and the map cache match 2.2.4. Live refresh, a refused scene, rollback, stop, and start. Repeated on the published files: restart, stop, start, and a reboot with both job files saved. |
+| Linux ARM64 and x64 | Stock, authored, and real-SPK scenes, all 36 seasonal maps, and bundled dependencies. Wallpaper with restoration on the desktops listed in [platform support](platform-support.md#linux-wallpaper-support). |
+| Windows ARM64 and x64 | Native command-line renders on Windows 11: stock, authored, and real-SPK scenes, and all 36 seasonal maps. No managed wallpaper claim. |
+
+Not tested:
+
+- Niri, GNOME 50, Omarchy on ARM64, and a second physical display.
+- On the physical Apple silicon Mac: how easy the labels are to read on the
+  real screen, sleep and wake, and a display change.
+- Plasma on x64: scheduled refresh and crash recovery.
+- Intel Macs on macOS 15.0 to 15.3, and the Configurator window on an Intel Mac.
+- Gatekeeper and SmartScreen prompts for downloads made in a browser.
+- Plasma: long memory use and picture crop. GNOME: the lock screen picture,
+  picture shape, and crop.
+- Hyprland: lock and unlock, slideshow, `fill`, and rotation. Omarchy: a late
+  or dropped wallpaper request, picture crop and geometry, and long memory use.
+- Sway: the screen turning off when idle and waking, flash timing when one
+  picture replaces another, and picture crop.
+
+The platform support page inside the 2.2.5 packages still lists every
+Linux desktop as not yet tested, because it was written before these tests.
+
 #### Archived records
 
 Each link opens the record at a fixed commit, with its commit pins, checksums,

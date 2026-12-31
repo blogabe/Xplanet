@@ -123,8 +123,8 @@ Do not regenerate fixture bytes to accommodate current parsers.
 ## Independent launcher and renderer upgrades
 
 Neither component requires a paired release. Before accepting a new handoff
-protocol or releasing either component, exercise the published 2.2.4 renderer
-and the 2.2.4-era launcher against both exact candidate revisions:
+protocol or releasing either component, exercise the published 2.2.5 renderer
+and the 2.2.5 launcher against both exact candidate revisions:
 
 ```sh
 python3 -B tests/independent_upgrade_matrix.py \

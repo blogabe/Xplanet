@@ -98,31 +98,31 @@ jobs:
           "$RUNNER_TEMP/configurator/bin/python" -m pip install --require-hashes --only-binary=:all: -r scripts/configurator/requirements.txt
           "$RUNNER_TEMP/configurator/bin/python" -B -m unittest \
             tests.configurator.test_toml_handoff tests.configurator.ui.test_declarative_editor_ui
-      # The current pin still identifies the published 2.2.4 renderer. A
-      # manually dispatched candidate pair (and later upgraded pin) must also
-      # pass the real macOS old/new matrix; a successful baseline smoke run
-      # alone is never evidence of independent upgrade compatibility.
+      # The pin is the published 2.2.5 renderer, which is also the old side of
+      # this matrix. A manually dispatched candidate pair (and a later pin) must
+      # also pass the real macOS old/new matrix; a successful baseline smoke
+      # run alone is never evidence of independent upgrade compatibility.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        if: runner.os == 'macOS' && steps.pair.outputs.revision != '9cd1a39bb897ccf9e04495c75bf890fd65eb5d2d'
+        if: runner.os == 'macOS' && steps.pair.outputs.revision != '03d3df277b04a5ad1101473e350d33ac70e27253'
         with:
-          ref: 44d2a98398545c670594f02a7e903d1f4b14064a
+          ref: d00d7670c14ca3c43758b4f006962ec479675c0f
           persist-credentials: false
           sparse-checkout: scripts
           path: old-launcher
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        if: runner.os == 'macOS' && steps.pair.outputs.revision != '9cd1a39bb897ccf9e04495c75bf890fd65eb5d2d'
+        if: runner.os == 'macOS' && steps.pair.outputs.revision != '03d3df277b04a5ad1101473e350d33ac70e27253'
         with:
           repository: blogabe/xplanet-renderer
-          ref: 9cd1a39bb897ccf9e04495c75bf890fd65eb5d2d
+          ref: 03d3df277b04a5ad1101473e350d33ac70e27253
           persist-credentials: false
           path: old-renderer
       - name: Independent old/new upgrade release gate
-        if: runner.os == 'macOS' && steps.pair.outputs.revision != '9cd1a39bb897ccf9e04495c75bf890fd65eb5d2d'
+        if: runner.os == 'macOS' && steps.pair.outputs.revision != '03d3df277b04a5ad1101473e350d33ac70e27253'
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C old-launcher rev-parse HEAD)" = '44d2a98398545c670594f02a7e903d1f4b14064a'
-          test "$(git -C old-renderer rev-parse HEAD)" = '9cd1a39bb897ccf9e04495c75bf890fd65eb5d2d'
+          test "$(git -C old-launcher rev-parse HEAD)" = 'd00d7670c14ca3c43758b4f006962ec479675c0f'
+          test "$(git -C old-renderer rev-parse HEAD)" = '03d3df277b04a5ad1101473e350d33ac70e27253'
           cargo +1.100.1 build --locked --release --features toml-runtime --manifest-path old-renderer/Cargo.toml
           python -B launcher/tests/independent_upgrade_matrix.py \
             --old-launcher "$PWD/old-launcher" \

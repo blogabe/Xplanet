@@ -116,7 +116,6 @@ def pair(root, launcher, renderer, *, new_launcher, new_renderer, env):
     launched = ["/bin/zsh", root / "scripts/xplanet.sh"]
     selection = "custom"
     selector = root / "config/desktop-v2.scene"
-    can_fix_files = new_launcher and new_renderer
     png = root / "output/preview/earth-render.png"
     for name, source in scenes.items():
         path, receipt = root / f"config/{name}.toml", root / f"{name}.json"
@@ -168,127 +167,116 @@ def pair(root, launcher, renderer, *, new_launcher, new_renderer, env):
     command([*launched, "config", "--use-custom-toml", "--expect-selected", selection], root, env)
     require(not selector.exists(), "custom selection retained a receipt")
 
-    if new_launcher:
-        # A fixed-file review binds the same files instead, and only a renderer
-        # with the v2 protocol can make one. It never becomes an ordinary review.
-        fixed = {name: name in ("flat", "satellites", "contained-link") for name in scenes}
-        for name in ("flat", "satellites", "contained-link", "monthly-link", "outside-link", "totalmarker"):
-            receipt = root / f"{name}-fixed.json"
-            accepted = can_fix_files and fixed[name]
-            command(
-                [
-                    *launched, "config", "--review-toml-handoff", root / f"config/{name}.toml",
-                    "--receipt", receipt, "--fixed-files",
-                ],
-                root, env, ok=accepted,
-            )
-            require(receipt.exists() == accepted, f"{name}: fixed-file policy differs")
-        if can_fix_files:
-            raw = (root / "flat-fixed.json").read_bytes()
-            require(json.loads(raw)["schema"] == 4, "fixed-file review is not certified")
-            command(
-                [
-                    *launched, "config", "--select-toml-handoff", root / "flat-fixed.json",
-                    "--expect-selected", "custom",
-                ],
-                root, env,
-            )
-            command([*launched, "render"], root, env)
-            before = png.read_bytes()
-            (root / "images/day.png").write_bytes(changed)
-            command([*launched, "render"], root, env, ok=False)
-            require(png.read_bytes() == before, "failed verification replaced the last good frame")
-            (root / "images/day.png").write_bytes(originals[root / "images/day.png"])
-            command(
-                [
-                    *launched, "config", "--use-custom-toml",
-                    "--expect-selected", hashlib.sha256(raw).hexdigest(),
-                ],
-                root, env,
-            )
-
-    if new_launcher:
-        feature = root / "config/new-feature.toml"
-        feature.write_text(BASE.replace("[maps]", '[maps]\nquality="linear"'), encoding="utf-8")
-        receipt = root / "new-feature.json"
-        result = command(
-            [*launched, "config", "--review-toml-handoff", feature, "--receipt", receipt],
-            root,
-            env,
-            ok=new_renderer,
+    # A fixed-file review binds the same files instead. It never becomes an
+    # ordinary review.
+    fixed = {name: name in ("flat", "satellites", "contained-link") for name in scenes}
+    for name in ("flat", "satellites", "contained-link", "monthly-link", "outside-link", "totalmarker"):
+        receipt = root / f"{name}-fixed.json"
+        accepted = fixed[name]
+        command(
+            [
+                *launched, "config", "--review-toml-handoff", root / f"config/{name}.toml",
+                "--receipt", receipt, "--fixed-files",
+            ],
+            root, env, ok=accepted,
         )
-        if not new_renderer:
-            require(
-                b"maps.quality" in result.stderr, "unsupported feature was not explicitly named"
-            )
-            require(not receipt.exists(), "unsupported new feature received a review")
-        # These are actual review/select/render entry points, not stub binaries.
-        # A previously merged renderer can advertise v2 receipts without any
-        # of these later P2 controls, so gate each ID independently.
-        advertised = json.loads(command([renderer, "--capabilities"], root, env).stdout)
-        features = set(advertised.get("scene_features", []))
-        label_ids = {"label.title", "label.body", "label.altitude", "label.utc"}
-        if features.intersection(label_ids):
-            require(advertised.get("freetype") is True, "status-label capability without FreeType")
-            (root / "fonts").mkdir(exist_ok=True)
-            (root / "fonts/FreeMonoBold.ttf").write_bytes(p2_status_font(renderer, env))
-        for capability, projection, setting in (
-            ("camera.observer_opposite_body", "rectangular", 'observer_opposite_body="sun"'),
-            ("camera.observer_orbital_plane", "globe", 'observer_orbital_plane="above"'),
-            ("camera.projection_latitude_deg", "gnomonic", "projection_latitude_deg=25"),
-            ("camera.center_px", "globe", "center_px=[40,30]"),
-            ("layers.arc_spacing_deg", None, "arc_spacing_deg=2"),
-            ("layers.arc_thickness", None, "arc_thickness=3"),
-            ("camera.grs_longitude_deg", "globe", "grs_longitude_deg=90"),
-            ("layers.sun_glare_ratio", None, "sun_glare_ratio=2"),
-            ("layers.star_base_magnitude", None, "star_base_magnitude=4"),
-            ("layers.star_log_step", None, "star_log_step=0.2"),
-            ("label.title", None, 'title="Observer"'),
-            ("label.body", None, 'body="moon"'),
-            ("label.altitude", None, "altitude=true"),
-            ("label.utc", None, "utc=true"),
-        ):
-            token = capability.rsplit(".", 1)[-1]
-            path = root / "config" / f"p2-{token}.toml"
-            source = (
-                BASE.replace('projection = "rectangular"', f'projection = "{projection}"\n{setting}')
-                if projection is not None
-                else BASE.replace("[output]", f"[layers]\n{setting}\n[output]")
-            )
-            if capability in label_ids:
-                source = BASE + '[label]\nfont="fonts/FreeMonoBold.ttf"\noffset="+5+5"\ncolor_rgb=[255,0,0]\n' + setting + "\n"
-            path.write_text(source, encoding="utf-8")
-            p2_receipt = root / f"p2-{token}.json"
-            supported = capability in features
-            result = command(
-                [*launched, "config", "--review-toml-handoff", path, "--receipt", p2_receipt],
-                root, env, ok=supported,
-            )
-            if not supported:
-                require(capability.encode() in result.stderr, f"missing refusal: {capability}")
-                require(not p2_receipt.exists(), "unsupported P2 setting received a review")
-                continue
-            require(json.loads(p2_receipt.read_bytes())["schema"] == 3, "wrong P2 review protocol")
-            command(
-                [*launched, "config", "--select-toml-handoff", p2_receipt, "--expect-selected", "custom"],
-                root, env,
-            )
-            command([*launched, "render"], root, env)
-            direct = command(
-                [renderer, "--scene", path, "--project-root", root, "--output", "-"], root, env,
-            )
-            require(rgb_from_png(png.read_bytes()) == rgb_from_png(direct.stdout), "P2 Apply differs")
-            selected = hashlib.sha256(p2_receipt.read_bytes()).hexdigest()
-            command([*launched, "config", "--use-custom-toml", "--expect-selected", selected], root, env)
+        require(receipt.exists() == accepted, f"{name}: fixed-file policy differs")
+    raw = (root / "flat-fixed.json").read_bytes()
+    require(json.loads(raw)["schema"] == 4, "fixed-file review is not certified")
+    command(
+        [
+            *launched, "config", "--select-toml-handoff", root / "flat-fixed.json",
+            "--expect-selected", "custom",
+        ],
+        root, env,
+    )
+    command([*launched, "render"], root, env)
+    before = png.read_bytes()
+    (root / "images/day.png").write_bytes(changed)
+    command([*launched, "render"], root, env, ok=False)
+    require(png.read_bytes() == before, "failed verification replaced the last good frame")
+    (root / "images/day.png").write_bytes(originals[root / "images/day.png"])
+    command(
+        [
+            *launched, "config", "--use-custom-toml",
+            "--expect-selected", hashlib.sha256(raw).hexdigest(),
+        ],
+        root, env,
+    )
+
+    feature = root / "config/map-quality.toml"
+    feature.write_text(BASE.replace("[maps]", '[maps]\nquality="linear"'), encoding="utf-8")
+    receipt = root / "map-quality.json"
+    command(
+        [*launched, "config", "--review-toml-handoff", feature, "--receipt", receipt], root, env
+    )
+    # These are actual review/select/render entry points, not stub binaries.
+    # A previously merged renderer can advertise v2 receipts without any
+    # of these later P2 controls, so gate each ID independently.
+    advertised = json.loads(command([renderer, "--capabilities"], root, env).stdout)
+    features = set(advertised.get("scene_features", []))
+    label_ids = {"label.title", "label.body", "label.altitude", "label.utc"}
+    if features.intersection(label_ids):
+        require(advertised.get("freetype") is True, "status-label capability without FreeType")
+        (root / "fonts").mkdir(exist_ok=True)
+        (root / "fonts/FreeMonoBold.ttf").write_bytes(p2_status_font(renderer, env))
+    for capability, projection, setting in (
+        ("camera.observer_opposite_body", "rectangular", 'observer_opposite_body="sun"'),
+        ("camera.observer_orbital_plane", "globe", 'observer_orbital_plane="above"'),
+        ("camera.projection_latitude_deg", "gnomonic", "projection_latitude_deg=25"),
+        ("camera.center_px", "globe", "center_px=[40,30]"),
+        ("layers.arc_spacing_deg", None, "arc_spacing_deg=2"),
+        ("layers.arc_thickness", None, "arc_thickness=3"),
+        ("camera.grs_longitude_deg", "globe", "grs_longitude_deg=90"),
+        ("layers.sun_glare_ratio", None, "sun_glare_ratio=2"),
+        ("layers.star_base_magnitude", None, "star_base_magnitude=4"),
+        ("layers.star_log_step", None, "star_log_step=0.2"),
+        ("label.title", None, 'title="Observer"'),
+        ("label.body", None, 'body="moon"'),
+        ("label.altitude", None, "altitude=true"),
+        ("label.utc", None, "utc=true"),
+    ):
+        token = capability.rsplit(".", 1)[-1]
+        path = root / "config" / f"p2-{token}.toml"
+        source = (
+            BASE.replace('projection = "rectangular"', f'projection = "{projection}"\n{setting}')
+            if projection is not None
+            else BASE.replace("[output]", f"[layers]\n{setting}\n[output]")
+        )
+        if capability in label_ids:
+            source = BASE + '[label]\nfont="fonts/FreeMonoBold.ttf"\noffset="+5+5"\ncolor_rgb=[255,0,0]\n' + setting + "\n"
+        path.write_text(source, encoding="utf-8")
+        p2_receipt = root / f"p2-{token}.json"
+        supported = capability in features
+        result = command(
+            [*launched, "config", "--review-toml-handoff", path, "--receipt", p2_receipt],
+            root, env, ok=supported,
+        )
+        if not supported:
+            require(capability.encode() in result.stderr, f"missing refusal: {capability}")
+            require(not p2_receipt.exists(), "unsupported P2 setting received a review")
+            continue
+        require(json.loads(p2_receipt.read_bytes())["schema"] == 3, "wrong P2 review protocol")
+        command(
+            [*launched, "config", "--select-toml-handoff", p2_receipt, "--expect-selected", "custom"],
+            root, env,
+        )
+        command([*launched, "render"], root, env)
+        direct = command(
+            [renderer, "--scene", path, "--project-root", root, "--output", "-"], root, env,
+        )
+        require(rgb_from_png(png.read_bytes()) == rgb_from_png(direct.stdout), "P2 Apply differs")
+        selected = hashlib.sha256(p2_receipt.read_bytes()).hexdigest()
+        command([*launched, "config", "--use-custom-toml", "--expect-selected", selected], root, env)
     print(
-        f"PASS: launcher={'new' if new_launcher else '2.2.4-era'}, renderer={'new' if new_renderer else '2.2.4'}; real review/select/render, live files and fixed-file policy",
+        f"PASS: launcher={'new' if new_launcher else '2.2.5'}, renderer={'new' if new_renderer else '2.2.5'}; real review/select/render, live files and fixed-file policy",
         flush=True,
     )
 
 
 def upgrade_in_place(root, old_launcher, old_renderer, new_renderer, env, *, renderer_first):
     """Existing selections survive launcher-only upgrades; a new exact
-    executable requires re-review, as it did in 2.2.4."""
+    executable requires re-review, as it did in 2.2.5."""
     scenes = fixture(root, old_launcher, old_renderer)
     launched = ["/bin/zsh", root / "scripts/xplanet.sh"]
     path = root / "config/satellite.toml"
@@ -562,8 +550,8 @@ def main():
         old_caps = json.loads(command([old, "--capabilities"], root, env).stdout)
         new_caps = json.loads(command([new, "--capabilities"], root, env).stdout)
         require(
-            old_caps["version"] == "2.2.4"
-            and "handoff.native_dependencies.v2" not in old_caps.get("scene_features", ()),
+            old_caps["version"] == "2.2.5"
+            and "handoff.native_dependencies.v2" in old_caps.get("scene_features", ()),
             "old renderer is not the published protocol baseline",
         )
         require(
