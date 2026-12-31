@@ -45,6 +45,21 @@ def isolated_environment():
                     os.environ[name]=value
 
 ZSH_BOUNDARY_SKIPS = {
+    'tests.test_launcher_wiring.LauncherWiringTests.test_products_delegate_json_and_errors_without_scheduled_banners': 'absolute',
+    'tests.test_launcher_wiring.LauncherWiringTests.test_interactive_product_has_banner_and_preserves_json': 'absolute',
+    'tests.test_launcher_wiring.LauncherWiringTests.test_setup_forwards_arguments_and_exit_status': 'absolute',
+    'tests.test_launcher_wiring.LauncherWiringTests.test_log_trim_forwards_options_and_status_without_loading_mac_helpers': 'absolute',
+    'tests.test_launcher_wiring.LauncherWiringTests.test_log_view_forwards_options_without_loading_mac_helpers': 'absolute',
+    'tests.test_launcher_wiring.LauncherWiringTests.test_health_options_and_internal_menu_dashboard_keep_their_contract': 'absolute',
+    'tests.test_launcher_wiring.LauncherWiringTests.test_other_commands_still_reject_extra_arguments': 'absolute',
+    'tests.test_launcher_wiring.LauncherWiringTests.test_invalid_options_refuse_before_workflow_side_effects': 'absolute',
+    'tests.test_launcher_wiring.LauncherWiringTests.test_regression_suite_delegates_to_totalmarker_launcher': 'absolute',
+    'tests.test_launcher_wiring.LauncherWiringTests.test_santa_delegates_only_to_the_offline_replay': 'absolute',
+    'tests.test_launcher_wiring.LauncherWiringTests.test_configurator_options_route_to_existing_modules_without_install_or_apply': 'absolute',
+    'tests.test_launcher_wiring.LauncherWiringTests.test_diagnostics_and_wallpaper_reports_route_to_existing_helpers': 'absolute',
+    'tests.test_launcher_wiring.LauncherWiringTests.test_archive_install_and_update_refuse_without_homebrew_or_git': 'absolute',
+    'tests.test_launcher_wiring.LauncherWiringTests.test_wayland_and_mac_desktop_boundaries_are_platform_specific': 'absolute',
+    'tests.test_launcher_wiring.LauncherWiringTests.test_help_names_install_setup_and_lifecycle_commands': 'absolute',
     'tests.configurator.test_configurator.LauncherTests.test_help_and_noninteractive_config_need_no_dependencies_or_setup': 'absolute',
     'tests.configurator.test_configurator.LauncherTests.test_configurator_helper_propagates_result_without_parsing_output': 'absolute',
     'tests.configurator.test_binary_diagnostics.BinaryDiagnosticTests.test_shell_explicit_renderer_and_missing_configuration_are_isolated': 'path',

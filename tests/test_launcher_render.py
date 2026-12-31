@@ -60,6 +60,21 @@ class LauncherRenderTests(Sandbox):
                 self.assertEqual((self.root / "output/preview" / name).read_text(), "frame\n")
         self.assertFalse((self.root / ".state").exists())
 
+    def test_fixed_clock_render_never_requires_the_python_runtime(self):
+        clock = "2026-12-25T02:03:04Z"
+        for command, name in (("preview", "earth-manual.png"), ("render", "earth-render.png")):
+            with self.subTest(command=command):
+                result = subprocess.run([str(self.wrapper), command, "--at", clock],
+                    cwd=self.base, env={**self.environment,
+                        "TOTALMARKER_PYTHON": str(self.base / "missing-python")},
+                    capture_output=True, text=True, timeout=5)
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
+                self.assertEqual(json.loads(self.capture.read_text())["args"], [
+                    "--frame-pipe", "scene", "--scene", str(self.scene),
+                    "--project-root", str(self.root), "--at", clock])
+                self.assertEqual((self.root / "output/preview" / name).read_text(), "frame\n")
+        self.assertFalse((self.root / ".state").exists())
+
     def test_commands_without_a_configuration_refuse_and_never_read_xp_def(self):
         self.scene.unlink()
         # A file left from 1.6.2 was a shell script. It must not run.

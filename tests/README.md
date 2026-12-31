@@ -36,7 +36,7 @@ Tests use disposable roots and stub operations; do not point them at a working
 installation. See [architecture](../docs/architecture.md#verification-boundaries).
 
 The supported macOS runner requires zero skips. The portable
-runner permits five explicitly named zsh shell-boundary cases to
+runner permits only explicitly named zsh shell-boundary cases to
 skip only when their required `/bin/zsh` or PATH executable is unavailable. It
 does not exempt arbitrary skips by reason text. Other required checks, including
 Git-index privacy, must still run; this is a capability boundary, not evidence
@@ -47,6 +47,37 @@ UI fixtures are plain helpers; blocking PTY tests use synchronous runners with
 explicit geometry. File-identity tests use local `/tmp` storage with nanosecond
 ctime/mtime evidence; a filesystem without that evidence is outside those fixtures
 (the production safety checks are not weakened to make the tests pass).
+## Launcher command contracts
+
+The shell entrypoint's surviving command/help inventory, arguments (including
+aliases), output channels, exit codes, and refusals are exercised by
+`test_launcher_wiring.py`. Its offline providers stand in for operations that
+would fetch data, select a runtime, install software, or apply a scene.
+
+The existing deeper suites remain authoritative for command behavior:
+
+- `test_cli_contract.py` and `test_health_launcher.py`: product result fields,
+  status codes, and health options.
+- `test_bootstrap.py`, `test_launcher_install.py`, `test_setup.py`, and
+  `test_launcher_update.py`: install/update option handling and transactions.
+- `test_launcher_render.py`, `test_monthly_map.py`, `test_desktop_agent.py`, and
+  `test_desktop_transport.py`: finite frames, scene/clock selection, and native
+  desktop lifecycle, including startup without the Python runtime.
+- `tests/configurator/`: configuration, diagnostics, receipts, and preview/apply.
+- `test_wallpaper_*` and the Linux presenter tests: desktop-specific transactions.
+
+The command entrypoint is tested with zsh on macOS and Linux. The Linux suite
+records supported Wayland entrypoints and the current refusal of macOS-only
+lifecycle operations; it does not assert Linux managed-desktop parity. Windows
+has no `xp` shell entrypoint. None of these fixtures access a real desktop,
+update a live installation, or rely on user-specific paths.
+
+To run the front-door and product contracts in isolation:
+
+```sh
+PYTHONPATH=scripts:. TZ=UTC python3 -B -m unittest -v tests.test_launcher_wiring tests.test_cli_contract
+```
+
 ## Pull request checks
 
 `Launcher PR gate` reports the combined PR result. Only regular additions

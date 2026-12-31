@@ -13,7 +13,6 @@ MACOS_MODULES = {
     'tests.test_launcher_install',
     'tests.test_launcher_render',
     'tests.test_launcher_update',
-    'tests.test_launcher_wiring',
     'tests.test_lifecycle_race',
     'tests.test_management',
     'tests.test_monthly_map',
