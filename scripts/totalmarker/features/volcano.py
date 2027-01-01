@@ -48,7 +48,7 @@ def _validate_weekly_coverage(coverage_end_at, now):
     if coverage_end_at > now + 3600:
         raise FeedError("GVP weekly reporting period is future-dated")
     if now - coverage_end_at > WEEKLY_MAX_AGE:
-        raise FeedError("GVP weekly reporting period is stale")
+        raise FeedError("CAP: GVP weekly reporting period is stale")
 
 
 def source_urls(options):
@@ -145,7 +145,7 @@ def run(fs, settings, *, fetcher=None, now=None):
             try:
                 _validate_weekly_coverage(record.get("coverage_end_at"), now)
             except FeedError as error:
-                outcome, message = "failed", "CAP: " + str(error)
+                outcome, message = "failed", str(error)
         if not cached:
             candidate = copy.deepcopy(record)
             try:
@@ -153,7 +153,7 @@ def run(fs, settings, *, fetcher=None, now=None):
                     attempt, options, candidate, matching=matching,
                     valid_existing=valid_existing, key=key, now=now)
             except (DownloadError, FeedError) as error:
-                outcome, message, marker = "failed", "CAP: " + str(error), None
+                outcome, message, marker = "failed", str(error), None
             else:
                 record.clear()
                 record.update(candidate)
