@@ -130,7 +130,6 @@ class AuroraOptions:
 @dataclass(frozen=True)
 class VolcanoOptions:
     active: bool = True
-    provider: str = "cap"
     url: str = "https://volcano.si.edu/news/WeeklyVolcanoCAP.xml"
     marker: str = "markers/volcano"
     journal: str = ".state/totalmarker/volcano-pending.json"
@@ -152,8 +151,7 @@ class VolcanoOptions:
     @property
     def enabled(self):
         # The unconfigured CAP sentinel used by guided setup (including old copies).
-        return self.active and not (self.provider == "cap"
-                                    and self.url == "https://volcano.example.invalid/WeeklyVolcanoCAP.xml")
+        return self.active and self.url != "https://volcano.example.invalid/WeeklyVolcanoCAP.xml"
 
 
 @dataclass(frozen=True)
@@ -306,7 +304,6 @@ TOML_KEYS = {
     "labels.colors.error": "LabelColorError",
     "volcano.url": "VolcanoURL", "volcano.output": "VolcanoOutput",
     "volcano.enabled": "VolcanoEnabled",
-    "volcano.provider": "VolcanoProvider",
     "volcano.journal": "VolcanoJournalFile",
     "volcano.check_interval_hours": "VolcanoCheckIntervalSeconds",
     "volcano.timeout_seconds": "VolcanoTimeoutSeconds",
@@ -407,6 +404,7 @@ REMOVED_KEYS = {
     "cloud.url": "use cloud.custom.url_template",
     "cloud.auth_mode": "use auth_mode under [cloud.xeric] or [cloud.custom]",
     "cloud.local_image_name": "use cloud.local_image_name_template",
+    "volcano.provider": "remove this key; volcanoes use CAP",
     "santa.output": _SANTA_REMOVED,
     "santa.journal": _SANTA_REMOVED,
     "santa.freshness_seconds": _SANTA_REMOVED,
@@ -435,6 +433,7 @@ REMOVED_NAMES = {
     for dotted, canonical in TOML_KEYS.items()
 } | {name.lower(): (name, text) for name, text in (
     ("CloudURL", REMOVED_KEYS["cloud.url"]),
+    ("VolcanoProvider", REMOVED_KEYS["volcano.provider"]),
     ("CloudAuthMode", REMOVED_KEYS["cloud.auth_mode"]),
     ("CloudUsername", "use username under [cloud.xeric]"),
     ("CloudPassword", "use password under [cloud.xeric]"),
@@ -793,17 +792,12 @@ def _read_volcano(reader):
     if re.search(r"<[^>]*>", re.sub(r"<(?:lat|long|elevation|elev|name|location)>",
                                    "", detail)):
         raise ConfigError("VolcanoDetailList contains an unsupported placeholder")
-    volcano_provider = reader.get("VolcanoProvider", "cap").lower()
-    if volcano_provider not in {"auto", "cap", "weekly_html"}:
-        raise ConfigError("VolcanoProvider must be auto, cap or weekly_html")
     volcano_enabled = reader.get("VolcanoEnabled", "On").lower()
     if volcano_enabled not in {"on", "off"}:
         raise ConfigError("VolcanoEnabled must be On or Off")
     volcano_url = https_url(reader.get("VolcanoURL") or VolcanoOptions.url)
-    if volcano_provider == "auto" and volcano_url != VolcanoOptions.url:
-        raise ConfigError("A custom volcano URL requires provider = cap")
     return VolcanoOptions(
-        active=volcano_enabled == "on", provider=volcano_provider, url=volcano_url,
+        active=volcano_enabled == "on", url=volcano_url,
         marker=reader.get("VolcanoOutput") or VolcanoOptions.marker,
         journal=reader.get("VolcanoJournalFile") or VolcanoOptions.journal,
         interval=reader.number("VolcanoCheckIntervalSeconds", 82800),

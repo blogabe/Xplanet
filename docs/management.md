@@ -10,7 +10,7 @@ and [standalone TotalMarker](totalmarker-standalone.md).
    into a new directory and run `./scripts/xplanet.sh` for guided management.
 2. Follow Guided setup: prepare personal files, choose data sources, and review
    the proposed schedules. Keep unconfigured products disabled; cloud access
-   needs your source and credentials. Volcanoes use automatic source selection.
+   needs your source and credentials. Volcanoes use the structured GVP CAP feed.
 3. Accept the optional start offer, or run `./scripts/xplanet.sh start` afterward.
    This asks launchd to run the configured renderer; it does not certify a frame.
 4. Expect the live desktop to update asynchronously. If it does not, inspect
@@ -100,18 +100,15 @@ other products unchanged unless you deliberately want to change them.
 
 ## Choose a volcano source
 
-New configurations use `provider = "auto"` under `[volcano]`. TotalMarker
-checks the official CAP feed first and can fall back once to the official Weekly
-Report HTML. Both formats describe the same Smithsonian/USGS weekly report.
-Setup asks before a live refresh and before installing automation, but does not
-ask you to choose a format.
-
-Keep Auto unless you need to diagnose one feed, avoid a known problematic
-endpoint, or use a custom CAP URL. To pin a source, set `provider = "cap"`
-or `provider = "weekly_html"`; neither setting falls back. A custom HTTPS URL
-requires `cap`. Set `enabled = false` to disable refreshes and omit new volcano
-automation. Setup preserves existing personal settings and registered jobs.
-See [volcano sources](technical-notes.md#volcano-sources) for validation and
+TotalMarker uses the official Smithsonian/USGS GVP CAP feed under
+`[volcano]`. Leave `url = ""` for the official endpoint or supply a custom
+HTTPS CAP URL. Setup asks before a live refresh and before installing
+automation. Set `enabled = false` to disable refreshes and omit new volcano
+automation. Existing personal settings and registered jobs are preserved.
+Before updating, delete any `provider` line under `[volcano]` in
+`config/totalmarker.toml`; every command that loads it refuses the obsolete
+setting until it is removed. See
+[volcano sources](technical-notes.md#volcano-sources) for validation and
 cached-marker behavior.
 
 ## Optional ISS and solar-eclipse overlays

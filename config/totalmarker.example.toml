@@ -116,12 +116,11 @@ image_transparent = ""
 track_enabled = true
 
 [volcano]
-# Auto tries the official CAP feed first and the Weekly Report HTML as fallback.
-# Pin "cap" or "weekly_html" to use just one source. A custom URL requires "cap".
+# Use the official GVP CAP feed; a blank URL selects the official endpoint.
+# A custom HTTPS CAP URL is optional.
 # Failed refreshes do not advance the last successful time. Verified
 # markers can be retained until the coverage and retention windows expire.
 enabled = true
-provider = "auto"
 url = ""
 # url = "https://volcano.si.edu/news/WeeklyVolcanoCAP.xml"
 output = "markers/volcano"

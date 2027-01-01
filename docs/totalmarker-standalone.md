@@ -11,8 +11,7 @@ cp config/totalmarker.example.toml config/totalmarker.toml
 
 Review `config/totalmarker.toml` before refreshing your sources. Configure a
 real cloud source to replace the example's `.invalid` cloud URL. Volcanoes use
-the Smithsonian GVP CAP feed first, with Weekly Report HTML as fallback.
-Pin a provider only when needed; see [volcano sources](technical-notes.md#volcano-sources). Quakes use USGS and
+the Smithsonian GVP CAP feed only. See [volcano sources](technical-notes.md#volcano-sources) for the optional custom URL and freshness rules. Quakes use USGS and
 storms use NHC/JTWC. NORAD and eclipse stay disabled until deliberately configured.
 
 ```sh

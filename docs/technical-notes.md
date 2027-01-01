@@ -61,9 +61,7 @@ Eclipse handles NASA central total, annular, and hybrid paths, not partial-only
 events. Add its marker and arc outputs to `[layers].markers` and `[layers].arcs`
 to display them.
 
-The volcano weekly-HTML option uses a static coordinate catalogue to locate
-named volcanoes, not to determine activity. CAP and weekly HTML must identify
-one seven-day reporting period. Coverage ends at midnight UTC after its final
+The GVP CAP feed must identify one seven-day reporting period. Coverage ends at midnight UTC after its final
 day. Reports more than 14 days past that cutoff, more than one hour in the
 future, or with missing, malformed, or conflicting dates cannot advance the
 successful-refresh time. The last verified layer is flagged red when stale and
@@ -348,24 +346,16 @@ not relocate an outstanding journal before recovery.
 
 ## Volcano sources
 
-The shipped example uses `provider = "auto"`: try the structured
-[CAP feed](https://volcano.si.edu/news/WeeklyVolcanoCAP.xml) first, then the
-[Weekly Report HTML](https://volcano.si.edu/reports_weekly.cfm) once if CAP is
-unavailable or fails validation. Both are versions of the same weekly report,
-not live eruption feeds. Auto uses only the official URLs. It does not fall back
-on an authentication or rate-limit response and does not retry either endpoint
-within the same refresh.
+TotalMarker uses the structured Smithsonian/USGS
+[Weekly Volcanic Activity Report CAP feed](https://volcano.si.edu/news/WeeklyVolcanoCAP.xml),
+not a live eruption feed. A blank URL selects the official endpoint; a custom
+HTTPS CAP URL is also supported.
 
-HTTP validators belong only to the matching source. Auto rejects any report
-older than the last good publication. If no candidate is valid, existing
-markers and their last successful timestamp stay intact. Logs identify which
-source supplied the saved data or why each attempted source failed.
-
-Pin `cap` or `weekly_html` to use just one source; a custom HTTPS URL is
-supported with `cap` only. Guided setup does not migrate existing settings.
-An omitted provider in an existing configuration still means CAP. An explicit
-`enabled = false` and the original unconfigured CAP placeholder both skip
-provider requests. Neither official endpoint is guaranteed to be available.
+An older official
+report cannot replace newer verified markers. If CAP fails or is stale,
+existing markers and their last successful timestamp are retained until the
+normal coverage and retention windows expire. Logs distinguish stale CAP
+coverage from access failure. Set `enabled = false` to skip requests.
 
 Unexpected TotalMarker failures retain the generic JSON error and exit status 2.
 Standard error additionally identifies the exception category and a project-relative

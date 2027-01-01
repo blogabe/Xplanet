@@ -18,7 +18,7 @@ from .support import (
     write_renderer)
 
 
-CAP_CONFIG = b'[volcano]\nprovider = "cap"\nurl = "https://volcano.si.edu/news/WeeklyVolcanoCAP.xml"\n'
+CAP_CONFIG = b'[volcano]\nurl = "https://volcano.si.edu/news/WeeklyVolcanoCAP.xml"\n'
 
 
 class SetupTests(Sandbox):
@@ -833,7 +833,7 @@ color = "0xE196CE"
         self.assertIn(f"load -w {invalid}", calls.read_text())
         self.assertEqual(copied.read_bytes(), original)
 
-    def test_fresh_interactive_setup_uses_auto_without_a_source_menu(self):
+    def test_fresh_interactive_setup_uses_cap_without_a_source_menu(self):
         scripts, env, products, home, calls = self._volcano_automation_fixture()
         config = self.root / "config/totalmarker.toml"
         output = self._setup_tty(scripts, env, "y\n\nn\nn\ny\nn\ny\n")
@@ -844,7 +844,7 @@ color = "0xE196CE"
         self.assertIn("local.xplanet.volcano", calls.read_text())
         self.assertTrue((home / "Library/LaunchAgents/local.xplanet.volcano.plist").is_symlink())
 
-    def test_fresh_pipe_defaults_to_auto_without_refresh_or_automation_consent(self):
+    def test_fresh_pipe_defaults_to_cap_without_refresh_or_automation_consent(self):
         scripts, env, products, home, calls = self._volcano_automation_fixture()
         config = self.root / "config/totalmarker.toml"
         outcome = self._inspect(scripts, env, input="y\n\nn\nn\nn\nn\nn\n")
@@ -852,13 +852,13 @@ color = "0xE196CE"
         self.assertNotIn("Volcano source [", outcome.stdout)
         self.assertFalse(products.exists())
         self.assertFalse(calls.exists())
-        self.assertEqual(tomllib.loads(config.read_text())["volcano"]["provider"], "auto")
+        self.assertNotIn("provider", tomllib.loads(config.read_text())["volcano"])
         self.assertEqual(config.read_bytes(), (config.parent / "totalmarker.example.toml").read_bytes())
 
     def test_skipped_source_stays_skipped_and_preserves_existing_agent_on_pipe_rerun(self):
         scripts, env, products, home, calls = self._volcano_automation_fixture()
         config = self.root / "config/totalmarker.toml"
-        config.write_bytes(b'[volcano]\nprovider = "auto"\nenabled = false\n')
+        config.write_bytes(b'[volcano]\nenabled = false\n')
         self._setup_tty(scripts, env, "y\n\nn\nn\nn\ny\n")
         self.assertFalse(products.exists())
         self.assertNotIn("local.xplanet.volcano", calls.read_text())
@@ -881,9 +881,8 @@ color = "0xE196CE"
         scripts, env, products = self._shell_fixture()
         config = self.root / "config/totalmarker.toml"
         for content, ready in ((b'[volcano]\nurl = "https://custom.test/path"\n', True),
-                               (b'[volcano]\nprovider = "weekly_html"\n', True),
-                               (b'[volcano]\nprovider = "auto"\nenabled = false\n', False),
-                               (b'[volcano]\nprovider = "auto"\n', True),
+                               (b'[volcano]\nurl = ""\n', True),
+                               (b'[volcano]\nenabled = false\n', False),
                                (b'[volcano]\nname_color = "Red"\n', False),
                                (b'[volcano]\nurl = "https://different.example.invalid/p"\n', False)):
             with self.subTest(content=content):

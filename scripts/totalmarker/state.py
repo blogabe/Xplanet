@@ -98,9 +98,6 @@ def _validate_volcano_state(volcano):
         'Invalid volcano state digest',
     )
     _validate_product_count(volcano, 1_000_000, 'Invalid volcano event count')
-    provider = volcano.get("provider")
-    if provider is not None and provider not in {"cap", "weekly_html"}:
-        raise StorageError("Invalid volcano provider state")
     period_start, period_end = volcano.get("report_period_start"), volcano.get("report_period_end")
     if (period_start is None) != (period_end is None):
         raise StorageError("Incomplete volcano reporting period")

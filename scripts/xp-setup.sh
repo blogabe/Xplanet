@@ -727,7 +727,7 @@ offer_live_refreshes() {
         marker_products+=(volcano)
     else
         print -- "Volcanoes disabled or source not configured; skipping its refresh and new automation."
-        print -- "To enable it later, choose a source in config/totalmarker.toml and run setup again."
+        print -- "To enable it later, configure CAP in config/totalmarker.toml and run setup again."
     fi
     for product in "${marker_products[@]}"; do
         if ask "Refresh $product markers now?"; then

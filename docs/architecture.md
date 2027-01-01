@@ -14,7 +14,7 @@ requested workflow:
 - `lib/xplanet/lifecycle.zsh`: per-user native lock and lifecycle serialization.
 - `lib/xplanet/configurator.zsh`: shell handoff and result presentation for Configurator.
 - `xp-setup.sh`: prepare missing personal configuration and optional launchd jobs.
-- `lib/xplanet/volcano-setup.py`: inspect or render the fresh-install volcano source choice.
+- `lib/xplanet/volcano-setup.py`: check whether the configured CAP source is ready.
 - `lib/xplanet/management.zsh`: orchestrate the interactive management menu.
 - `lib/xplanet/management-dashboard.zsh` and `lib/xplanet/management-view.zsh`: collect and present dashboard status.
 - `lib/xplanet/management-input.zsh` and `lib/xplanet/management-troubleshooting.zsh`: handle terminal input and recovery guidance.
