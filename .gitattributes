@@ -45,3 +45,6 @@ tests/fixtures/storm/live-20261220-en-dash/abpwweb.txt -text -whitespace
 
 # Preserve the rejected JTWC dissipation advisory byte for byte.
 tests/fixtures/storm/live-20261224-dissipated/abpwweb.txt -text -whitespace
+
+# Preserve the captured JTWC initial-position advisory byte for byte.
+tests/fixtures/storm/live-20270101-initial-position/abpwweb.txt -text -whitespace
