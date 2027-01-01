@@ -349,9 +349,9 @@ not relocate an outstanding journal before recovery.
 TotalMarker uses the structured Smithsonian/USGS
 [Weekly Volcanic Activity Report CAP feed](https://volcano.si.edu/news/WeeklyVolcanoCAP.xml),
 not a live eruption feed. A blank URL selects the official endpoint; a custom
-HTTPS CAP URL is also supported. The unreliable HTML fallback is removed.
+HTTPS CAP URL is also supported.
 
-HTTP validators belong only to a matching CAP response. An older official
+An older official
 report cannot replace newer verified markers. If CAP fails or is stale,
 existing markers and their last successful timestamp are retained until the
 normal coverage and retention windows expire. Logs distinguish stale CAP

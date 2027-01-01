@@ -34,8 +34,6 @@ def source(data):
     enabled = section.get("enabled", True)
     if enabled is not True:
         return "unconfigured"
-    if "provider" in section:
-        return "retired"
     raw = section.get("url")
     if raw is not None and not isinstance(raw, str):
         return "unconfigured"

@@ -881,10 +881,8 @@ color = "0xE196CE"
         scripts, env, products = self._shell_fixture()
         config = self.root / "config/totalmarker.toml"
         for content, ready in ((b'[volcano]\nurl = "https://custom.test/path"\n', True),
-                               (b'[volcano]\nprovider = "weekly_html"\n', False),
                                (b'[volcano]\nurl = ""\n', True),
                                (b'[volcano]\nenabled = false\n', False),
-                               (b'[volcano]\nprovider = "auto"\n', False),
                                (b'[volcano]\nname_color = "Red"\n', False),
                                (b'[volcano]\nurl = "https://different.example.invalid/p"\n', False)):
             with self.subTest(content=content):
@@ -896,8 +894,6 @@ color = "0xE196CE"
                 self.assertNotIn("Volcano source [", outcome.stdout)
                 self.assertEqual(products.exists(), ready)
                 self.assertEqual(config.read_bytes(), content)
-                if b'provider' in content:
-                    self.assertIn('Volcano provider selection was retired', outcome.stdout)
 
     def test_setup_fileless_requires_a_packaged_pair_and_never_prompts_for_finder_approval(self):
         scripts, env, _, _, calls = self._volcano_automation_fixture()

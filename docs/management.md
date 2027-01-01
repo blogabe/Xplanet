@@ -105,7 +105,9 @@ TotalMarker uses the official Smithsonian/USGS GVP CAP feed under
 HTTPS CAP URL. Setup asks before a live refresh and before installing
 automation. Set `enabled = false` to disable refreshes and omit new volcano
 automation. Existing personal settings and registered jobs are preserved.
-The old provider-selection setting is removed. See
+Before updating, delete any `provider` line under `[volcano]` in
+`config/totalmarker.toml`; every command that loads it refuses the obsolete
+setting until it is removed. See
 [volcano sources](technical-notes.md#volcano-sources) for validation and
 cached-marker behavior.
 

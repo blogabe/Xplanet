@@ -1,10 +1,13 @@
 """CAP-only refresh behavior and removed provider setting."""
 from totalmarker.config import VolcanoOptions
 from totalmarker.errors import ConfigError
+from totalmarker.features.quake import run as run_quake
 from totalmarker.features.volcano import run, source_urls
 from totalmarker.http import Fetcher, Response
+from totalmarker.state import json_bytes
 from .support import Sandbox, ScriptedTransport
 from .test_volcano import NOW, cap_response, synthetic_info
+from .test_quake import feature, feed, response as quake_response
 
 
 CAP_URL = VolcanoOptions.url
@@ -46,6 +49,34 @@ class CapOnlyTests(Sandbox):
                 self.assertEqual(self.fs.read(settings.volcano.marker), markers)
                 if response.body and b"26 October" in response.body:
                     self.assertIn("older than", result.message)
+
+    def test_saved_html_provenance_does_not_stop_cap_or_other_products(self):
+        settings = self.toml_config('[volcano]\ncheck_interval_hours = 0\n'
+                                    '[quake]\ncheck_interval_minutes = 0\n')
+        first = self.run_with(settings, ScriptedTransport(cap_response(CAP)))
+        self.assertEqual(first.outcome, "changed")
+        marker = self.fs.read(settings.volcano.marker)
+        state = self.read_state(settings)
+        # A historic saved publication is not a live configuration choice.
+        state["products"]["volcano"].update(
+            provider="weekly_html", source_key="0" * 64, etag='"old-html"')
+        self.fs.write(settings.state, json_bytes(state))
+        q = ScriptedTransport(quake_response(feed(feature())))
+        quake = run_quake(self.fs, settings, fetcher=Fetcher(q), now=NOW + 1)
+        self.assertEqual(quake.outcome, "changed")
+        self.assertEqual(self.read_state(settings)["products"]["volcano"]["provider"],
+                         "weekly_html")
+        good = ScriptedTransport(cap_response(CAP, etag='"new-cap"'))
+        result = self.run_with(settings, good, NOW + 2)
+        self.assertEqual((result.outcome, result.provider), ("unchanged", "cap"))
+        self.assertEqual(self.fs.read(settings.volcano.marker), marker)
+        self.assertEqual([url for url, _ in good.calls], [CAP_URL])
+        self.assertNotIn("If-None-Match", good.calls[0][1])
+        self.assertEqual(self.read_state(settings)["products"]["volcano"]["provider"], "cap")
+        next_quake = ScriptedTransport(quake_response(
+            feed(feature("us2", mag=6.5), generated=(NOW + 2) * 1000)))
+        quake = run_quake(self.fs, settings, fetcher=Fetcher(next_quake), now=NOW + 3)
+        self.assertEqual(quake.outcome, "changed")
 
     def test_removed_provider_setting_refused_and_custom_cap_url_supported(self):
         for provider in ("auto", "cap", "weekly_html"):
