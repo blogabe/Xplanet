@@ -794,8 +794,10 @@ def _read_volcano(reader):
                                    "", detail)):
         raise ConfigError("VolcanoDetailList contains an unsupported placeholder")
     volcano_provider = reader.get("VolcanoProvider", "cap").lower()
-    if volcano_provider not in {"auto", "cap", "weekly_html"}:
-        raise ConfigError("VolcanoProvider must be auto, cap or weekly_html")
+    if volcano_provider == "weekly_html":
+        raise ConfigError('VolcanoProvider weekly_html was retired; use provider = "cap" and clear url for the official feed')
+    if volcano_provider not in {"auto", "cap"}:
+        raise ConfigError("VolcanoProvider must be cap (auto is a legacy alias)")
     volcano_enabled = reader.get("VolcanoEnabled", "On").lower()
     if volcano_enabled not in {"on", "off"}:
         raise ConfigError("VolcanoEnabled must be On or Off")
@@ -803,7 +805,7 @@ def _read_volcano(reader):
     if volcano_provider == "auto" and volcano_url != VolcanoOptions.url:
         raise ConfigError("A custom volcano URL requires provider = cap")
     return VolcanoOptions(
-        active=volcano_enabled == "on", provider=volcano_provider, url=volcano_url,
+        active=volcano_enabled == "on", provider="cap", url=volcano_url,
         marker=reader.get("VolcanoOutput") or VolcanoOptions.marker,
         journal=reader.get("VolcanoJournalFile") or VolcanoOptions.journal,
         interval=reader.number("VolcanoCheckIntervalSeconds", 82800),

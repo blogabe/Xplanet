@@ -1,85 +1,102 @@
-"""Automatic volcano selection, source-specific validators and last-good retention."""
+"""CAP-only behavior and safe retirement of the legacy HTML provider."""
+from dataclasses import replace
+
 from totalmarker.config import VolcanoOptions
 from totalmarker.errors import ConfigError
-from totalmarker.features.volcano import run, source_urls
+from totalmarker.features.volcano import _source_key, run, source_urls
 from totalmarker.http import Fetcher, Response
-from totalmarker.volcano_weekly import WEEKLY_URL
+from totalmarker.state import json_bytes
 from .support import Sandbox, ScriptedTransport
-from .test_volcano import cap_response, synthetic_info
-from .test_volcano_weekly import NOW, weekly_html
+from .test_volcano import NOW, cap_response, synthetic_info
 
 
 CAP_URL = VolcanoOptions.url
-CAP = synthetic_info(period="8 October-14 October 2026")
-WEEKLY = Response(200, {"content-type": "text/html", "etag": '"weekly"'}, weekly_html())
+CAP = synthetic_info()
 
 
-class AutomaticVolcanoTests(Sandbox):
+class RetiredVolcanoSourceTests(Sandbox):
     def auto(self):
         return self.toml_config('[volcano]\nprovider = "auto"\ncheck_interval_hours = 0\n')
 
     def run_with(self, settings, transport, now=NOW):
         return run(self.fs, settings, fetcher=Fetcher(transport), now=now)
 
-    def test_cap_success_does_not_contact_weekly(self):
+    def test_legacy_auto_uses_only_cap(self):
         settings = self.auto()
+        self.assertEqual(settings.volcano.provider, "cap")
         transport = ScriptedTransport(cap_response(CAP))
         result = self.run_with(settings, transport)
         self.assertEqual((result.outcome, result.provider), ("changed", "cap"))
         self.assertEqual([url for url, _ in transport.calls], [CAP_URL])
-        self.assertEqual(source_urls(settings.volcano), [CAP_URL, WEEKLY_URL])
+        self.assertEqual(source_urls(settings.volcano), [CAP_URL])
 
-    def test_fallback_checks_once_and_scopes_all_conditional_headers(self):
+    def test_access_or_content_failure_never_attempts_html(self):
         settings = self.auto()
-        first = ScriptedTransport(cap_response(CAP, etag='"cap"'))
-        self.assertEqual(self.run_with(settings, first).provider, "cap")
-        fallback = ScriptedTransport(Response(403, {}), WEEKLY)
-        result = self.run_with(settings, fallback, NOW + 1)
-        self.assertEqual((result.outcome, result.provider, result.report_period_end),
-                         ("changed", "weekly_html", "2026-10-14"))
-        self.assertIn("cap: Source returned HTTP 403", result.message)
-        self.assertEqual([url for url, _ in fallback.calls], [CAP_URL, WEEKLY_URL])
-        self.assertEqual(fallback.calls[0][1]["If-None-Match"], '"cap"')
-        self.assertNotIn("If-None-Match", fallback.calls[1][1])
-        recheck = ScriptedTransport(Response(503, {}), Response(304, {}))
-        self.assertEqual(self.run_with(settings, recheck, NOW + 2).outcome, "unchanged")
-        self.assertNotIn("If-None-Match", recheck.calls[0][1])
-        self.assertEqual(recheck.calls[1][1]["If-None-Match"], '"weekly"')
-        recovered = ScriptedTransport(cap_response(CAP, etag='"cap-new"'))
-        self.assertEqual(self.run_with(settings, recovered, NOW + 3).provider, "cap")
-        self.assertEqual(len(recovered.calls), 1)
-        self.assertNotIn("If-None-Match", recovered.calls[0][1])
-
-    def test_bad_primary_can_fall_back_but_older_or_broken_result_preserves_last_good(self):
-        settings = self.auto()
-        good = ScriptedTransport(cap_response(CAP))
+        good = ScriptedTransport(cap_response(CAP, etag='"cap"'))
         self.assertEqual(self.run_with(settings, good).outcome, "changed")
         markers = self.fs.read(settings.volcano.marker)
         for response in (
-            Response(503, {}),
-            Response(200, {"content-type": "text/html"}, weekly_html(period="1 October-7 October 2026")),
+            Response(401, {}), Response(403, {}), Response(429, {}),
+            Response(503, {}), cap_response(b"invalid XML"),
+            Response(200, {"content-type": "text/html"}, b"<html/>"),
+            cap_response(synthetic_info(period="26 October-1 November 2023")),
         ):
             with self.subTest(response=response.status):
-                transport = ScriptedTransport(cap_response(b"invalid XML"), response)
+                transport = ScriptedTransport(response)
                 result = self.run_with(settings, transport, NOW + 1)
                 self.assertEqual((result.outcome, result.successful_at), ("failed", NOW))
-                self.assertEqual([url for url, _ in transport.calls], [CAP_URL, WEEKLY_URL])
-                self.assertIn("cap:", result.message)
-                self.assertIn("weekly_html:", result.message)
+                self.assertEqual([url for url, _ in transport.calls], [CAP_URL])
+                self.assertEqual(transport.calls[0][1]["If-None-Match"], '"cap"')
                 self.assertEqual(self.fs.read(settings.volcano.marker), markers)
+                if response.body and b"26 October" in response.body:
+                    self.assertIn("older than", result.message)
 
-    def test_rate_limit_auth_and_pinned_sources_do_not_fall_back(self):
-        for provider, status, url in (
-            ("auto", 401, CAP_URL), ("auto", 429, CAP_URL),
-            ("cap", 403, CAP_URL), ("weekly_html", 403, WEEKLY_URL),
-        ):
-            with self.subTest(provider=provider, status=status):
-                settings = self.toml_config(f'[volcano]\nprovider = "{provider}"\n')
-                t = ScriptedTransport(Response(status, {"retry-after": "3600"}))
-                self.assertEqual(self.run_with(settings, t).outcome, "failed")
-                self.assertEqual([requested for requested, _ in t.calls], [url])
+    def test_legacy_auto_state_revalidates_without_losing_markers(self):
+        settings = self.auto()
+        self.run_with(settings, ScriptedTransport(cap_response(CAP, etag='"cap"')))
+        markers = self.fs.read(settings.volcano.marker)
+        state = self.read_state(settings)
+        record = state["products"]["volcano"]
+        record["source_key"] = _source_key(self.fs, replace(settings.volcano, provider="auto"))
+        self.fs.write(settings.state, json_bytes(state))
+        rejected = ScriptedTransport(Response(403, {}))
+        result = self.run_with(settings, rejected, NOW + 1)
+        self.assertEqual((result.outcome, result.successful_at), ("failed", NOW))
+        self.assertEqual([url for url, _ in rejected.calls], [CAP_URL])
+        self.assertNotIn("If-None-Match", rejected.calls[0][1])
+        self.assertEqual(self.fs.read(settings.volcano.marker), markers)
+        recover = ScriptedTransport(cap_response(CAP, etag='"new"'))
+        result = self.run_with(settings, recover, NOW + 2)
+        self.assertEqual((result.outcome, result.provider), ("unchanged", "cap"))
+        self.assertEqual(self.fs.read(settings.volcano.marker), markers)
 
-    def test_disabled_and_custom_url_modes(self):
+    def test_legacy_html_state_cannot_provide_cap_validators_or_cache(self):
+        settings = self.toml_config('[volcano]\nprovider = "cap"\ncheck_interval_hours = 24\n')
+        self.run_with(settings, ScriptedTransport(cap_response(CAP, etag='"cap"')))
+        markers = self.fs.read(settings.volcano.marker)
+        state = self.read_state(settings)
+        record = state["products"]["volcano"]
+        # Even a coincidentally matching source key cannot make this a CAP cache.
+        record.update(provider="weekly_html", etag='"html"', last_modified="Wed, 08 Nov 2023 00:00:00 GMT")
+        self.fs.write(settings.state, json_bytes(state))
+        failed = ScriptedTransport(Response(304, {}))
+        result = self.run_with(settings, failed, NOW + 1)
+        self.assertEqual((result.outcome, result.successful_at), ("failed", NOW))
+        self.assertEqual([url for url, _ in failed.calls], [CAP_URL])
+        self.assertNotIn("If-None-Match", failed.calls[0][1])
+        self.assertNotIn("If-Modified-Since", failed.calls[0][1])
+        self.assertEqual(self.fs.read(settings.volcano.marker), markers)
+        recovered = ScriptedTransport(cap_response(CAP, etag='"new"'))
+        result = self.run_with(settings, recovered, NOW + 2)
+        self.assertEqual((result.outcome, result.provider), ("unchanged", "cap"))
+        self.assertEqual(self.fs.read(settings.volcano.marker), markers)
+        self.assertEqual(self.read_state(settings)["products"]["volcano"]["provider"], "cap")
+
+    def test_explicit_html_refused_and_legacy_auto_is_compatible(self):
+        for text in ('[volcano]\nprovider = "weekly_html"\n',
+                     '[volcano]\nprovider = "weekly_html"\nenabled = false\n'):
+            with self.subTest(text=text), self.assertRaisesRegex(ConfigError, "weekly_html was retired"):
+                self.toml_config(text)
         settings = self.toml_config('[volcano]\nprovider = "auto"\nenabled = false\n')
         transport = ScriptedTransport()
         self.assertEqual(self.run_with(settings, transport).outcome, "disabled")

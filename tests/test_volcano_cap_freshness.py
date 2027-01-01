@@ -44,7 +44,7 @@ class CapFreshnessTests(Sandbox):
             b'<info>', b'<sent>2023-11-14T22:13:20Z</sent><info>')
         result, _ = self.invoke(settings, cap_response(stale), now=NOW + 1)
         self.assertEqual(result.outcome, 'failed')
-        self.assertIn('stale', result.message)
+        self.assertIn('CAP: GVP weekly reporting period is stale', result.message)
         self.assertEqual((result.installed_at, result.successful_at), (NOW, NOW))
         self.assertEqual(self.fs.read(settings.volcano.marker), marker)
         self.assertEqual(self.fs.file_stat(settings.volcano.marker).st_mtime_ns, mtime)
@@ -70,6 +70,26 @@ class CapFreshnessTests(Sandbox):
         self.assertIn(legacy_time(NOW).encode(), label)
         self.assertIn(b'color=Red', label)
 
+    def test_failed_cap_withdraws_expired_markers_only_after_retention_window(self):
+        settings = self.config('VolcanoCheckIntervalSeconds=0\n')
+        first, _ = self.invoke(settings, cap_response())
+        marker = self.fs.read(settings.volcano.marker)
+        limit = first.coverage_end_at + 14 * 86400 + 2 * settings.volcano.warning
+        kept, transport = self.invoke(settings, cap_response(status=403), now=limit)
+        self.assertEqual(kept.outcome, 'failed')
+        self.assertEqual(len(transport.calls), 1)
+        self.assertEqual(self.fs.read(settings.volcano.marker), marker)
+        self.assertEqual((kept.count, kept.successful_at), (2, NOW))
+        withdrawn, transport = self.invoke(settings, cap_response(), now=limit + 1)
+        self.assertEqual(withdrawn.outcome, 'failed')
+        self.assertEqual(len(transport.calls), 1)
+        self.assertIn('CAP: GVP weekly reporting period is stale', withdrawn.message)
+        self.assertIn('expired volcano markers withdrawn', withdrawn.message)
+        self.assertEqual((withdrawn.count, withdrawn.successful_at), (0, NOW))
+        self.assertNotIn(b'Yasur', self.fs.read(settings.volcano.marker))
+        self.assertNotIn(b'Shiveluch', self.fs.read(settings.volcano.marker))
+        self.assertIn(b'color=Red', self.fs.read(settings.labels))
+
     def test_missing_malformed_duplicate_and_conflicting_periods_retain_outputs(self):
         settings = self.config('VolcanoCheckIntervalSeconds=0\n')
         self.invoke(settings, cap_response())
@@ -91,7 +111,7 @@ class CapFreshnessTests(Sandbox):
                 self.assertEqual(result.successful_at, NOW)
                 self.assertEqual(self.fs.read(settings.volcano.marker), marker)
 
-    def test_cap_has_same_exact_utc_expiry_and_future_boundaries_as_html(self):
+    def test_cap_exact_utc_expiry_and_future_boundaries(self):
         cutoff = datetime(2023, 11, 9, tzinfo=timezone.utc).timestamp()
         for index, (now, expected) in enumerate([
                 (cutoff + 14 * 86400, 'changed'),

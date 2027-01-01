@@ -82,7 +82,7 @@ Refresh data (Python TotalMarker)
   clouds       Fetch the live cloud image
   quake        Fetch USGS earthquake GeoJSON
   storm        Fetch worldwide tropical-cyclone markers and tracks
-  volcano      Refresh markers from configured CAP or GVP weekly HTML
+  volcano      Refresh markers from the configured GVP CAP feed
   norad        Update optional, explicitly selected NORAD satellite files
   eclipse      Update optional NASA central eclipse markers and arcs
   aurora       Update NOAA aurora and select the night map, if configured

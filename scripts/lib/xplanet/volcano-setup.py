@@ -40,10 +40,16 @@ def source(data):
     if not isinstance(provider, str) or raw is not None and not isinstance(raw, str):
         return "unconfigured"
     provider = provider.lower()
+    if provider == "weekly_html":
+        return "retired"
     if provider == "auto":
         return "ready" if raw in (None, "", CAP) else "unconfigured"
+    if provider != "cap":
+        return "unconfigured"
     if not raw:
-        return "ready" if provider == "weekly_html" else "unconfigured"
+        # Explicit CAP selection uses the official URL when omitted. Styling
+        # alone in an older partial section does not opt into automation.
+        return "ready" if "provider" in section else "unconfigured"
     if any(ord(c) <= 32 or ord(c) == 127 for c in raw):
         return "unconfigured"
     url = urlsplit(raw)
@@ -52,11 +58,8 @@ def source(data):
             or url.password is not None or url.query or url.fragment):
         return "unconfigured"
     _ = url.port
-    if provider == "weekly_html":
+    if hostname != "invalid" and not hostname.endswith(".invalid"):
         return "ready"
-    if provider == "cap":
-        if hostname != "invalid" and not hostname.endswith(".invalid"):
-            return "ready"
     return "unconfigured"
 
 
