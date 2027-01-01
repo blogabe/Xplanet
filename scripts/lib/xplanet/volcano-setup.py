@@ -6,7 +6,6 @@ import tomllib
 from pathlib import Path
 from urllib.parse import urlsplit
 
-CAP = "https://volcano.si.edu/news/WeeklyVolcanoCAP.xml"
 MAX_CONFIG = 1024 * 1024
 
 
@@ -35,21 +34,15 @@ def source(data):
     enabled = section.get("enabled", True)
     if enabled is not True:
         return "unconfigured"
-    provider = section.get("provider", "cap")
-    raw = section.get("url")
-    if not isinstance(provider, str) or raw is not None and not isinstance(raw, str):
-        return "unconfigured"
-    provider = provider.lower()
-    if provider == "weekly_html":
+    if "provider" in section:
         return "retired"
-    if provider == "auto":
-        return "ready" if raw in (None, "", CAP) else "unconfigured"
-    if provider != "cap":
+    raw = section.get("url")
+    if raw is not None and not isinstance(raw, str):
         return "unconfigured"
     if not raw:
-        # Explicit CAP selection uses the official URL when omitted. Styling
-        # alone in an older partial section does not opt into automation.
-        return "ready" if "provider" in section else "unconfigured"
+        # The shipped configuration names an explicit blank URL for CAP.
+        # A styling-only partial section does not opt into automation.
+        return "ready" if "url" in section or section.get("enabled") is True else "unconfigured"
     if any(ord(c) <= 32 or ord(c) == 127 for c in raw):
         return "unconfigured"
     url = urlsplit(raw)

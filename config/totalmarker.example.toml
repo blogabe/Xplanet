@@ -121,7 +121,6 @@ track_enabled = true
 # Failed refreshes do not advance the last successful time. Verified
 # markers can be retained until the coverage and retention windows expire.
 enabled = true
-provider = "cap"
 url = ""
 # url = "https://volcano.si.edu/news/WeeklyVolcanoCAP.xml"
 output = "markers/volcano"

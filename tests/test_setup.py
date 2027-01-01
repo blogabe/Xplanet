@@ -18,7 +18,7 @@ from .support import (
     write_renderer)
 
 
-CAP_CONFIG = b'[volcano]\nprovider = "cap"\nurl = "https://volcano.si.edu/news/WeeklyVolcanoCAP.xml"\n'
+CAP_CONFIG = b'[volcano]\nurl = "https://volcano.si.edu/news/WeeklyVolcanoCAP.xml"\n'
 
 
 class SetupTests(Sandbox):
@@ -852,13 +852,13 @@ color = "0xE196CE"
         self.assertNotIn("Volcano source [", outcome.stdout)
         self.assertFalse(products.exists())
         self.assertFalse(calls.exists())
-        self.assertEqual(tomllib.loads(config.read_text())["volcano"]["provider"], "cap")
+        self.assertNotIn("provider", tomllib.loads(config.read_text())["volcano"])
         self.assertEqual(config.read_bytes(), (config.parent / "totalmarker.example.toml").read_bytes())
 
     def test_skipped_source_stays_skipped_and_preserves_existing_agent_on_pipe_rerun(self):
         scripts, env, products, home, calls = self._volcano_automation_fixture()
         config = self.root / "config/totalmarker.toml"
-        config.write_bytes(b'[volcano]\nprovider = "auto"\nenabled = false\n')
+        config.write_bytes(b'[volcano]\nenabled = false\n')
         self._setup_tty(scripts, env, "y\n\nn\nn\nn\ny\n")
         self.assertFalse(products.exists())
         self.assertNotIn("local.xplanet.volcano", calls.read_text())
@@ -882,9 +882,9 @@ color = "0xE196CE"
         config = self.root / "config/totalmarker.toml"
         for content, ready in ((b'[volcano]\nurl = "https://custom.test/path"\n', True),
                                (b'[volcano]\nprovider = "weekly_html"\n', False),
-                               (b'[volcano]\nprovider = "cap"\n', True),
-                               (b'[volcano]\nprovider = "auto"\nenabled = false\n', False),
-                               (b'[volcano]\nprovider = "auto"\n', True),
+                               (b'[volcano]\nurl = ""\n', True),
+                               (b'[volcano]\nenabled = false\n', False),
+                               (b'[volcano]\nprovider = "auto"\n', False),
                                (b'[volcano]\nname_color = "Red"\n', False),
                                (b'[volcano]\nurl = "https://different.example.invalid/p"\n', False)):
             with self.subTest(content=content):
@@ -896,8 +896,8 @@ color = "0xE196CE"
                 self.assertNotIn("Volcano source [", outcome.stdout)
                 self.assertEqual(products.exists(), ready)
                 self.assertEqual(config.read_bytes(), content)
-                if b'weekly_html' in content:
-                    self.assertIn('Weekly HTML was retired', outcome.stdout)
+                if b'provider' in content:
+                    self.assertIn('Volcano provider selection was retired', outcome.stdout)
 
     def test_setup_fileless_requires_a_packaged_pair_and_never_prompts_for_finder_approval(self):
         scripts, env, _, _, calls = self._volcano_automation_fixture()

@@ -728,7 +728,7 @@ offer_live_refreshes() {
     else
         print -- "Volcanoes disabled or source not configured; skipping its refresh and new automation."
         if [[ "$(volcano_status "$volcano_config")" == retired ]]; then
-            print -- 'Weekly HTML was retired; set [volcano] provider = "cap" and url = "" in config/totalmarker.toml.'
+            print -- 'Volcano provider selection was retired; remove [volcano] provider in config/totalmarker.toml. Leave url blank for the official CAP feed.'
         else
             print -- "To enable it later, configure CAP in config/totalmarker.toml and run setup again."
         fi

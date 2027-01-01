@@ -99,9 +99,7 @@ def _validate_volcano_state(volcano):
     )
     _validate_product_count(volcano, 1_000_000, 'Invalid volcano event count')
     provider = volcano.get("provider")
-    # Historical HTML state remains readable for last-good retention; it is
-    # never selected as an active provider by config or refresh.
-    if provider is not None and provider not in {"cap", "weekly_html"}:
+    if provider is not None and provider != "cap":
         raise StorageError("Invalid volcano provider state")
     period_start, period_end = volcano.get("report_period_start"), volcano.get("report_period_end")
     if (period_start is None) != (period_end is None):

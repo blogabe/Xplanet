@@ -118,7 +118,7 @@ def run(fs, settings, *, fetcher=None, now=None):
     options = settings.volcano
     if not options.enabled:
         return Result("disabled", "Volcanoes are disabled or have no source in config/totalmarker.toml",
-                      None, None, None, None, provider=options.provider)
+                      None, None, None, None)
     with fs.lock(settings.lock):
         now = time.time() if now is None else now
         recover_pending(fs, settings)
@@ -137,10 +137,7 @@ def run(fs, settings, *, fetcher=None, now=None):
         valid_existing = (existing_hash is not None
                           and existing_hash == record.get("marker_sha256"))
         key = _source_key(fs, options)
-        # Retain a verified historical HTML marker, but never use its HTTP
-        # validators or cache time as proof of a CAP response.
-        matching = (valid_existing and record.get("source_key") == key
-                    and record.get("provider") in {None, "cap"})
+        matching = valid_existing and record.get("source_key") == key
         elapsed = now - record.get("fetched_at", -1e20)
         cached = matching and 0 <= elapsed < options.interval
         outcome, message, marker = "unchanged", "Cached volcano markers retained", None
@@ -193,4 +190,4 @@ def run(fs, settings, *, fetcher=None, now=None):
                       record.get("successful_at"),
                       record.get("source_report_at"), record.get("count"),
                       record.get("coverage_end_at"), record.get("report_period_start"),
-                      record.get("report_period_end"), record.get("provider", options.provider))
+                      record.get("report_period_end"), "cap")

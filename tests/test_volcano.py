@@ -340,7 +340,7 @@ class VolcanoProviderTests(Sandbox):
 
     def test_explicitly_skipped_source_returns_disabled_without_fetching_or_writing(self):
         (self.root / "config.toml").write_text(
-            '[volcano]\nprovider = "cap"\nurl = "https://volcano.example.invalid/WeeklyVolcanoCAP.xml"\n')
+            '[volcano]\nurl = "https://volcano.example.invalid/WeeklyVolcanoCAP.xml"\n')
         settings = load(self.fs, "config.toml")
         marker = b"previous marker"
         self.fs.write(settings.volcano.marker, marker)

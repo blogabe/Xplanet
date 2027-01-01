@@ -100,16 +100,12 @@ other products unchanged unless you deliberately want to change them.
 
 ## Choose a volcano source
 
-New configurations use the official Smithsonian/USGS GVP CAP feed under
-`[volcano]` with `provider = "cap"` and `url = ""`. A custom HTTPS CAP URL is
-optional. Setup asks before a live refresh and before installing automation.
-
-The unreliable Weekly Report HTML fallback has been retired. An existing
-`provider = "auto"` with the official URL (or a blank URL) continues to use
-CAP. If you explicitly selected `weekly_html`, change to `provider = "cap"`
-and clear the URL; setup does not rewrite personal settings. Set
-`enabled = false` to disable refreshes and omit new volcano automation.
-Existing registered jobs are preserved. See
+TotalMarker uses the official Smithsonian/USGS GVP CAP feed under
+`[volcano]`. Leave `url = ""` for the official endpoint or supply a custom
+HTTPS CAP URL. Setup asks before a live refresh and before installing
+automation. Set `enabled = false` to disable refreshes and omit new volcano
+automation. Existing personal settings and registered jobs are preserved.
+The old provider-selection setting is removed. See
 [volcano sources](technical-notes.md#volcano-sources) for validation and
 cached-marker behavior.
 

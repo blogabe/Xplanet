@@ -348,23 +348,14 @@ not relocate an outstanding journal before recovery.
 
 TotalMarker uses the structured Smithsonian/USGS
 [Weekly Volcanic Activity Report CAP feed](https://volcano.si.edu/news/WeeklyVolcanoCAP.xml),
-not a live eruption feed. The shipped configuration selects `provider = "cap"`
-with a blank URL for the official endpoint. The former Weekly HTML fallback
-was retired after repeated access refusals; no alternate webpage is requested.
+not a live eruption feed. A blank URL selects the official endpoint; a custom
+HTTPS CAP URL is also supported. The unreliable HTML fallback is removed.
 
 HTTP validators belong only to a matching CAP response. An older official
-report cannot replace newer verified markers. If the source fails or is stale,
+report cannot replace newer verified markers. If CAP fails or is stale,
 existing markers and their last successful timestamp are retained until the
-normal coverage/retention windows expire. Logs identify the last accepted
-source and the reason for any failed refresh.
-
-An omitted provider or the legacy `auto` value with the official URL selects
-CAP; a custom HTTPS CAP URL requires `cap`. Explicit `weekly_html` settings are
-refused with migration guidance instead of silently changed. Historical
-HTML state remains readable so verified markers can be retained within their
-original expiry; the next CAP check cannot reuse HTML validators or cache
-freshness. Guided setup does not rewrite existing settings. An explicit
-`enabled = false` and the original unconfigured CAP placeholder skip requests.
+normal coverage and retention windows expire. Logs distinguish stale CAP
+coverage from access failure. Set `enabled = false` to skip requests.
 
 Unexpected TotalMarker failures retain the generic JSON error and exit status 2.
 Standard error additionally identifies the exception category and a project-relative
