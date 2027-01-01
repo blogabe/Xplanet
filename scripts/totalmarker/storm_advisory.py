@@ -51,7 +51,11 @@ INVEST = re.compile(r"\bINVEST\s+([0-9]{2}[A-Z])\b")
 # A bulletin can give a retired predecessor a mismatched basin suffix, but
 # only an explicit, same-area promotion can establish the new warning.
 FOREIGN_PREDECESSOR = re.compile(r"9[0-9][ABPSW]")
-CURRENT = re.compile(r"\b(?:IS NOW LOCATED NEAR|HAS PERSISTED NEAR)\s+"
+# A newly introduced invest may supply its first fix in the leading subject.
+# Do not accept bare LOCATED NEAR, or reuse a previous fix.
+CURRENT = re.compile(r"\b(?:IS NOW LOCATED NEAR|HAS PERSISTED NEAR|"
+                     r"THE\s+AREA\s+OF\s+CONVECTION\s+\(INVEST\s+[0-9]{2}[A-Z]\)"
+                     r"\s+LOCATED\s+NEAR)\s+"
                      r"([0-9]{1,2}(?:\.[0-9]+)?)([NS])\s+"
                      r"([0-9]{1,3}(?:\.[0-9]+)?)([EW])\b")
 DISSIPATED = re.compile(
@@ -221,7 +225,8 @@ def _issue_interval(text, kind, rss_issue):
 
 def _current_position(text):
     matches = list(CURRENT.finditer(text))
-    if len(matches) != 1:
+    if (len(matches) != 1
+            or (matches[0][0].startswith("THE") and matches[0].start() != 0)):
         raise FeedError("Storm JTWC invest lacks one explicit current position")
     lat, ns, lon, ew = matches[0].groups()
     lat = float(lat) * (-1 if ns == "S" else 1)
