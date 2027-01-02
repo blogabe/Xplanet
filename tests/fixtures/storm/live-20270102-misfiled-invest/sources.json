@@ -1,0 +1,62 @@
+{
+  "captured_at": "2027-01-02T15:10:05.343679+00:00",
+  "responses": [
+    {
+      "file": "nhc-current.json",
+      "url": "https://www.nhc.noaa.gov/CurrentStorms.json",
+      "bytes": 24,
+      "sha256": "faea5cf4718512d456018c5081c2b274d7709e4f7f69e4d0bb2556d0d33360d7",
+      "status": 200
+    },
+    {
+      "file": "jtwc-rss.xml",
+      "url": "https://www.metoc.navy.mil/jtwc/rss/jtwc.rss",
+      "bytes": 4323,
+      "sha256": "66a99510a97830e3a29c9f934ca261d4e5d4370f48d8e05485af58c7073b4f2c",
+      "status": 200
+    },
+    {
+      "file": "sh0927web.txt",
+      "url": "https://www.metoc.navy.mil/jtwc/products/sh0927web.txt",
+      "bytes": 6759,
+      "sha256": "a71ea14275a1689a3deef2384a3c3ae443bf00cfd44a1f394a2600a003a536b5",
+      "status": 200
+    },
+    {
+      "file": "abpwweb.txt",
+      "url": "https://www.metoc.navy.mil/jtwc/products/abpwweb.txt",
+      "bytes": 2354,
+      "sha256": "19ce784c0f3118f905f58c197f592955035f053329396529c6fb7f343ccdb395",
+      "status": 200
+    },
+    {
+      "file": "abioweb.txt",
+      "url": "https://www.metoc.navy.mil/jtwc/products/abioweb.txt",
+      "status": 200,
+      "bytes": 558,
+      "sha256": "f4c1448aae285157ee02f2e2b9e9073eb460da5eb9005b1a4dc2878e778df52a",
+      "provenance": "Fetched matching 01/1800Z ABIO from official source after capture"
+    },
+    {
+      "file": "sh0927.kmz",
+      "url": "https://www.metoc.navy.mil/jtwc/products/sh0927.kmz",
+      "status": 200,
+      "bytes": 26576,
+      "sha256": "0fbee43ad1693bc01dae74fb842d0cccee1b8da88461b474f6104e752ea3a70a",
+      "provenance": "Repacked only the byte-exact doc.kml from refetched complete KMZ, whose SHA-256 matched the original capture; unused logo and icon images omitted.",
+      "original_kmz_sha256": "348f43a2ba57b0eee19959b98915560c115c3ba59afd0384bfe420ceb6271b8a",
+      "doc_kml_sha256": "35ca0298b8a4ffecac5ed601022c8bbd280e16a838fbe08aa357b504a27dac20"
+    }
+  ],
+  "notes": [
+    "Four complete response bodies from natural rejection at 15:10 UTC; matching ABIO fetched later. Full refetched KMZ matched the original capture hash and passed replay; committed compact KMZ retains the exact doc.kml only, omitting unused images. NHC HTTP Date is supplied by the test because capture did not retain headers."
+  ],
+  "earlier_advisory": {
+    "file": "abpw-0900.txt",
+    "url": "https://www.metoc.navy.mil/jtwc/products/abpwweb.txt",
+    "captured_at": "2027-01-02T14:10:05Z",
+    "bytes": 2519,
+    "sha256": "2334e31a505f0953ac5a5fcb2e34abc63f207d8f9ca878e1cbed51764eb087be"
+  },
+  "truncated_kmz_sha256": "348f43a2ba57b0eee19959b98915560c115c3ba59afd0384bfe420ceb6271b8a"
+}

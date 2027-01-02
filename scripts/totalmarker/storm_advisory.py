@@ -334,6 +334,7 @@ def parse_advisory(raw, kind, *, rss_issue=None):
         raise FeedError("Storm JTWC advisory lacks both expected basin areas")
     result = []
     seen_invest_codes = set()
+    seen_invest_ids = set()
     for index, match in enumerate(area_matches):
         end = area_matches[index + 1].start() if index == 0 else len(text)
         body = text[match.end():end]
@@ -366,7 +367,6 @@ def parse_advisory(raw, kind, *, rss_issue=None):
         invests = []
         dissipated = []
         position_time = datetime.fromtimestamp(position_at, timezone.utc)
-        year = storm_season(position_time, basin)
         promoted_warnings = set()
         promotions = []
         if not disturbance_none:
@@ -385,7 +385,14 @@ def parse_advisory(raw, kind, *, rss_issue=None):
                 code = codes[0]
                 promoted = _promoted_warning(paragraph, code, index + 1,
                                              cyclone, warned_codes)
-                if code[-1] not in letters and (
+                # ABPW has published an active S invest in its northern
+                # disturbance section, east of ABIO's 135E boundary. Keep the
+                # stated suffix and the bulletin's section, not a false WP ID.
+                # This exception is only for a current, geographically southern
+                # invest; warning, promotion, and dissipation rules are unchanged.
+                misplaced_south = (kind == "abpw" and index == 0
+                                   and re.fullmatch(r"9[0-9]S", code) is not None)
+                if code[-1] not in letters and not misplaced_south and (
                         promoted is None or not FOREIGN_PREDECESSOR.fullmatch(code)):
                     raise FeedError("Storm JTWC disturbance lacks one basin-valid invest code")
                 if code in seen_invest_codes:
@@ -397,16 +404,22 @@ def parse_advisory(raw, kind, *, rss_issue=None):
                     promoted_warnings.add(promoted)
                     promotions.append((code, promoted))
                     continue
-                identity = basin + code[:2] + str(year)
+                invest_basin = "SH" if misplaced_south else basin
+                identity = invest_basin + code[:2] + str(storm_season(position_time, invest_basin))
                 if _dissipated(paragraph, code):
+                    if misplaced_south:
+                        raise FeedError("Storm JTWC disturbance lacks one basin-valid invest code")
                     dissipated.append(DissipatedInvest(identity, code))
                     continue
                 lat, lon = _current_position(paragraph)
+                if misplaced_south and not (lat < 0 and 135 <= lon <= 180):
+                    raise FeedError("Storm JTWC disturbance lacks one basin-valid invest code")
+                if identity in seen_invest_ids:
+                    raise FeedError("Storm JTWC advisory repeats an invest")
+                seen_invest_ids.add(identity)
                 invests.append(Storm(identity, "Invest " + code, "DEP",
                                      TrackPoint(position_at, lat, lon), None, (), None, (),
                                      "not_issued"))
-        if len({storm.id for storm in invests}) != len(invests):
-            raise FeedError("Storm JTWC advisory repeats an invest")
         result.append(AdvisoryArea(area_name, group, cyclone_none, warned_codes,
                                    tuple(invests), tuple(promotions), final_codes,
                                    tuple(dissipated), disturbance_none))

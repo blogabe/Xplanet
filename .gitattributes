@@ -48,3 +48,9 @@ tests/fixtures/storm/live-20261224-dissipated/abpwweb.txt -text -whitespace
 
 # Preserve the captured JTWC initial-position advisory byte for byte.
 tests/fixtures/storm/live-20270101-initial-position/abpwweb.txt -text -whitespace
+
+# Preserve the captured misfiled-invest packet byte for byte.
+tests/fixtures/storm/live-20270102-misfiled-invest/*.txt -text -whitespace
+tests/fixtures/storm/live-20270102-misfiled-invest/*.xml -text -whitespace
+tests/fixtures/storm/live-20270102-misfiled-invest/nhc-current.json -text
+tests/fixtures/storm/live-20270102-misfiled-invest/*.kmz -text

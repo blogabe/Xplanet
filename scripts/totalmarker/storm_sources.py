@@ -765,6 +765,11 @@ def _collect_jtwc(get, now, jtwc_response):
                 advisory_codes.add(code)
             final_codes.update(area.final_codes)
         advisory_invests.extend(AdvisoryInvest(invest, kind.upper()) for invest in advisory.invests)
+    # The publication heading is not necessarily the active invest's basin.
+    # In particular, an S invest misfiled in ABPW must prevent an otherwise
+    # empty ABIO section from clearing residual formation alerts for that suffix.
+    for invest in advisory_invests:
+        advisory_all_clear.pop(invest.storm.name[-1], None)
     storms.extend(_reconcile_jtwc(warning_codes, advisory_codes, final_codes,
                                   formation_alerts, advisory_invests, advisory_promotions,
                                   advisory_dissipations, advisory_all_clear))
