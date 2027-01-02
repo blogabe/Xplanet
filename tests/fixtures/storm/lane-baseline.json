@@ -1,0 +1,529 @@
+{
+  "reference_commit": "170e1f4a10b873532663829dd51c477eea1bfb01",
+  "description": "Expected storm identities, coordinates, position clocks and validity from the prior merged parser. Full storm object digests include observed and forecast tracks and wind. Two packets use explicitly identified fixture or synthetic track stand-ins, not live history.",
+  "bulletins": [
+    {
+      "file": "jtwc-abio-20261019-1230.txt",
+      "sha256": "5166677217dc05b43ccadf83658b172bca4d215ee5693823bafae75f3bed10d6",
+      "kind": "abio",
+      "issued_at": 1792413000.0,
+      "valid_until_at": 1792432800.0,
+      "invests": [
+        [
+          "SH932027",
+          3.2,
+          57.1,
+          1792413000.0
+        ]
+      ]
+    },
+    {
+      "file": "jtwc-abio-20261019.txt",
+      "sha256": "a0134008acf5f7b01224fadb1518e1842358cd17d4b267d85b51a65a78723911",
+      "kind": "abio",
+      "issued_at": 1792378800.0,
+      "valid_until_at": 1792432800.0,
+      "invests": [
+        [
+          "IO962026",
+          4.0,
+          57.0,
+          1792378800.0
+        ],
+        [
+          "SH932027",
+          3.2,
+          57.1,
+          1792378800.0
+        ]
+      ]
+    },
+    {
+      "file": "jtwc-abpw-20261019.txt",
+      "sha256": "5599f58e3b5525b6bd85cb4267ae1c35db0dc4c51647efd695f027288db40216",
+      "kind": "abpw",
+      "issued_at": 1792400400.0,
+      "valid_until_at": 1792476000.0,
+      "invests": []
+    },
+    {
+      "file": "jtwc-abpw-20261026-2230.txt",
+      "sha256": "510e0b6e8b3c4b765c852725a3efafd3936f5a49ad79da4f61e9ef472d6f7395",
+      "kind": "abpw",
+      "issued_at": 1793053800.0,
+      "valid_until_at": 1793080800.0,
+      "invests": []
+    },
+    {
+      "file": "live-20261020/jtwc-abio-advisory.txt",
+      "sha256": "751358897f609e943b7fe158244ca229b5d71faf310892a008f42c04f8e4fc42",
+      "kind": "abio",
+      "issued_at": 1792440000.0,
+      "valid_until_at": 1792519200.0,
+      "invests": [
+        [
+          "SH932027",
+          -3.9,
+          55.5,
+          1792440000.0
+        ]
+      ]
+    },
+    {
+      "file": "live-20261020/jtwc-abpw-advisory.txt",
+      "sha256": "85aa1d6381db373231b8e49992e88b98a59dcd824c82665d5445ae6f319941ed",
+      "kind": "abpw",
+      "issued_at": 1792476000.0,
+      "valid_until_at": 1792562400.0,
+      "invests": []
+    },
+    {
+      "file": "live-20261020-interval-wrap/jtwc-abio-advisory.txt",
+      "sha256": "09ea4f03e19c7b4f4f822fafa16884d183bc5fed546d6cd4b2748c2f73ee10e1",
+      "kind": "abio",
+      "issued_at": 1792519200.0,
+      "valid_until_at": 1792605600.0,
+      "invests": []
+    },
+    {
+      "file": "live-20261020-promotion/jtwc-abio-advisory.txt",
+      "sha256": "5822e9b8d1f90a953346a83bfacbdfd5327325fea3547e743d49b7203487e6eb",
+      "kind": "abio",
+      "issued_at": 1792485000.0,
+      "valid_until_at": 1792519200.0,
+      "invests": []
+    },
+    {
+      "file": "live-20261020-promotion/jtwc-abpw-advisory.txt",
+      "sha256": "85aa1d6381db373231b8e49992e88b98a59dcd824c82665d5445ae6f319941ed",
+      "kind": "abpw",
+      "issued_at": 1792476000.0,
+      "valid_until_at": 1792562400.0,
+      "invests": []
+    },
+    {
+      "file": "live-20261021-indian-wrap/jtwc-abio-advisory.txt",
+      "sha256": "d404c2f3343989eae52544359222d528e1f4144704d5ec8c585725d2351b2cf5",
+      "kind": "abio",
+      "issued_at": 1792605600.0,
+      "valid_until_at": 1792692000.0,
+      "invests": []
+    },
+    {
+      "file": "live-20261105-slash-reissue/jtwc-abio-advisory.txt",
+      "sha256": "27cbd8b03d138ac420a367a30d8b8f9277f784135f20c3543aff485a362ac17e",
+      "kind": "abio",
+      "issued_at": 1793901600.0,
+      "valid_until_at": 1793988000.0,
+      "invests": [
+        [
+          "SH942027",
+          -10.9,
+          58.2,
+          1793901600.0
+        ]
+      ]
+    },
+    {
+      "file": "live-20261106-final-warning/jtwc-abio.txt",
+      "sha256": "27cbd8b03d138ac420a367a30d8b8f9277f784135f20c3543aff485a362ac17e",
+      "kind": "abio",
+      "issued_at": 1793901600.0,
+      "valid_until_at": 1793988000.0,
+      "invests": [
+        [
+          "SH942027",
+          -10.9,
+          58.2,
+          1793901600.0
+        ]
+      ]
+    },
+    {
+      "file": "live-20261106-final-warning/jtwc-abpw.txt",
+      "sha256": "5de30bad0d840ca9af8fd6c546781d110c04f31c94472536352b586650d48734",
+      "kind": "abpw",
+      "issued_at": 1793944800.0,
+      "valid_until_at": 1794031200.0,
+      "invests": [
+        [
+          "WP992026",
+          16.8,
+          150.6,
+          1793944800.0
+        ]
+      ]
+    },
+    {
+      "file": "live-20261113-no-warnings/jtwc-abio.txt",
+      "sha256": "c65648e0b44ce59a43d2ddd6d3d4f6fd66da4ae48684202536da9e04bfe4050d",
+      "kind": "abio",
+      "issued_at": 1794528000.0,
+      "valid_until_at": 1794592800.0,
+      "invests": [
+        [
+          "IO922026",
+          8.3,
+          87.6,
+          1794528000.0
+        ]
+      ]
+    },
+    {
+      "file": "live-20261113-no-warnings/jtwc-abpw.txt",
+      "sha256": "6b1fb3fb948e9c3878271ba4e4df3f4b8eb6e19a3df3a32cba777a5657051e26",
+      "kind": "abpw",
+      "issued_at": 1794484800.0,
+      "valid_until_at": 1794571200.0,
+      "invests": [
+        [
+          "SH952027",
+          -7.4,
+          -159.6,
+          1794484800.0
+        ]
+      ]
+    },
+    {
+      "file": "live-20261114-corrected/abio.txt",
+      "sha256": "fe4dfbaf1b0203af83c05bb393c20f1f67fc0956fb0696465e74f3e5bfc5f44f",
+      "kind": "abio",
+      "issued_at": 1794592800.0,
+      "valid_until_at": 1794679200.0,
+      "invests": [
+        [
+          "IO922026",
+          6.5,
+          87.9,
+          1794592800.0
+        ],
+        [
+          "SH962027",
+          -2.1,
+          86.7,
+          1794592800.0
+        ]
+      ]
+    },
+    {
+      "file": "live-20261114-corrected/abpw.txt",
+      "sha256": "1e4df9463a6c5227c50305b351ffb186f683a1b02c247b6966dfc9ada09e6a18",
+      "kind": "abpw",
+      "issued_at": 1794661200.0,
+      "valid_until_at": 1794722400.0,
+      "invests": [
+        [
+          "SH952027",
+          -9.2,
+          -157.1,
+          1794661200.0
+        ]
+      ]
+    },
+    {
+      "file": "live-20261118-tcfa/abioweb.txt",
+      "sha256": "478d0534a487e41c0d9332efd9b49268b65823f90cc96073e94b26ecc9150f2f",
+      "kind": "abio",
+      "issued_at": 1794938400.0,
+      "valid_until_at": 1795024800.0,
+      "invests": [
+        [
+          "SH962027",
+          -5.6,
+          90.2,
+          1794938400.0
+        ]
+      ]
+    },
+    {
+      "file": "live-20261118-tcfa/abpwweb.txt",
+      "sha256": "f1b92cb5fceaeb4587017a5149a0eb23c1264d89e39eb20e2aea2f3af5efdc77",
+      "kind": "abpw",
+      "issued_at": 1794895200.0,
+      "valid_until_at": 1794981600.0,
+      "invests": []
+    },
+    {
+      "file": "live-20261119-cancellation/abioweb.txt",
+      "sha256": "43b9fe4483d803d7ab27d87dc7acf108ee782d76e8de1f2c2f4c36ef40cf9351",
+      "kind": "abio",
+      "issued_at": 1795024800.0,
+      "valid_until_at": 1795111200.0,
+      "invests": [
+        [
+          "SH962027",
+          -5.6,
+          90.2,
+          1795024800.0
+        ]
+      ]
+    },
+    {
+      "file": "live-20261124-early-reissue/abpw.txt",
+      "sha256": "e5c6c4393694bb2d3ce853b7acbc10e33caed9872da79d55e6d674ec8500a494",
+      "kind": "abpw",
+      "issued_at": 1795435200.0,
+      "valid_until_at": 1795500000.0,
+      "invests": []
+    },
+    {
+      "file": "live-20261125-wrapped-basin/abioweb.txt",
+      "sha256": "abdac3a35238a5c825fd29f44781c0415d48de96c6fdf68a91812b11cfc229d3",
+      "kind": "abio",
+      "issued_at": 1795629600.0,
+      "valid_until_at": 1795716000.0,
+      "invests": [
+        [
+          "SH972027",
+          -8.7,
+          68.6,
+          1795629600.0
+        ],
+        [
+          "SH982027",
+          -11.0,
+          78.0,
+          1795629600.0
+        ]
+      ]
+    },
+    {
+      "file": "live-20261206-corrected-tcfa/abioweb.txt",
+      "sha256": "a8395f62921144b018c0384985b743b4671898b24e05d77dad6f8ff122a898fd",
+      "kind": "abio",
+      "issued_at": 1796522400.0,
+      "valid_until_at": 1796580000.0,
+      "invests": [
+        [
+          "IO932026",
+          5.0,
+          84.0,
+          1796522400.0
+        ]
+      ]
+    },
+    {
+      "file": "live-20261206-corrected-tcfa/abpwweb.txt",
+      "sha256": "4ea6f7ef67309a8c16703ab53e31cd1c87ebb378875f4d754b35bf3323d173bf",
+      "kind": "abpw",
+      "issued_at": 1796536800.0,
+      "valid_until_at": 1796623200.0,
+      "invests": [
+        [
+          "WP922026",
+          13.2,
+          111.6,
+          1796536800.0
+        ]
+      ]
+    },
+    {
+      "file": "live-20261208-mislabeled-predecessor/abioweb.txt",
+      "sha256": "4a55406dbd10f7cdbebcb98686d50df1df27ef28ed73735025824ecaa42ea725",
+      "kind": "abio",
+      "issued_at": 1796720400.0,
+      "valid_until_at": 1796752800.0,
+      "invests": []
+    },
+    {
+      "file": "live-20261208-mislabeled-predecessor/abpwweb.txt",
+      "sha256": "768a957929e933a00cf8c69609c7be6066e7584ff5f845e92cdb92bbef9b74d3",
+      "kind": "abpw",
+      "issued_at": 1796742000.0,
+      "valid_until_at": 1796796000.0,
+      "invests": [
+        [
+          "SH922027",
+          -9.2,
+          172.3,
+          1796742000.0
+        ]
+      ]
+    },
+    {
+      "file": "live-20261220-en-dash/abpwweb.txt",
+      "sha256": "6bd5b5ff1fda21229ba6e568f41d51bb562a4eb74659a311798999b30fb6fb29",
+      "kind": "abpw",
+      "issued_at": 1797796800.0,
+      "valid_until_at": 1797832800.0,
+      "invests": [
+        [
+          "SH072027",
+          -10.8,
+          -161.4,
+          1797796800.0
+        ],
+        [
+          "SH942027",
+          -9.2,
+          -149.6,
+          1797796800.0
+        ]
+      ]
+    },
+    {
+      "file": "live-20261224-dissipated/abpwweb.txt",
+      "sha256": "0070f6e801e8fe1b0e0cb83c186a4e8771773bcc4286e2c21a124b93b0fe6275",
+      "kind": "abpw",
+      "issued_at": 1798070400.0,
+      "valid_until_at": 1798092000.0,
+      "invests": []
+    },
+    {
+      "file": "live-20270101-initial-position/abpwweb.txt",
+      "sha256": "669b4d0c555bf25d2f9cd252da6e2cf6d835841443eafb7b28953ad73a417784",
+      "kind": "abpw",
+      "issued_at": 1798783200.0,
+      "valid_until_at": 1798869600.0,
+      "invests": [
+        [
+          "SH992027",
+          -8.9,
+          155.4,
+          1798783200.0
+        ]
+      ]
+    },
+    {
+      "file": "live-20270102-misfiled-invest/abioweb.txt",
+      "sha256": "f4c1448aae285157ee02f2e2b9e9073eb460da5eb9005b1a4dc2878e778df52a",
+      "kind": "abio",
+      "issued_at": 1798826400.0,
+      "valid_until_at": 1798912800.0,
+      "invests": []
+    },
+    {
+      "file": "live-20270102-misfiled-invest/abpw-0900.txt",
+      "sha256": "2334e31a505f0953ac5a5fcb2e34abc63f207d8f9ca878e1cbed51764eb087be",
+      "kind": "abpw",
+      "issued_at": 1798880400.0,
+      "valid_until_at": 1798956000.0,
+      "invests": [
+        [
+          "SH972027",
+          -12.4,
+          138.0,
+          1798880400.0
+        ],
+        [
+          "SH992027",
+          -11.5,
+          152.7,
+          1798880400.0
+        ]
+      ]
+    },
+    {
+      "file": "live-20270102-misfiled-invest/abpwweb.txt",
+      "sha256": "19ce784c0f3118f905f58c197f592955035f053329396529c6fb7f343ccdb395",
+      "kind": "abpw",
+      "issued_at": 1798902000.0,
+      "valid_until_at": 1798956000.0,
+      "invests": [
+        [
+          "SH972027",
+          -12.7,
+          138.1,
+          1798902000.0
+        ]
+      ]
+    }
+  ],
+  "packets": [
+    {
+      "folder": "live-20261020",
+      "at": "2026-10-20T06:05:00+00:00",
+      "qualification": "mapped fixture (not exact complete packet)",
+      "storm_ids": [
+        "EP212026",
+        "SH932027",
+        "WP292026"
+      ],
+      "storm_sha256": "ad522555157336bf72a7d42e4e6dd2628a081710436689c7a9440c51a8d61f4e"
+    },
+    {
+      "folder": "live-20261020-promotion",
+      "at": "2026-10-20T16:05:00+00:00",
+      "qualification": "captured full warning tracks",
+      "storm_ids": [
+        "SH022027",
+        "WP292026"
+      ],
+      "storm_sha256": "b5a5086e98f5ade5a5f9d59b65fd213262b7e403334078d461a47ca210ae1594"
+    },
+    {
+      "folder": "live-20261208-mislabeled-predecessor",
+      "at": "2026-12-08T16:10:00+00:00",
+      "qualification": "synthetic KMZ tracks (real warning and advisory text)",
+      "storm_ids": [
+        "IO062026",
+        "SH052027",
+        "SH922027"
+      ],
+      "storm_sha256": "b7e46e5801a2f4c64cdac9ba2be8dfc6db53058ad39cf532aa581d3b1aba683f"
+    },
+    {
+      "folder": "live-20261106-final-warning",
+      "at": "2026-11-06T06:57:00+00:00",
+      "qualification": "captured packet",
+      "storm_ids": [
+        "SH942027",
+        "WP992026"
+      ],
+      "storm_sha256": "7c1b64cfdcb639af7bf597889fc7f4dab3458bf8909fee6c0f8ac9b1261bdb23"
+    },
+    {
+      "folder": "live-20261113-no-warnings",
+      "at": "2026-11-13T04:09:00+00:00",
+      "qualification": "captured packet",
+      "storm_ids": [
+        "IO922026",
+        "SH952027"
+      ],
+      "storm_sha256": "ebe7bcacd6a12c713aa28de53dc75fa73ff1e9e2abd57b96c3fbe7f24d614b3c"
+    },
+    {
+      "folder": "live-20261114-corrected",
+      "at": "2026-11-14T16:48:32+00:00",
+      "qualification": "captured packet",
+      "storm_ids": [
+        "IO922026",
+        "SH952027",
+        "SH962027"
+      ],
+      "storm_sha256": "a0488f8e39ddc3b393a9004085620dd78c9d30b9f19fab16db4874fdf75a4a04"
+    },
+    {
+      "folder": "live-20261118-tcfa",
+      "at": "2026-11-18T04:00:00+00:00",
+      "qualification": "captured packet",
+      "storm_ids": [
+        "IO052026",
+        "SH042027",
+        "SH962027"
+      ],
+      "storm_sha256": "b98fa9020c5a453deed773d39a12bcaf64d7af42bcf1855035a336f63979c40d"
+    },
+    {
+      "folder": "live-20261206-corrected-tcfa",
+      "at": "2026-12-06T08:18:00+00:00",
+      "qualification": "captured packet",
+      "storm_ids": [
+        "IO932026",
+        "SH052027",
+        "WP922026"
+      ],
+      "storm_sha256": "8de362f48a768bb6bfb9925fab0b29698fc06a8b3f7becbed579a3957afe818c"
+    },
+    {
+      "folder": "live-20270102-misfiled-invest",
+      "at": "2027-01-02T15:10:00+00:00",
+      "qualification": "captured packet",
+      "storm_ids": [
+        "SH092027",
+        "SH972027"
+      ],
+      "storm_sha256": "da0ab845824a86b7298f146d82b68e41101c65aa40c0f57d758b1983b17d2335"
+    }
+  ]
+}

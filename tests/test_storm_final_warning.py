@@ -1,77 +1,38 @@
-"""Final-warning retirement using independently downloaded official responses."""
+"""A real final warning may leave RSS, but ambiguous absence is degraded."""
 from datetime import datetime, timezone
-import hashlib
 from pathlib import Path
 
-from totalmarker.errors import FeedError
 from totalmarker.features.storm import run
-from totalmarker.storm_advisory import parse_advisory
 from totalmarker.storm_sources import collect_snapshot
+from totalmarker.storm_advisory import parse_advisory
 from .support import Sandbox
-from .support_storm import ReceiptPacket, MappedFetcher, NOW
+from .support_storm import ReceiptPacket, JTWC
 
-FIXTURE = Path(__file__).parent / 'fixtures/storm/live-20261106-final-warning'
-AT = datetime(2026, 11, 6, 6, 57, tzinfo=timezone.utc).timestamp()
+FIXTURE=Path(__file__).parent/"fixtures/storm/live-20261106-final-warning"
+AT=datetime(2026,11,6,6,57,tzinfo=timezone.utc).timestamp()
 
 
 class FinalWarningTests(Sandbox):
-    def test_public_packet_integrity_and_retired_warning(self):
-        packet = ReceiptPacket(FIXTURE)
+    def test_explicit_final_warning_can_be_absent_from_rss(self):
+        packet=ReceiptPacket(FIXTURE)
         packet.assert_integrity(self)
-        advisory = parse_advisory((FIXTURE / 'jtwc-abpw.txt').read_bytes(), 'abpw')
-        self.assertEqual(advisory.areas[0].warned_codes, ('30W',))
-        self.assertEqual(advisory.areas[0].final_codes, ('30W',))
-        result = collect_snapshot(packet, now=AT)
-        self.assertEqual([s.id for s in result.storms], ['WP992026', 'SH942027'])
+        a=parse_advisory(packet.payloads[JTWC+"abpwweb.txt"],"abpw",now=AT)
+        self.assertEqual(a.listed,{"WP30"})
+        self.assertEqual(a.final,{"WP30"})
+        s=collect_snapshot(packet,now=AT)
+        self.assertEqual({row.id for row in s.storms},{"WP992026","SH942027"})
+        self.assertEqual(s.gaps,())
 
-    def test_missing_active_warning_still_rejected(self):
-        packet = ReceiptPacket(FIXTURE)
-        url = next(u for u in packet.payloads if u.endswith('abpwweb.txt'))
-        packet.payloads[url] = packet.payloads[url].replace(b'FINAL WARNING', b'WARNING').replace(
-            b'FINAL \r\nWARNING', b'WARNING')
-        with self.assertRaisesRegex(FeedError, 'warnings disagree'):
-            collect_snapshot(packet, now=AT)
-
-    def test_final_reference_must_be_unique_and_explicit(self):
-        original = (FIXTURE / 'jtwc-abpw.txt').read_bytes()
-        mutations = (
-            original.replace(b'NARR/REF A IS', b'NARR/REF C IS'),
-            original.replace(b'REF/A/MSG/', b'REF/C/MSG/'),
-            original.replace(b'NARR/', b'REF/A/MSG/DUPLICATE//\r\nNARR/'),
-            original.replace(b'30W (IN-FA)', b'30W (IN-FA) AND TROPICAL STORM 31W'),
-        )
-        for body in mutations:
-            with self.subTest(body=hashlib.sha256(body).hexdigest()):
-                with self.assertRaisesRegex(FeedError, 'final warning reference is ambiguous'):
-                    parse_advisory(body, 'abpw')
-
-    def test_one_final_reference_cannot_retire_two_storms(self):
-        body = (FIXTURE / 'jtwc-abpw.txt').read_bytes().replace(
-            b'(2) NO OTHER TROPICAL CYCLONES.',
-            b'(2) TROPICAL STORM 31W. SEE REF A (WTPN31 PGTW 050900) '
-            b'FOR THE FINAL WARNING ON THIS SYSTEM.')
-        with self.assertRaisesRegex(FeedError, 'final warning reference is ambiguous'):
-            parse_advisory(body, 'abpw')
-
-    def test_final_warning_may_still_have_active_rss_product(self):
-        packet = MappedFetcher()
-        abpw = next(body for url, body in packet.payloads.items() if url.endswith('abpwweb.txt'))
-        self.assertEqual(parse_advisory(abpw, 'abpw').areas[1].final_codes, ('01P',))
-        result = collect_snapshot(packet, now=NOW)
-        self.assertIn('SH012027', [storm.id for storm in result.storms])
-
-    def test_final_warning_does_not_bypass_source_expiry(self):
-        with self.assertRaises(FeedError):
-            collect_snapshot(ReceiptPacket(FIXTURE), now=AT + 48 * 3600)
-
-    def test_rejected_transition_preserves_last_good_publication(self):
-        settings = self.config('StormCheckIntervalSeconds=0\n')
-        self.assertEqual(run(self.fs, settings, fetcher=ReceiptPacket(FIXTURE), now=AT).outcome, 'changed')
-        previous = {p: self.fs.read(p) for p in (settings.storm.marker, settings.storm.arc)}
-        bad = ReceiptPacket(FIXTURE)
-        url = next(u for u in bad.payloads if u.endswith('abpwweb.txt'))
-        bad.payloads[url] = bad.payloads[url].replace(b'NARR/REF A IS', b'NARR/REF C IS')
-        failed = run(self.fs, settings, fetcher=bad, now=AT + 1)
-        self.assertEqual(failed.outcome, 'failed')
-        for path, body in previous.items():
-            self.assertEqual(self.fs.read(path), body)
+    def test_ambiguous_final_warning_leaves_invests_visible_and_red(self):
+        for substitute in (b"WARNING",b"UNKNOWN WARNING"):
+            with self.subTest(substitute=substitute):
+                packet=ReceiptPacket(FIXTURE)
+                uri=JTWC+"abpwweb.txt"
+                packet.payloads[uri]=packet.payloads[uri].replace(b"FINAL WARNING",substitute).replace(b"FINAL \r\nWARNING",substitute)
+                result=collect_snapshot(packet,now=AT)
+                self.assertEqual({s.id for s in result.storms},{"WP992026","SH942027"})
+                self.assertTrue(result.gaps)
+                settings=self.config("StormCheckIntervalSeconds=0\n")
+                published=run(self.fs,settings,fetcher=packet,now=AT)
+                self.assertEqual((published.outcome,published.count),("failed",2))
+                self.assertIn(b"color=Red",self.fs.read(settings.labels))

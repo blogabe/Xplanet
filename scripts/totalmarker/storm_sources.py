@@ -4,9 +4,7 @@ NHC supplies AL/EP/CP current positions plus ATCF best and official forecasts.
 JTWC RSS discovers WP/Indian/Southern warning text and KMZ best-track history.
 Each agency must prove its own coverage before contributing to the layer.
 """
-from collections import defaultdict
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 import gzip
@@ -21,7 +19,7 @@ import xml.etree.ElementTree as ET
 
 from .errors import FeedError
 from .xmlsafe import parse as parse_xml
-from .storm_advisory import AREAS, DissipatedInvest, parse_advisory, reissue_matches_rss
+from .storm_advisory import parse_advisory
 from .storm_time import nearest_report_time, storm_season
 from .storm_model import (ForecastPoint, Storm, StormSnapshot, TrackPoint,
                           validate_snapshot)
@@ -30,9 +28,10 @@ NHC_INDEX = "https://www.nhc.noaa.gov/CurrentStorms.json"
 JTWC_RSS = "https://www.metoc.navy.mil/jtwc/rss/jtwc.rss"
 JTWC_RSS2_NAMESPACE = "http://backend.userland.com/rss2"
 NHC_ATCF = "https://ftp.nhc.noaa.gov/atcf/"
-JTWC_ADVISORIES = {"abpw": "abpwweb.txt", "abio": "abioweb.txt"}
+JTWC_ADVISORY = "https://www.metoc.navy.mil/jtwc/products/{}web.txt"
 PROVIDER_GROUPS = {"nhc": frozenset({"nhc"}),
-                   "jtwc": frozenset({"jtwc_west", "jtwc_indian", "jtwc_south"})}
+                   "jtwc": frozenset({"jtwc_west", "jtwc_indian", "jtwc_south"}),
+                   "invests": frozenset({"jtwc_abpw", "jtwc_abio"})}
 REQUIRED_GROUPS = frozenset().union(*PROVIDER_GROUPS.values())
 NHC_ID = re.compile(r"^(AL|EP|CP)([0-9]{2})(20[0-9]{2})$")
 JTWC_FILE = re.compile(r"^(wp|io|sh)([0-9]{2})([0-9]{2})web\.txt$")
@@ -166,29 +165,18 @@ class JtwcProduct:
 class _Anchors(HTMLParser):
     def __init__(self):
         super().__init__()
-        self.urls = []
         self.links = []
+        self.text = []
         self._href = None
         self._label = []
-        self.entries = []
-        self._item_urls = None
-        self._item_text = None
 
     def handle_starttag(self, tag, attrs):
-        if tag == "li":
-            self._item_urls, self._item_text = [], []
         if tag == "a":
-            href = dict(attrs).get("href")
-            if href:
-                self.urls.append(href)
-                self._href = href
-                self._label = []
-                if self._item_urls is not None:
-                    self._item_urls.append(href)
+            self._href = dict(attrs).get("href")
+            self._label = []
 
     def handle_data(self, data):
-        if self._item_text is not None:
-            self._item_text.append(data)
+        self.text.append(data)
         if self._href is not None:
             self._label.append(data)
 
@@ -197,9 +185,6 @@ class _Anchors(HTMLParser):
             self.links.append((self._href, "".join(self._label).strip()))
             self._href = None
             self._label = []
-        if tag == "li" and self._item_text is not None:
-            self.entries.append((tuple(self._item_urls), " ".join(self._item_text)))
-            self._item_urls, self._item_text = None, None
 
 
 def _jtwc_url(url):
@@ -209,8 +194,9 @@ def _jtwc_url(url):
     except ValueError:
         raise FeedError("Storm RSS linked an invalid JTWC product URL") from None
     if (parsed.scheme != "https" or parsed.hostname != "www.metoc.navy.mil"
-            or port is not None or parsed.query or parsed.fragment
-            or not parsed.path.startswith("/jtwc/products/")):
+            or port is not None or parsed.username is not None or parsed.password is not None
+            or parsed.query or parsed.fragment
+            or not re.fullmatch(r"/jtwc/products/[A-Za-z0-9_.-]+", parsed.path)):
         raise FeedError("Storm RSS linked outside official JTWC products")
     return parsed.path.rsplit("/", 1)[-1]
 
@@ -242,32 +228,8 @@ def parse_jtwc_rss(body):
         "There are no active tropical warnings in the Northwest Pacific/North Indian "
         "Ocean, Central/Eastern Pacific, or Southern Hemisphere at this time.")
     items = {}
-    advisories = None
     for item in root.findall("./channel/item", namespaces):
         title = item.findtext("title", "", namespaces).strip()
-        if title == "Current Significant Tropical Weather Advisories":
-            if advisories is not None:
-                raise FeedError("Storm JTWC RSS duplicates significant advisories")
-            description = item.findtext("description", namespaces=namespaces)
-            if description is None:
-                raise FeedError("Storm JTWC RSS lacks significant advisory links")
-            anchors = _Anchors()
-            anchors.feed(description)
-            found = {}
-            for url in anchors.urls:
-                filename = _jtwc_url(url)
-                for kind, expected in JTWC_ADVISORIES.items():
-                    if filename == expected:
-                        if kind in found:
-                            raise FeedError("Storm JTWC RSS duplicates an advisory link")
-                        entries = [text for urls, text in anchors.entries if url in urls]
-                        stamps = (re.findall(r"\b(Reissued|Issued)\s+at\s+([0-9]{2}/[0-9]{4}Z)\b",
-                                             entries[0], flags=re.I) if len(entries) == 1 else [])
-                        found[kind] = (url, stamps[0] if len(stamps) == 1 else None)
-            if set(found) != set(JTWC_ADVISORIES):
-                raise FeedError("Storm JTWC RSS lacks both significant advisories")
-            advisories = found
-            continue
         if " ".join(title.split()) == worldwide_empty_title:
             if items:
                 raise FeedError("Storm JTWC RSS duplicates a coverage category")
@@ -291,7 +253,15 @@ def parse_jtwc_rss(body):
         product_links = {}
         for url, label in links.links:
             name = _jtwc_url(url)
-            if name.endswith("web.txt") or name.endswith(".kmz"):
+            # Do not silently lose a warning when the filename or the human
+            # text of its link changes. Known graphics/data links are not
+            # warning text or forecast track products.
+            warning_text = bool(re.search(r"(?:warning|tcfa).*text", label, re.I))
+            auxiliary = ((label == "Prognostic Reasoning" and re.fullmatch(r"(?:wp|io|sh)[0-9]{4}prog\.txt", name))
+                         or (label == "Satellite Fix Bulletin" and re.fullmatch(r"(?:wp|io|sh)[0-9]{4}fix\.txt", name)))
+            if auxiliary:
+                continue
+            if name.endswith(".txt") or name.endswith(".kmz") or warning_text:
                 if name in product_links:
                     raise FeedError("Storm JTWC RSS repeats a product link")
                 product_links[name] = (url, label)
@@ -299,6 +269,11 @@ def parse_jtwc_rss(body):
         for filename, (url, label) in product_links.items():
             match = JTWC_FILE.fullmatch(filename)
             if not match:
+                if filename.endswith(".txt") or re.search(r"(?:warning|tcfa).*text", label, re.I):
+                    raise FeedError("Storm JTWC RSS has an unfamiliar product link")
+                if re.fullmatch(r"(?:wp|io|sh)[0-9]{4}\.kmz", filename) and (
+                        filename[:-4] + "web.txt" not in product_links):
+                    raise FeedError("Storm JTWC RSS contains a track without a recognized product")
                 continue
             prefix, number, year = match.groups()
             if (category == "north" and prefix not in {"wp", "io"}
@@ -308,9 +283,15 @@ def parse_jtwc_rss(body):
             kmz_name = basename + ".kmz"
             if label == "TC Warning Text":
                 kind = "warning"
+                if not 0 < int(number) < 90:
+                    raise FeedError("Storm JTWC RSS warning has an invalid cyclone number")
                 if kmz_name not in product_links:
                     raise FeedError("Storm JTWC RSS warning lacks a KMZ track")
             elif label == "TCFA Text":
+                # An explicitly labeled alert is not a numbered warning;
+                # JTWC can reuse a numbered identity for a dissipated cyclone.
+                if int(number) == 0:
+                    raise FeedError("Storm JTWC RSS formation alert has an invalid invest number")
                 kind = "formation_alert"
             else:
                 raise FeedError("Storm JTWC RSS product type is ambiguous")
@@ -321,19 +302,17 @@ def parse_jtwc_rss(body):
                                         group, kind))
         # A category with no warning link must say so explicitly. Unrecognized
         # templating or a partly published RSS item cannot erase last-good data.
-        if not products and not re.search(r"\b(?:no active|none active|no current)\b",
-                                          description, flags=re.I):
+        empty_text = " ".join(" ".join(links.text).lower().split()).removesuffix(".")
+        if not products and not re.search(r"\bno (?:active|current) tropical\b", empty_text):
             raise FeedError("Storm JTWC RSS does not confirm an empty region")
         items[category] = (date, products)
     if set(items) != {"north", "south"}:
         raise FeedError("Storm JTWC RSS lacks worldwide coverage categories")
-    if advisories is None:
-        raise FeedError("Storm JTWC RSS lacks significant advisories")
     north_at, north = items["north"]
     south_at, south = items["south"]
     return (tuple(north + south),
             {"jtwc_west": north_at, "jtwc_indian": north_at,
-             "jtwc_south": south_at}, advisories)
+             "jtwc_south": south_at})
 
 
 def _warning_coordinate(text):
@@ -348,62 +327,6 @@ def _warning_coordinate(text):
 def _jtwc_code_matches(identity, code):
     return (code[:2] == identity[2:4]
             and code[-1] in {"WP": "W", "IO": "AB", "SH": "PS"}.get(identity[:2], ""))
-
-
-def parse_jtwc_formation_alert(body, identity, rss_at):
-    """Validate an active TCFA; cancellation is a distinct product state."""
-    current, code, cancelled = _parse_jtwc_formation_product(body, identity, rss_at)
-    if cancelled:
-        raise FeedError("Storm JTWC formation alert is cancelled")
-    return current, code
-
-
-def _parse_jtwc_formation_product(body, identity, rss_at):
-    """Validate active/cancelled TCFA identity and fix, never publish it directly."""
-    try:
-        lines = body.decode("ascii").splitlines()
-    except UnicodeError:
-        raise FeedError("Storm JTWC formation alert is not ASCII") from None
-    if len(lines) > 5000:
-        raise FeedError("Storm JTWC formation alert has too many lines")
-    subjects = [line for line in lines if line.startswith("SUBJ/")]
-    if len(subjects) != 1:
-        raise FeedError("Storm JTWC formation alert lacks one subject")
-    subject = re.fullmatch(r"SUBJ/TROPICAL CYCLONE FORMATION ALERT[ \t]*"
-                           r"\(INVEST ([0-9]{2}[A-Z])\)(?: (CANCELLATION|REISSUED|CORRECTED))?//", subjects[0])
-    if not subject or not _jtwc_code_matches(identity, subject[1]):
-        raise FeedError("Storm JTWC formation alert identity disagrees with RSS")
-    # REISSUED remains active and must corroborate against the advisory.
-    cancelled = subject[2] == "CANCELLATION"
-    cancellation_cue = bool(re.search(r"\bTHIS CANCELS REF A\b", "\n".join(lines)))
-    if cancelled != cancellation_cue:
-        raise FeedError("Storm JTWC formation alert cancellation is ambiguous")
-    if set(re.findall(r"\bINVEST\s+([0-9]{2}[A-Z])\b", "\n".join(lines))) != {subject[1]}:
-        raise FeedError("Storm JTWC formation alert repeats a different invest")
-    header = re.fullmatch(r"WT[A-Z]{2}[0-9]{2}\s+PGTW\s+([0-9]{6})( COR)?", lines[0]) if lines else None
-    if not header:
-        raise FeedError("Storm JTWC formation alert lacks a dated header")
-    if (subject[2] == "CORRECTED") != bool(header[2]):
-        raise FeedError("Storm JTWC formation alert correction disagrees with header")
-    day, hour, minute = map(int, (header[1][:2], header[1][2:4], header[1][4:]))
-    observed = nearest_report_time(day, hour, minute, rss_at)
-    if observed is None:
-        raise FeedError("Storm JTWC formation alert date is invalid")
-    if abs(observed.timestamp() - rss_at) > 48 * 3600:
-        raise FeedError("Storm JTWC formation alert date disagrees with RSS")
-    season = storm_season(observed, identity[:2])
-    if int(identity[-4:]) != season:
-        raise FeedError("Storm JTWC formation alert season disagrees with RSS")
-    current = list(re.finditer(r"\bIS\s+NOW\s+LOCATED\s+NEAR\s+" + POSITION.pattern,
-                              "\n".join(lines)))
-    if len(current) != 1:
-        raise FeedError("Storm JTWC formation alert lacks one current position")
-    lat, ns, lon, ew = current[0].groups()
-    latitude = float(lat) * (-1 if ns == "S" else 1)
-    longitude = float(lon) * (-1 if ew == "W" else 1)
-    if not -90 <= latitude <= 90 or not -180 <= longitude <= 180:
-        raise FeedError("Storm JTWC formation alert position is out of range")
-    return TrackPoint(observed.timestamp(), latitude, longitude), subject[1], cancelled
 
 
 def parse_jtwc_warning(body, identity, rss_at):
@@ -530,119 +453,6 @@ def _fresh(at, now, max_age, label):
         raise FeedError("Storm " + label + " is stale or future-dated")
 
 
-def _fresh_advisory(advisory, now, kind):
-    # Bound both stamps so the early-header window cannot add clock skew.
-    if max(advisory.issued_at, advisory.issue_at) > now + 3600:
-        raise FeedError("Storm JTWC " + kind.upper() + " advisory is future-dated")
-    if now > advisory.valid_until_at:
-        raise FeedError("Storm JTWC " + kind.upper() + " advisory is stale")
-
-
-@dataclass(frozen=True)
-class FormationAlert:
-    fix: TrackPoint
-    code: str
-    cancelled: bool
-
-
-@dataclass(frozen=True)
-class AdvisoryDissipation:
-    invest: DissipatedInvest
-    at: float
-    bulletin: str
-
-
-@dataclass(frozen=True)
-class AdvisoryInvest:
-    storm: Storm
-    bulletin: str
-
-
-def _reconcile_jtwc(
-    warning_codes: set[str],
-    advisory_codes: set[str],
-    final_codes: set[str],
-    formation_alerts: Mapping[str, FormationAlert],
-    advisory_invests: Sequence[AdvisoryInvest],
-    advisory_promotions: Mapping[str, str],
-    advisory_dissipations: Sequence[AdvisoryDissipation],
-    advisory_all_clear: Mapping[str, float],
-) -> tuple[Storm, ...]:
-    """Cross-check parsed products without fetching, timing, or publication."""
-    # Active advisories still require warning products. Explicit final warnings
-    # may remain in a bulletin after RSS retires them, or briefly remain listed.
-    if (advisory_codes - final_codes) - warning_codes or warning_codes - advisory_codes:
-        raise FeedError("Storm JTWC warnings disagree with significant advisories")
-    # A promotion can refer to a predecessor with a mismatched basin suffix,
-    # but that same identifier cannot also describe an active or dissipated
-    # system in the current worldwide snapshot.
-    current_or_dissipated = warning_codes | {
-        invest.storm.name.removeprefix("Invest ") for invest in advisory_invests
-    } | {dissipation.invest.code for dissipation in advisory_dissipations}
-    if current_or_dissipated.intersection(advisory_promotions):
-        raise FeedError("Storm JTWC promoted invest also listed as active or dissipated")
-    invests_by_id: dict[str, list[AdvisoryInvest]] = defaultdict(list)
-    for invest in advisory_invests:
-        invests_by_id[invest.storm.id].append(invest)
-    dissipations_by_id: dict[str, list[AdvisoryDissipation]] = defaultdict(list)
-    for dissipation in advisory_dissipations:
-        dissipations_by_id[dissipation.invest.identity].append(dissipation)
-    for identity, formation in formation_alerts.items():
-        alert, code, cancelled = formation.fix, formation.code, formation.cancelled
-        matching = invests_by_id.get(identity, ())
-        dissipations = dissipations_by_id.get(identity, ())
-        # Cancellation alone cannot erase an invest, create a track, or override
-        # its fix. Only a fresh bulletin can corroborate a stand-down.
-        product_name = "formation alert cancellation" if cancelled else "formation alert"
-        disagreement = f"Storm JTWC {product_name} disagrees with significant advisories: {identity} ({code}) "
-        if matching and dissipations:
-            raise FeedError(disagreement + "matches both active and dissipated advisory invests")
-        if not matching:
-            promoted = advisory_promotions.get(code)
-            if promoted is not None:
-                # Retain fail-closed behavior until a captured source sequence
-                # establishes when a residual alert can safely be superseded.
-                raise FeedError(disagreement + f"still listed after promotion to {promoted}")
-            if not dissipations:
-                # Only an explicit, newer all-clear for this suffix can retire
-                # a residual cancellation. Missing rows are not all-clear.
-                cleared_at = advisory_all_clear.get(code[-1])
-                if cancelled and cleared_at is not None and cleared_at > alert.at:
-                    continue
-                raise FeedError(disagreement + "has no active advisory invest")
-            if len(dissipations) != 1 or dissipations[0].invest.code != code:
-                raise FeedError(disagreement + "has ambiguous advisory dissipation")
-            if not cancelled:
-                raise FeedError(disagreement + "dissipated but its formation alert is active")
-            stand_down = dissipations[0]
-            if stand_down.at < alert.at:
-                raise FeedError(disagreement + f"is newer than {stand_down.bulletin} advisory dissipation")
-            # The advisory gives a *previous* location, not a current fix.
-            continue
-        if len(matching) != 1:
-            raise FeedError(disagreement + "matches multiple advisory invests")
-        if matching[0].storm.name != "Invest " + code:
-            raise FeedError(disagreement + "has a different advisory invest code")
-        current = matching[0].storm.current
-        # A newer advisory can update the observed fix; no position is inferred
-        # between the alert and advisory. Same-time observations must agree.
-        if current.at < alert.at:
-            alert_time = datetime.fromtimestamp(alert.at, timezone.utc).isoformat()
-            advisory_time = datetime.fromtimestamp(current.at, timezone.utc).isoformat()
-            kind = matching[0].bulletin
-            raise FeedError(disagreement + f"is newer than {kind} advisory fix "
-                            f"({alert_time} > {advisory_time})")
-        if (current.at == alert.at and
-                (current.lat, current.lon) != (alert.lat, alert.lon)):
-            raise FeedError(disagreement + "has a conflicting same-time position")
-    # Without a formation product, the same contradiction is still ambiguous.
-    if invests_by_id.keys() & dissipations_by_id.keys():
-        raise FeedError("Storm JTWC identity matches both active and dissipated advisory invests")
-    if any(len(entries) != 1 for entries in dissipations_by_id.values()):
-        raise FeedError("Storm JTWC advisories have ambiguous advisory dissipation")
-    return tuple(invest.storm for invest in advisory_invests)
-
-
 def _bound_get(fetcher, timeout, max_bytes):
     def get(url, limit=max_bytes):
         response = fetcher.fetch(url, timeout=timeout, max_bytes=limit)
@@ -703,86 +513,61 @@ def _collect_nhc(get, now, nhc_response, index):
     return validate_snapshot(snapshot, required_groups=PROVIDER_GROUPS["nhc"])
 
 
-def _collect_jtwc(get, now, jtwc_response):
-    discovered, source_times, advisory_urls = parse_jtwc_rss(jtwc_response.body)
+def _collect_jtwc(get, now):
+    """Only numbered warnings belong to the RSS lane."""
+    products, source_times = parse_jtwc_rss(get(JTWC_RSS, 2 * 1024 * 1024).body)
     rss_times = source_times.copy()
     deadlines = []
-    for group, at in source_times.items():
+    for group, at in rss_times.items():
         _fresh(at, now, 12 * 3600, group + " RSS")
         deadlines.append(at + 12 * 3600)
-    storms = []
-    warning_codes = set()
-    formation_alerts: dict[str, FormationAlert] = {}
-    for product in discovered:
+    storms, codes = [], set()
+    for product in products:
         if product.kind == "formation_alert":
-            current, code, cancelled = _parse_jtwc_formation_product(
-                get(product.warning_url).body, product.identity,
-                rss_times[product.group])
-            if product.identity in formation_alerts or code in warning_codes:
-                raise FeedError("Storm JTWC formation alerts repeat a storm")
-            _fresh(current.at, now, 30 * 3600, "JTWC formation alert")
-            formation_alerts[product.identity] = FormationAlert(current, code, cancelled)
-            deadlines.append(current.at + 30 * 3600)
-            source_times[product.group] = min(source_times[product.group], current.at)
-            continue
-        if product.identity in formation_alerts:
-            raise FeedError("Storm JTWC formation alert and warning repeat a storm")
-        current, name, wind, forecast, warning_code = parse_jtwc_warning(
+            continue  # A known alert link is coverage, never a requested product.
+        current, name, wind, forecast, code = parse_jtwc_warning(
             get(product.warning_url).body, product.identity, rss_times[product.group])
-        if warning_code in warning_codes:
+        if code in codes:
             raise FeedError("Storm JTWC warnings repeat a storm code")
-        warning_codes.add(warning_code)
+        codes.add(code)
         _fresh(current.at, now, 30 * 3600, "JTWC warning")
         deadlines.append(current.at + 30 * 3600)
         history = parse_jtwc_kmz(get(product.kmz_url).body, current, product.identity, name)
-        storms.append(Storm(product.identity, name,
-                            "DEP" if name.upper().startswith("INVEST") else "STO",
-                            current, wind, history, current, forecast, "issued"))
+        storms.append(Storm(product.identity, name, "STO", current, wind, history,
+                            current, forecast, "issued"))
         source_times[product.group] = min(source_times[product.group], current.at)
-    advisory_codes = set()
-    final_codes = set()
-    advisory_invests: list[AdvisoryInvest] = []
-    advisory_promotions = {}
-    advisory_dissipations = []
-    advisory_all_clear: dict[str, float] = {}
-    for kind, (url, rss_issue) in advisory_urls.items():
-        advisory = parse_advisory(get(url, 256 * 1024).body, kind, rss_issue=rss_issue)
-        if (advisory.issued_at != advisory.issue_at
-                and not reissue_matches_rss(advisory.issued_at, rss_issue)):
-            raise FeedError("Storm JTWC " + kind.upper() + " reissue disagrees with RSS")
-        _fresh_advisory(advisory, now, kind)
-        deadlines.append(advisory.valid_until_at)
-        for area, (_, suffixes, _, _) in zip(advisory.areas, AREAS[kind], strict=True):
-            if (area.cyclone_none and area.disturbance_none
-                    and max(advisory.issued_at, advisory.issue_at) <= now):
-                for suffix in suffixes:
-                    advisory_all_clear[suffix] = advisory.position_at
-            for old_code, warning in area.promotions:
-                if old_code in advisory_promotions:
-                    raise FeedError("Storm JTWC advisories repeat a promoted invest code")
-                advisory_promotions[old_code] = warning
-            advisory_dissipations.extend(AdvisoryDissipation(invest, advisory.position_at, kind.upper())
-                                         for invest in area.dissipated)
-            source_times[area.group] = min(source_times[area.group], advisory.position_at)
-            for code in area.warned_codes:
-                if code in advisory_codes:
-                    raise FeedError("Storm JTWC advisories repeat a warning code")
-                advisory_codes.add(code)
-            final_codes.update(area.final_codes)
-        advisory_invests.extend(AdvisoryInvest(invest, kind.upper()) for invest in advisory.invests)
-    # The publication heading is not necessarily an invest's basin.
-    # An active or explicitly dissipated S invest in ABPW prevents an
-    # otherwise empty ABIO section from supplying an S-wide all-clear.
-    for invest in advisory_invests:
-        advisory_all_clear.pop(invest.storm.name[-1], None)
-    for dissipation in advisory_dissipations:
-        advisory_all_clear.pop(dissipation.invest.code[-1], None)
-    storms.extend(_reconcile_jtwc(warning_codes, advisory_codes, final_codes,
-                                  formation_alerts, advisory_invests, advisory_promotions,
-                                  advisory_dissipations, advisory_all_clear))
     snapshot = StormSnapshot(tuple(storms), tuple(sorted(source_times.items())), True,
                              min(deadlines))
     return validate_snapshot(snapshot, required_groups=PROVIDER_GROUPS["jtwc"])
+
+
+def _collect_invests(get, now):
+    """Both fixed bulletins must be readable before replacing an invest lane."""
+    by_kind = {kind: parse_advisory(get(JTWC_ADVISORY.format(kind), 256 * 1024).body,
+                                   kind, now=now) for kind in ("abpw", "abio")}
+    abpw, abio = by_kind.values()
+    conflicts = abpw.identities & abio.identities
+    gaps = tuple(g for advisory in by_kind.values() for g in advisory.gaps)
+    gaps += tuple((identity, "advisories disagree about this invest", "")
+                  for identity in sorted(conflicts))
+    snapshot = StormSnapshot(
+        tuple(storm for advisory in by_kind.values() for storm in advisory.invests
+              if storm.id not in conflicts),
+        tuple(("jtwc_" + kind, advisory.issued_at) for kind, advisory in by_kind.items()),
+        True, min(a.valid_until_at for a in by_kind.values()),
+        gaps=gaps, listed=abpw.listed | abio.listed, final=abpw.final | abio.final)
+    return validate_snapshot(snapshot, required_groups=PROVIDER_GROUPS["invests"])
+
+
+def cyclone_gaps(warnings, invests):
+    active = {storm.id[:4] for storm in warnings.storms}
+    overlap = {storm.id for storm in warnings.storms} & {storm.id for storm in invests.storms}
+    return (tuple((code, "listed in bulletin but not warning feed", "")
+                  for code in sorted(invests.listed - invests.final - active))
+            + tuple((code, "warning not listed in significant bulletin", "")
+                    for code in sorted(active - invests.listed))
+            + tuple((identity, "numbered warning takes precedence over invest", "")
+                    for identity in sorted(overlap)))
 
 
 def collect_provider(provider, fetcher, *, now, timeout=30, max_bytes=16 * 1024 * 1024):
@@ -790,20 +575,29 @@ def collect_provider(provider, fetcher, *, now, timeout=30, max_bytes=16 * 1024 
     if provider == "nhc":
         return _collect_nhc(get, now, *_read_nhc(get))
     if provider == "jtwc":
-        return _collect_jtwc(get, now, get(JTWC_RSS, 2 * 1024 * 1024))
+        return _collect_jtwc(get, now)
+    if provider == "invests":
+        return _collect_invests(get, now)
     raise ValueError("Unknown storm provider")
 
 
 def collect_snapshot(fetcher, *, now, timeout=30, max_bytes=16 * 1024 * 1024):
-    """Require proof of complete worldwide coverage for a first publication."""
-    get = _bound_get(fetcher, timeout, max_bytes)
-    nhc = _read_nhc(get)
-    jtwc = get(JTWC_RSS, 2 * 1024 * 1024)
-    providers = (
-        ("nhc", _collect_nhc(get, now, *nhc)),
-        ("jtwc", _collect_jtwc(get, now, jtwc)),
-    )
-    snapshot = StormSnapshot(tuple(storm for _, snap in providers for storm in snap.storms),
-        tuple(sorted(entry for _, snap in providers for entry in snap.source_times)),
-        True, min(snap.valid_until_at for _, snap in providers), providers)
+    """Collect a worldwide fixture/diagnostic snapshot, preserving gaps.
+
+    Publication uses independent lanes so a failed request cannot stop the
+    other two. Callers that require the complete packet can use this helper.
+    """
+    providers = tuple((name, collect_provider(name, fetcher, now=now, timeout=timeout,
+                      max_bytes=max_bytes)) for name in PROVIDER_GROUPS)
+    parts = dict(providers)
+    overlap = {s.id for s in parts["jtwc"].storms} & {s.id for s in parts["invests"].storms}
+    gaps = parts["invests"].gaps + cyclone_gaps(parts["jtwc"], parts["invests"])
+    if overlap:
+        parts["invests"] = replace(parts["invests"], storms=tuple(
+            s for s in parts["invests"].storms if s.id not in overlap))
+        providers = tuple(parts.items())
+    snapshot = StormSnapshot(tuple(s for _, p in providers for s in p.storms),
+                             tuple(sorted(t for _, p in providers for t in p.source_times)),
+                             True, min(p.valid_until_at for _, p in providers), providers,
+                             gaps=gaps)
     return validate_snapshot(snapshot, required_groups=REQUIRED_GROUPS)

@@ -17,7 +17,7 @@ from totalmarker.labels import (
 )
 from totalmarker.state import json_bytes
 from totalmarker.storm_model import Storm, StormSnapshot, TrackPoint
-from totalmarker.storm_sources import REQUIRED_GROUPS
+from totalmarker.storm_sources import REQUIRED_GROUPS, PROVIDER_GROUPS
 from .support import Sandbox, ScriptedTransport, jpeg
 
 NOW = 1_700_000_000
@@ -312,11 +312,20 @@ class SharedLabelRefreshTests(Sandbox):
                     results["marker_before_quake"] = self.fs.read(settings.storm.marker)
                     results["arc_before_quake"] = self.fs.read(settings.storm.arc)
 
-        def paused_snapshot(*_args, **_kwargs):
+        def paused_snapshot(provider, *_args, **_kwargs):
             storm_holding.set()  # storm.run holds the real RootFS lock here.
             if not release_storm.wait(5):
                 raise AssertionError("Storm was not released")
-            return snapshot
+            # The original fixture has one synthetic storm; only the
+            # corresponding lane owns it. Preserve the real lock test.
+            storms = tuple(storm for storm in snapshot.storms
+                           if (provider == "nhc") == (storm.id[:2] in {"AL","EP","CP"})
+                           and provider != "invests")
+            return StormSnapshot(storms, tuple((g, storm_at) for g in PROVIDER_GROUPS[provider]),
+                                 True, storm_at+3600,
+                                 listed=frozenset(s.id[:4] for s in snapshot.storms
+                                                  if s.id[:2] not in {"AL","EP","CP"})
+                                 if provider=="invests" else frozenset())
 
         def clock():
             if threading.current_thread().name == "waiting-quake":
@@ -346,7 +355,7 @@ class SharedLabelRefreshTests(Sandbox):
                                         name="waiting-quake", daemon=True)
         self.fs.lock = watched_lock
         with (patch("totalmarker.features.quake.time.time", side_effect=clock),
-              patch("totalmarker.features.storm.collect_snapshot",
+              patch("totalmarker.features.storm.collect_provider",
                     side_effect=paused_snapshot)):
             try:
                 storm_thread.start()

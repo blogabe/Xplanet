@@ -18,7 +18,7 @@ from .meteor_model import EDITIONS as METEOR_EDITIONS
 from .paths import RootFS
 from .quake_geojson import feed_freshness, feed_max_age
 from .state import load_state
-from .storm_sources import JTWC_RSS, NHC_INDEX
+from .storm_sources import JTWC_ADVISORY, JTWC_RSS, NHC_INDEX
 
 def _probe_aurora(fs, settings, **kwargs):
     return SimpleNamespace(**aurora.run(fs, settings, overlay_only=True, **kwargs))
@@ -31,7 +31,7 @@ RUNNERS = {'clouds': clouds.run, 'quake': quake.run, 'storm': storm.run,
 def _sources(settings):
     sources = {
         'clouds': [settings.url], 'quake': [settings.quake.url],
-        'storm': [NHC_INDEX, JTWC_RSS],
+        'storm': [NHC_INDEX, JTWC_RSS, JTWC_ADVISORY.format('abpw'), JTWC_ADVISORY.format('abio')],
         'volcano': volcano.source_urls(settings.volcano),
         'norad': [norad.CELESTRAK.format(id=number) for number in settings.norad.catalog_ids]
                  + [norad.CELESTRAK_GROUP.format(source=group.source)
@@ -178,7 +178,7 @@ def _freshness(product, record, settings, now):
         cutoff = record.get('source_valid_until_at')
         if cutoff is not None and now > cutoff:
             return 'stale'
-        if cutoff is not None and not record.get('provider_failures'):
+        if cutoff is not None and not record.get('provider_failures') and not record.get('invest_failure'):
             return 'current'
     # Other products expose their own source times below. Do not invent a new
     # feed-age policy: successful parsing alone does not prove current coverage.

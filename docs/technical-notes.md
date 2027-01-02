@@ -15,35 +15,55 @@ and volcano intervals leave a small margin below their launchd periods so
 minor start-time jitter does not skip a whole cycle. Existing personal intervals
 are preserved; strict interval comparisons are unchanged.
 
-Storm data combines NHC Atlantic/East/Central Pacific coverage with JTWC Northwest Pacific, North Indian, and Southern Hemisphere coverage. JTWC significant-weather advisories also supply invest positions; an invest without an issued forecast gets no invented forecast arc. A JTWC `REISSUED CORRECTED` advisory follows the correction timing rules: its `COR` header must match the start of the stated validity interval. Before its first publication (or after a style or source change), TotalMarker
-requires complete validated worldwide coverage. After that, an agency can
-refresh independently of a failing peer. A failed agency retains only its
-last verified rows through its original source cutoff plus twice the storm
-label warning interval. Those rows are withdrawn on the next check after
-that deadline. Mixed or incomplete coverage is reported as failed, does not
-advance the last complete success time, and uses a red label.
-`markers/storm` and `arcs/storm` are published as a pair.
+Storm refreshes use three independent source lanes: NHC Atlantic/East/Central
+Pacific, JTWC numbered cyclones from the RSS warning and KMZ products, and
+JTWC invests from the fixed ABPW and ABIO significant-weather bulletins.
+Known formation-alert links are recognized but their text and tracks are
+not fetched. An unfamiliar warning link or a missing numbered-warning
+track fails the cyclone lane.
 
-A 90–99S invest in either ABPW disturbance section is accepted only with
-an explicit current position south of the equator and at 135–180°E, or a
-complete explicit stand-down with a previous position in that same region.
-It keeps its published suffix and Southern Hemisphere identity, whether the
-heading is misplaced or corrected. A stand-down never creates a track.
-The heading does not change regional freshness, and an active or explicitly
-dissipated S invest prevents ABIO's otherwise empty section from supplying
-an all-clear for S formation alerts. Other foreign active and dissipated
-codes still fail validation.
+The bulletin's WMO header supplies the invest position time; the declared
+expiry anchors its date and bounds freshness. If the dated end cannot be
+read, resolve the header against the current UTC date and use header plus
+24 hours. Reject ambiguous, future, or expired clocks. A fresh download
+does not renew old content. An early reissue can precede the declared
+24-hour interval by up to one hour. An invest has no invented history or
+forecast.
 
-A JTWC ABPW bulletin explicitly marked REISSUED may have a WMO header up to one
-hour before the body's start, but only when that exact header time also appears
-as the matching reissue in JTWC's RSS. This does not extend the body's expiry or
-turn that later body start into a newer invest fix. A formation-alert
-cancellation does not retire an invest by itself. A current advisory can
-report the invest, explicitly report its dissipation at or after cancellation,
-or explicitly list no cyclones and no disturbances in the matching basin
-after cancellation. Silence or conflicting reports are not an all-clear,
-and the previous location in a dissipation notice is
-never plotted as a current fix.
+A structurally complete bulletin may have an unreadable numbered paragraph.
+Skip and report that paragraph, rather than guessing a position or claiming
+all-clear. Missing basin headings, sections, or numbering fail the invest
+lane as a whole. Explicit stand-downs and promotions remove the invest;
+a previous position never becomes a current fix. An explicit same-basin
+invest can have a number below 90. The specific 90–99S exception under ABPW
+still requires a current (or explicitly stood-down previous) fix south of the
+equator at 135–180°E.
+
+Valid lanes publish independently on first install and after parser or
+style changes. Each failed lane may retain its previously validated rows
+until the source cutoff plus at most six hours (also limited by twice the
+configured warning interval); they are withdrawn on the next check after
+that deadline. For invests this is at most 31 hours from the header; for
+JTWC numbered cyclones, at most 18 hours from the RSS date. If warning and
+bulletin inventories disagree, keep the verified numbered warnings and
+flag the gap. A warning listed only in a bulletin is not invented.
+
+Each lane stores a small validated list of storm IDs, separately from the
+legacy agency records. A numbered warning wins an exact-ID conflict.
+Filter overlapping fresh invests; if a retained invest block overlaps a
+warning, withdraw that whole stale block and flag it. Unknown IDs are not
+inferred from rendered text. Promotion to a different ID can briefly show
+both flagged rows, bounded by the old source cutoff.
+
+Incomplete coverage returns failure, sets a red label, and does not
+advance the last complete successful refresh time, even when no invests
+can be read. An explicitly empty, healthy result requires all three lanes
+to validate with no gaps. The marker and arc pair, state, and labels
+continue using the same recoverable journal. The invest facts and ID
+lists are outside the legacy two-agency map; an older launcher can recover
+the journal and reload state without a reset. A downgrade can temporarily
+show an overly optimistic label because the old launcher does not know
+about invest gaps. Run a normal storm refresh after downgrading.
 
 USGS quake freshness uses the feed generation time, not an event's age or
 the last successful check. Default tolerance is twice the check interval
@@ -100,9 +120,10 @@ A provider download or validation failure reports `failed` and does not advance
 its last successful label time. Verified prior rows can stay through the
 product-specific expiry; some layers can still publish valid rows from other
 sources. Labels continue aging. A fresh install without verified output has no
-affected layer until a successful refresh. Product commands return nonzero on
-failure. Offline label aging does not clear a
-saved provider failure. A later validated cloud response, not an attempted request,
+affected layer until validated data is available; storms may publish independently
+verified rows with a red label before a complete refresh succeeds. Product
+commands return nonzero on failure. Offline label aging does not clear a saved
+provider failure. A later validated cloud response, not an attempted request,
 advances its fetch time; failed checks are retried rather than treated as cached success.
 
 TotalMarker writes only to approved runtime areas inside its project root: `images/`, `markers/`, `arcs/`, `satellites/`, `logs/totalmarker/`, and `.state/totalmarker/`. An internal output symlink is allowed only when its destination remains in an approved area; outside-root and protected source/configuration paths are rejected. A shared local lock serializes jobs in one installation. Product journals can replay an interrupted output/state/label publication on the next run using the same configuration. The files are not one atomic filesystem transaction, so a viewer can briefly see a partial update before recovery. This lock does not coordinate separate computers syncing the same folder.
@@ -118,7 +139,9 @@ source responses, never request headers, credentials, or arbitrary URLs. Bodies 
 base64 with hashes, original sizes, and explicit truncation: at most 64 KiB per body,
 256 KiB total bodies, 32 responses, and 384 KiB JSON. Capacity is reserved for the
 JTWC ABPW/ABIO advisories. Only the latest failed snapshot is retained; successful
-and cached checks leave it intact. Configured-path collisions or unsafe aliases
+and cached checks leave it intact. The product log also records up to 16
+partial invest gaps per event, each with at most 2,000 characters of public
+paragraph text and an omitted-count field. Configured-path collisions or unsafe aliases
 suppress capture; capture failure does not replace the primary source failure.
 Live health captures, if any, remain inside its disposable probe root. This evidence
 may be incomplete and does not establish provider conventions by itself.

@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from totalmarker.features.storm import run
 from totalmarker.storm_model import Storm, StormSnapshot
-from totalmarker.storm_sources import parse_jtwc_warning, REQUIRED_GROUPS
+from totalmarker.storm_sources import parse_jtwc_warning, PROVIDER_GROUPS
 from .support import Sandbox
 
 FIXTURE = Path(__file__).parent / "fixtures/storm/jtwc-io07b-warning-20231117-0300.txt"
@@ -50,10 +50,12 @@ class ArchivedNorthIndianWarningTests(Sandbox):
                       current, forecast, "issued")
         # Other region times are fixture scaffolding for the publication path,
         # not evidence that those regions had complete feeds in November 2023.
-        snapshot = StormSnapshot((storm,), tuple((group, ISSUE)
-                                                 for group in sorted(REQUIRED_GROUPS)), True)
+        def lane(provider, *args, **kwargs):
+            return StormSnapshot((storm,) if provider == "jtwc" else (),
+                                 tuple((g, ISSUE) for g in PROVIDER_GROUPS[provider]), True,
+                                 ISSUE + 3600, listed=frozenset({"IO07"}) if provider == "invests" else frozenset())
         settings = self.config("StormCheckIntervalSeconds=0\n")
-        with patch("totalmarker.features.storm.collect_snapshot", return_value=snapshot):
+        with patch("totalmarker.features.storm.collect_provider", side_effect=lane):
             result = run(self.fs, settings, fetcher=object(), now=ISSUE)
         self.assertEqual((result.outcome, result.count), ("changed", 1))
         marker = self.fs.read(settings.storm.marker).decode()

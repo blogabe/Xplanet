@@ -160,27 +160,47 @@ def _validate_storm_state(storm):
         'Invalid storm state timestamp',
     )
     _validate_product_digests(
-        storm, ('marker_sha256', 'arc_sha256', 'body_sha256', 'source_key'),
+        storm, ('marker_sha256', 'arc_sha256', 'body_sha256', 'source_key', 'lane_layout'),
         'Invalid storm state digest',
     )
     _validate_product_count(storm, 1_000_000, 'Invalid storm count')
 
     providers = storm.get("providers")
-    if providers is not None:
-        if not isinstance(providers, dict) or not set(providers) <= {"nhc", "jtwc"}:
+    if providers is not None and (not isinstance(providers, dict)
+                                  or not set(providers) <= {"nhc", "jtwc"}):
+        raise StorageError("Invalid saved storm agency coverage")
+    parts = list((providers or {}).values())
+    # Invest facts live outside the strictly validated legacy agency map so
+    # an older launcher can recover its journal and read the rest of the state.
+    if "invests" in storm:
+        parts.append(storm["invests"])
+    for record in parts:
+        if not isinstance(record, dict) or set(record) != {
+                "marker_bytes", "arc_bytes", "count", "source_at", "valid_until_at"}:
             raise StorageError("Invalid saved storm agency coverage")
-        for record in providers.values():
-            if not isinstance(record, dict) or set(record) != {
-                    "marker_bytes", "arc_bytes", "count", "source_at", "valid_until_at"}:
-                raise StorageError("Invalid saved storm agency coverage")
-            for key in ("marker_bytes", "arc_bytes", "count"):
-                if type(record[key]) is not int or not 0 <= record[key] <= 1024 * 1024:
-                    raise StorageError("Invalid saved storm agency size")
-            _validate_product_timestamps(record, ("source_at", "valid_until_at"),
-                                         "Invalid saved storm agency cutoff")
-            if (record["source_at"] is None or record["valid_until_at"] is None
-                    or record["valid_until_at"] < record["source_at"]):
-                raise StorageError("Invalid saved storm agency cutoff")
+        for key in ("marker_bytes", "arc_bytes", "count"):
+            if type(record[key]) is not int or not 0 <= record[key] <= 1024 * 1024:
+                raise StorageError("Invalid saved storm agency size")
+        _validate_product_timestamps(record, ("source_at", "valid_until_at"),
+                                     "Invalid saved storm agency cutoff")
+        if (record["source_at"] is None or record["valid_until_at"] is None
+                or record["valid_until_at"] < record["source_at"]):
+            raise StorageError("Invalid saved storm agency cutoff")
+    if "invest_failure" in storm and type(storm["invest_failure"]) is not bool:
+        raise StorageError("Invalid saved storm invest health")
+    if "combined_jtwc" in storm and type(storm["combined_jtwc"]) is not bool:
+        raise StorageError("Invalid saved combined JTWC layout")
+    lane_ids = storm.get("lane_ids")
+    if lane_ids is not None:
+        if not isinstance(lane_ids, dict) or not set(lane_ids) <= {"nhc", "jtwc", "invests"}:
+            raise StorageError("Invalid saved storm lane identities")
+        for ids in lane_ids.values():
+            if (not isinstance(ids, list) or len(ids) > 10000
+                    or any(not isinstance(i, str) or not re.fullmatch(
+                        r"(?:AL|EP|CP|WP|NI|IO|SI|SP|SH|SA)[0-9]{2}(?:19|20)[0-9]{2}", i)
+                           for i in ids)
+                    or ids != sorted(set(ids))):
+                raise StorageError("Invalid saved storm lane identities")
     failures = storm.get("provider_failures")
     if failures is not None and (not isinstance(failures, list) or len(failures) > 2
             or any(item not in ("nhc", "jtwc") for item in failures)):
