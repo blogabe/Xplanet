@@ -37,6 +37,18 @@ def corrected_heading(raw):
             .replace(b"      (2) NO OTHER SUSPECT AREAS.", b"      (3) NO OTHER SUSPECT AREAS.", 1))
 
 
+def dissipated_heading(raw):
+    # Synthetic complete explicit stand-down using the published prior fix.
+    start = raw.index(b"      (1) THE AREA OF CONVECTION (INVEST 97S)")
+    end = raw.index(b"      (2) NO OTHER SUSPECT AREAS", start)
+    dissipated = (
+        b"      (1) THE AREA OF CONVECTION (INVEST 97S) PREVIOUSLY LOCATED NEAR "
+        b"12.7S 138.1E HAS DISSIPATED AND IS NO LONGER SUSPECT FOR THE DEVELOPMENT "
+        b"OF A SIGNIFICANT TROPICAL CYCLONE IN THE NEXT 24 HOURS.\r\n"
+    )
+    return raw[:start] + dissipated + raw[end:]
+
+
 class MisfiledSouthernInvestTests(Sandbox):
     def test_early_advisory_retains_explicit_southern_identities(self):
         packet = captured()
@@ -157,19 +169,120 @@ class MisfiledSouthernInvestTests(Sandbox):
         with self.assertRaisesRegex(FeedError, "no active advisory invest"):
             _reconcile_jtwc(*args)
 
-    def test_misfiled_dissipation_does_not_gain_the_exception(self):
-        raw = captured().payloads[JTWC + "abpwweb.txt"]
-        start = raw.index(b"      (1) THE AREA OF CONVECTION (INVEST 97S)")
-        end = raw.index(b"      (2) NO OTHER SUSPECT AREAS", start)
-        dissipated = (
+    def test_explicit_dissipation_in_either_heading_retires_only_the_invest(self):
+        source = captured().payloads[JTWC + "abpwweb.txt"]
+        for body in (dissipated_heading(source), corrected_heading(dissipated_heading(source))):
+            with self.subTest(corrected=body.index(b"INVEST 97S") > body.index(b"2. SOUTH PACIFIC AREA")):
+                advisory = parse_advisory(body, "abpw")
+                dissipations = [entry for area in advisory.areas for entry in area.dissipated]
+                self.assertEqual([(d.identity, d.code) for d in dissipations],
+                                 [("SH972027", "97S")])
+                self.assertEqual(advisory.invests, ())
+                packet = captured()
+                packet.payloads[JTWC + "abpwweb.txt"] = body
+                snapshot = collect_snapshot(packet, now=NOW)
+                self.assertEqual(snapshot.storms,
+                                 tuple(s for s in collect_snapshot(captured(), now=NOW).storms
+                                       if s.id == "SH092027"))
+        settings = self.config("StormCheckIntervalSeconds=0\n")
+        result = run(self.fs, settings, fetcher=captured(), now=NOW)
+        self.assertEqual((result.outcome, result.count), ("changed", 2), result.message)
+        packet = captured()
+        packet.payloads[JTWC + "abpwweb.txt"] = corrected_heading(dissipated_heading(source))
+        result = run(self.fs, settings, fetcher=packet, now=NOW + 60)
+        self.assertEqual((result.outcome, result.count), ("changed", 1), result.message)
+        marker, arc = self.fs.read(settings.storm.marker), self.fs.read(settings.storm.arc)
+        self.assertNotIn(b"97S", marker + arc)
+        self.assertIn(b'"Nine"', marker)
+
+    def test_dissipation_requires_complete_wording_and_valid_previous_geography(self):
+        raw = dissipated_heading(captured().payloads[JTWC + "abpwweb.txt"])
+        for body in (raw, corrected_heading(raw)):
+            for old, new in (
+                (b"12.7S 138.1E", b"12.7N 138.1E"),
+                (b"12.7S 138.1E", b"12.7S 100.0E"),
+                (b"12.7S 138.1E", b"12.7S 138.1W"),
+                (b"12.7S 138.1E", b"0.0S 138.1E"),
+                (b"12.7S 138.1E", b"91.0S 138.1E"),
+                (b"INVEST 97S", b"INVEST 97A"),
+                (b"INVEST 97S", b"INVEST 07S"),
+                (b"HAS DISSIPATED AND IS NO LONGER SUSPECT", b"MAY DISSIPATE AND IS NO LONGER SUSPECT"),
+                (b"24 HOURS.", b"24 HOURS. ANOTHER FIX WAS REPORTED."),
+            ):
+                with self.subTest(new=new), self.assertRaises(FeedError):
+                    parse_advisory(body.replace(old, new, 1), "abpw")
+
+    def test_dissipation_reconciles_only_matching_cancelled_formation_alert(self):
+        packet = captured()
+        uri = JTWC + "abpwweb.txt"
+        packet.payloads[uri] = corrected_heading(dissipated_heading(packet.payloads[uri]))
+        with patch("totalmarker.storm_sources._reconcile_jtwc", wraps=_reconcile_jtwc) as check:
+            collect_snapshot(packet, now=NOW)
+        args = list(check.call_args.args)
+        self.assertNotIn("S", args[-1])
+        for cancelled, time, succeeds in (
+            (True, NOW - 3600, True),
+            (False, NOW - 3600, False),
+            (True, NOW + 60, False),
+        ):
+            args[3] = {"SH972027": FormationAlert(TrackPoint(time, -12.7, 138.1),
+                                                 "97S", cancelled)}
+            with self.subTest(cancelled=cancelled, time=time):
+                if succeeds:
+                    self.assertEqual(_reconcile_jtwc(*args), ())
+                else:
+                    with self.assertRaises(FeedError):
+                        _reconcile_jtwc(*args)
+        # A specific stand-down is not a regional all-clear for another S.
+        args[3] = {"SH962027": FormationAlert(TrackPoint(NOW - 23 * 3600, -8.0, 90.0),
+                                             "96S", True)}
+        with self.assertRaisesRegex(FeedError, "no active advisory invest"):
+            _reconcile_jtwc(*args)
+
+    def test_disputed_stand_down_cannot_hide_an_active_companion(self):
+        packet = captured()
+        uri = JTWC + "abpwweb.txt"
+        packet.payloads[uri] = dissipated_heading(packet.payloads[uri])
+        uri = JTWC + "abioweb.txt"
+        raw = packet.payloads[uri]
+        section = raw.index(b"2. SOUTH INDIAN OCEAN AREA")
+        packet.payloads[uri] = raw[:section] + raw[section:].replace(
+            b"B. TROPICAL DISTURBANCE SUMMARY: NONE.",
+            b"B. TROPICAL DISTURBANCE SUMMARY:\r\n"
+            b"      (1) AN AREA OF CONVECTION (INVEST 97S) HAS PERSISTED NEAR "
+            b"5.3S 90.0E.\r\n      (2) NO OTHER SUSPECT AREAS.")
+        with self.assertRaisesRegex(FeedError, "matches both active and dissipated advisory invests"):
+            collect_snapshot(packet, now=NOW)
+
+    def test_repeated_dissipation_in_companion_bulletin_is_ambiguous(self):
+        packet = captured()
+        uri = JTWC + "abpwweb.txt"
+        packet.payloads[uri] = dissipated_heading(packet.payloads[uri])
+        uri = JTWC + "abioweb.txt"
+        raw = packet.payloads[uri]
+        section = raw.index(b"2. SOUTH INDIAN OCEAN AREA")
+        packet.payloads[uri] = raw[:section] + raw[section:].replace(
+            b"B. TROPICAL DISTURBANCE SUMMARY: NONE.",
+            b"B. TROPICAL DISTURBANCE SUMMARY:\r\n"
             b"      (1) THE AREA OF CONVECTION (INVEST 97S) PREVIOUSLY LOCATED NEAR "
-            b"12.4S 137.9E HAS DISSIPATED AND IS NO LONGER SUSPECT FOR THE DEVELOPMENT "
+            b"5.3S 90.0E HAS DISSIPATED AND IS NO LONGER SUSPECT FOR THE DEVELOPMENT "
             b"OF A SIGNIFICANT TROPICAL CYCLONE IN THE NEXT 24 HOURS.\r\n"
-        )
-        modified = raw[:start] + dissipated + raw[end:]
-        for body in (modified, corrected_heading(modified)):
-            with self.assertRaisesRegex(FeedError, "basin-valid invest code"):
-                parse_advisory(body, "abpw")
+            b"      (2) NO OTHER SUSPECT AREAS.")
+        with self.assertRaisesRegex(FeedError, "ambiguous advisory dissipation"):
+            collect_snapshot(packet, now=NOW)
+
+    def test_dissipated_and_active_different_suffix_same_id_in_one_bulletin_fails(self):
+        raw = (CAPTURE / "abpw-0900.txt").read_bytes()
+        start = raw.index(b"      (1) AN AREA OF CONVECTION (INVEST 97S)")
+        end = raw.index(b"      (2) NO OTHER SUSPECT AREAS", start)
+        stand_down = (
+            b"      (1) THE AREA OF CONVECTION (INVEST 97S) PREVIOUSLY LOCATED NEAR "
+            b"12.4S 138.0E HAS DISSIPATED AND IS NO LONGER SUSPECT FOR THE DEVELOPMENT "
+            b"OF A SIGNIFICANT TROPICAL CYCLONE IN THE NEXT 24 HOURS.\r\n")
+        body = raw[:start] + stand_down + raw[end:]
+        for candidate in (body, corrected_heading(body)):
+            with self.assertRaisesRegex(FeedError, "repeats an invest"):
+                parse_advisory(candidate.replace(b"INVEST 99P", b"INVEST 97P"), "abpw")
 
     def test_conflicting_southern_invest_in_companion_bulletin_still_fails(self):
         packet = captured()

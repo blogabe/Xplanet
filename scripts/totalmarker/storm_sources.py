@@ -635,6 +635,11 @@ def _reconcile_jtwc(
         if (current.at == alert.at and
                 (current.lat, current.lon) != (alert.lat, alert.lon)):
             raise FeedError(disagreement + "has a conflicting same-time position")
+    # Without a formation product, the same contradiction is still ambiguous.
+    if invests_by_id.keys() & dissipations_by_id.keys():
+        raise FeedError("Storm JTWC identity matches both active and dissipated advisory invests")
+    if any(len(entries) != 1 for entries in dissipations_by_id.values()):
+        raise FeedError("Storm JTWC advisories have ambiguous advisory dissipation")
     return tuple(invest.storm for invest in advisory_invests)
 
 
@@ -765,11 +770,13 @@ def _collect_jtwc(get, now, jtwc_response):
                 advisory_codes.add(code)
             final_codes.update(area.final_codes)
         advisory_invests.extend(AdvisoryInvest(invest, kind.upper()) for invest in advisory.invests)
-    # The publication heading is not necessarily the active invest's basin.
-    # In particular, an S invest misfiled in ABPW must prevent an otherwise
-    # empty ABIO section from clearing residual formation alerts for that suffix.
+    # The publication heading is not necessarily an invest's basin.
+    # An active or explicitly dissipated S invest in ABPW prevents an
+    # otherwise empty ABIO section from supplying an S-wide all-clear.
     for invest in advisory_invests:
         advisory_all_clear.pop(invest.storm.name[-1], None)
+    for dissipation in advisory_dissipations:
+        advisory_all_clear.pop(dissipation.invest.code[-1], None)
     storms.extend(_reconcile_jtwc(warning_codes, advisory_codes, final_codes,
                                   formation_alerts, advisory_invests, advisory_promotions,
                                   advisory_dissipations, advisory_all_clear))
