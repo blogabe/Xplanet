@@ -50,8 +50,9 @@ def success_at(record):
     # Legacy label estimates are never evidence of a successful publication.
     if record.get('timestamp_origin') == 'legacy-label':
         return None
-    successful = record.get('successful_at')
-    return successful if successful is not None else record.get('installed_at')
+    # Explicit null is a new partial publication with no complete success.
+    # Only pre-diagnostic records lacking the key use their install time.
+    return record.get('successful_at', record.get('installed_at'))
 
 
 def observation(record):

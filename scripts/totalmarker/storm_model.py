@@ -47,9 +47,12 @@ class Storm:
 class StormSnapshot:
     storms: tuple[Storm, ...]
     source_times: tuple[tuple[str, float], ...]  # One issue/observation time per coverage group.
-    complete: bool                               # Set only after all required sources validate.
+    complete: bool                               # Structural coverage; gaps separately mark degradation.
     valid_until_at: float | None = None           # Earliest checked source freshness deadline.
     providers: tuple[tuple[str, "StormSnapshot"], ...] = ()
+    gaps: tuple[tuple[str, str, str], ...] = ()  # label, reason, bounded public prose
+    listed: frozenset[str] = frozenset()
+    final: frozenset[str] = frozenset()
 
     @property
     def oldest_source_at(self):
@@ -153,7 +156,12 @@ def render_bodies(snapshot, style, *, required_groups):
     """Render one marker and one great-arc body from the same validated snapshot."""
     validate_snapshot(snapshot, required_groups=required_groups)
     markers, arcs = [], []
-    for storm in sorted(snapshot.storms, key=lambda value: value.id.upper()):
+    # Keep lane bodies in the same stable order as a combined snapshot.
+    def order(storm):
+        identity = storm.id.upper()
+        lane = 0 if identity[:2] in {"AL", "EP", "CP"} else 2 if storm.forecast_status == "not_issued" and storm.kind == "DEP" else 1
+        return lane, identity
+    for storm in sorted(snapshot.storms, key=order):
         coord = _coord(storm.current)
         image = f" image={style.image}" if style.image else ""
         if style.image_transparent and style.image:

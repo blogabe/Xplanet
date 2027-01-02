@@ -18,11 +18,10 @@ from totalmarker.http import Response
 from totalmarker.labels import legacy_time
 from totalmarker.state import StormPublisher, load_state, recover_pending
 from totalmarker.storm_sources import (collect_provider, collect_snapshot, NHC_ATCF, NHC_INDEX,
-                                       JTWC_RSS, _fresh_advisory, parse_jtwc_rss,
-                                       parse_jtwc_warning, parse_jtwc_formation_alert, parse_jtwc_kmz, parse_nhc_best,
+                                       JTWC_RSS, parse_jtwc_rss,
+                                       parse_jtwc_warning, parse_jtwc_kmz, parse_nhc_best,
                                        _jtwc_url,
                                        parse_nhc_forecast)
-from totalmarker.storm_advisory import parse_advisory
 from totalmarker.storm_model import render_bodies, StormStyle
 from .support import Sandbox
 
@@ -85,33 +84,32 @@ class StormSourcesTests(Sandbox):
 
     def test_failed_refresh_with_new_style_retires_expired_verified_agency_parts(self):
         settings = self.config("StormCheckIntervalSeconds=0\n")
-        initial = run(self.fs, settings, fetcher=MappedFetcher(), now=NOW)
-        self.assertEqual((initial.outcome, initial.count), ("changed", 5))
+        self.assertEqual(run(self.fs, settings, fetcher=MappedFetcher(), now=NOW).count, 5)
         original = self.read_state(settings)["products"]["storm"]
         cutoff = original["providers"]["jtwc"]["valid_until_at"]
         self.assertLess(cutoff, original["providers"]["nhc"]["valid_until_at"])
         new_settings = replace(settings, storm=replace(settings.storm, name_color="Red"))
         failing = MappedFetcher()
         failing.payloads[JTWC_RSS] = b"invalid RSS"
-        until = cutoff + 2 * settings.storm.warning
-        before = self.fs.read(settings.storm.marker), self.fs.read(settings.storm.arc)
-        unchanged = run(self.fs, new_settings, fetcher=failing, now=until)
-        self.assertEqual(unchanged.outcome, "failed")
-        self.assertEqual((self.fs.read(settings.storm.marker), self.fs.read(settings.storm.arc)), before)
-
+        until = cutoff + min(2*settings.storm.warning, 6*3600)
+        at_boundary = run(self.fs, new_settings, fetcher=failing, now=until)
+        self.assertEqual(at_boundary.outcome, "failed")
+        marker = self.fs.read(settings.storm.marker)
+        self.assertIn(b'"Trudy" align=Above color=Red', marker)
+        self.assertIn(b'"Champi" align=Above color=SkyBlue', marker)
+        self.assertEqual(at_boundary.successful_at, NOW)
         expired = run(self.fs, new_settings, fetcher=failing, now=until + 1)
         self.assertEqual((expired.outcome, expired.count, expired.successful_at),
                          ("failed", 1, NOW))
-        self.assertIn("expired storm tracks withdrawn", expired.message)
         marker = self.fs.read(settings.storm.marker)
-        self.assertIn(b'Trudy', marker)
-        self.assertNotIn(b'Invest 93S', marker)
-        self.assertNotIn(b'Champi', marker)
-        self.assertIn(b'color=SkyBlue', marker)  # Failed fetch did not apply the new style.
+        self.assertIn(b'"Trudy" align=Above color=Red', marker)
+        self.assertNotIn(b"Invest 93S", marker)
+        self.assertNotIn(b"Champi", marker)
         record = self.read_state(settings)["products"]["storm"]
-        self.assertEqual(record["source_key"], original["source_key"])
+        self.assertNotEqual(record["source_key"], original["source_key"])
         self.assertEqual(list(record["providers"]), ["nhc"])
         self.assertEqual(record["provider_failures"], ["jtwc"])
+        self.assertTrue(record["invest_failure"])
         self.assertIn(b"color=Red", self.fs.read(settings.labels))
 
     def test_official_global_fixture_observations_history_and_forecasts(self):
@@ -362,7 +360,7 @@ class StormSourcesTests(Sandbox):
         with patch.object(self.fs, "write", side_effect=guarded):
             failed = run(self.fs, settings, fetcher=broken, now=NOW)
         self.assertEqual(failed.outcome, "failed")
-        self.assertEqual(failed.message, "Storm NHC active index is invalid JSON")
+        self.assertIn("Storm NHC active index is invalid JSON", failed.message)
         self.assertEqual(self.read_state(settings)["products"]["storm"]["last_error"]["message"],
                          failed.message)
 
@@ -377,7 +375,7 @@ class StormSourcesTests(Sandbox):
         broken.payloads[NHC_INDEX] = b"not-json"
         failed = run(self.fs, settings, fetcher=broken, now=NOW)
         self.assertEqual(failed.outcome, "failed")
-        self.assertEqual(failed.message, "Storm NHC active index is invalid JSON")
+        self.assertIn("Storm NHC active index is invalid JSON", failed.message)
         self.assertEqual(self.read_state(settings)["products"]["storm"]["last_error"]["message"],
                          failed.message)
         self.assertEqual(self.fs.read("satellites/block"), b"regular file")
@@ -416,18 +414,11 @@ class StormSourcesTests(Sandbox):
             warning = (f"SUBJ/TROPICAL CYCLONE {code} (TWO) WARNING NR 002//\n"
                        "WARNING POSITION:\n010000Z --- NEAR 10.0N 80.0E\n"
                        "FORECASTS:\n12 HRS, VALID AT:\n011200Z --- NEAR 11.0N 81.0E\n").encode()
-            invest = "93" + code[-1]
-            alert = ("WTIO21 PGTW 010000\n"
-                     f"SUBJ/TROPICAL CYCLONE FORMATION ALERT (INVEST {invest})//\n"
-                     "IS NOW LOCATED NEAR 10.0N 80.0E\n").encode()
             with self.subTest(basin=basin, boundary=(year, month)):
-                for parser, body, number, message in (
-                        (parse_jtwc_warning, warning, "02", "warning season"),
-                        (parse_jtwc_formation_alert, alert, "93", "formation alert season")):
-                    current = parser(body, basin + number + str(season), rss_at)[0]
-                    self.assertEqual(current.at, rss_at - 3 * 3600)
-                    with self.assertRaisesRegex(FeedError, message + " disagrees with RSS"):
-                        parser(body, basin + number + str(season - 1), rss_at)
+                current = parse_jtwc_warning(warning, basin+"02"+str(season), rss_at)[0]
+                self.assertEqual(current.at, rss_at - 3 * 3600)
+                with self.assertRaisesRegex(FeedError, "warning season disagrees with RSS"):
+                    parse_jtwc_warning(warning, basin+"02"+str(season-1), rss_at)
 
     def test_synthetic_final_warning_without_forecast_keeps_entire_last_good_layer(self):
         settings = self.config("StormCheckIntervalSeconds=0\n")
@@ -463,492 +454,6 @@ class StormSourcesTests(Sandbox):
             "nhc", "jtwc_west", "jtwc_indian", "jtwc_south"})
         self.assertIn(b'Trudy', marker)
         self.assertTrue(arc)  # Other storms and observed history remain valid.
-
-    def test_advisory_sections_current_positions_and_historical_io_format(self):
-        abio = parse_advisory((FIXTURES / "jtwc-abio-20261019.txt").read_bytes(), "abio")
-        abpw = parse_advisory((FIXTURES / "jtwc-abpw-20261019.txt").read_bytes(), "abpw")
-        self.assertEqual([area.cyclone_none for area in abio.areas], [True, True])
-        self.assertEqual([area.warned_codes for area in abpw.areas], [("29W",), ("01P",)])
-        self.assertEqual(len(abio.invests), 2)
-        for filename, identity, start in (("bio012023.dat", "IO012023", (7.7, 91.4)),
-                                          ("bio082023.dat", "IO082023", (7.5, 88.0))):
-            with self.subTest(identity=identity):
-                points = parse_nhc_best((FIXTURES / filename).read_bytes(), identity,
-                                        datetime(2023, 12, 31, tzinfo=timezone.utc).timestamp())
-                self.assertGreater(len(points), 1)
-                self.assertEqual((points[0].lat, points[0].lon), start)
-
-    def test_authentic_advisory_validity_boundaries(self):
-        captured = FIXTURES / "live-20261020-promotion"
-        examples = (
-            ("abpw", "jtwc-abpw-advisory.txt", (2026, 10, 20, 6, 0),
-             (2026, 10, 21, 6, 0), (2026, 10, 20, 18, 28)),
-            ("abio", "jtwc-abio-advisory.txt", (2026, 10, 20, 8, 30),
-             (2026, 10, 20, 18, 0), (2026, 10, 20, 12, 0)),
-        )
-        for kind, filename, start, end, inside in examples:
-            advisory = parse_advisory((captured / filename).read_bytes(), kind)
-            issue = datetime(*start, tzinfo=timezone.utc).timestamp()
-            until = datetime(*end, tzinfo=timezone.utc).timestamp()
-            self.assertEqual((advisory.issue_at, advisory.valid_until_at), (issue, until))
-            for label, now in (("before", issue - 3601), ("start", issue),
-                               ("inside", datetime(*inside, tzinfo=timezone.utc).timestamp()),
-                               ("end", until), ("after", until + 1)):
-                with self.subTest(kind=kind, boundary=label):
-                    if label in {"before", "after"}:
-                        with self.assertRaisesRegex(FeedError, kind.upper() + " advisory is " +
-                                                    ("future-dated" if label == "before" else "stale")):
-                            _fresh_advisory(advisory, now, kind)
-                    else:
-                        _fresh_advisory(advisory, now, kind)
-            _fresh_advisory(advisory, issue - 3600, kind)  # Existing clock skew.
-
-    def test_authentic_abpw_reissue_has_distinct_header_and_validity_start(self):
-        # Official JTWC ABPW and RSS captured October 27, 2026.
-        raw = (FIXTURES / "jtwc-abpw-20261026-2230.txt").read_bytes()
-        self.assertEqual(hashlib.sha256(raw).hexdigest(),
-                         "510e0b6e8b3c4b765c852725a3efafd3936f5a49ad79da4f61e9ef472d6f7395")
-        advisory = parse_advisory(raw, "abpw")
-        start = datetime(2026, 10, 26, 22, tzinfo=timezone.utc).timestamp()
-        issued = datetime(2026, 10, 26, 22, 30, tzinfo=timezone.utc).timestamp()
-        until = datetime(2026, 10, 27, 6, tzinfo=timezone.utc).timestamp()
-        self.assertEqual((advisory.issue_at, advisory.issued_at,
-                          advisory.valid_until_at, advisory.reissued),
-                         (start, issued, until, True))
-        self.assertEqual(advisory.areas[0].warned_codes, ("30W",))
-        rss = (FIXTURES / "jtwc-rss-20261027-reissue.xml").read_bytes()
-        self.assertEqual(hashlib.sha256(rss).hexdigest(),
-                         "c3a695d2f549b04e33f2552a673d1fdd3eafd637970a1dd3dad34d9b2838cb20")
-        _, _, advisory_links = parse_jtwc_rss(rss)
-        self.assertEqual(advisory_links["abpw"],
-                         (JTWC + "abpwweb.txt", ("Reissued", "26/2230Z")))
-        for now in (issued - 3600, issued, until):
-            _fresh_advisory(advisory, now, "abpw")
-        for now, reason in ((issued - 3601, "future-dated"), (until + 1, "stale")):
-            with self.assertRaisesRegex(FeedError, "ABPW advisory is " + reason):
-                _fresh_advisory(advisory, now, "abpw")
-
-        invalid = (
-            raw.replace(b"REISSUED/", b"ISSUED/", 1),
-            raw.replace(b"ABPW10 PGTW 262230", b"ABPW10 PGTW 262159", 1),
-            raw.replace(b"ABPW10 PGTW 262230", b"ABPW10 PGTW 270600", 1),
-            raw.replace(b"ABPW10 PGTW 262230", b"ABPW10 PGTW 322230", 1),
-            raw.replace(b"MSGID/", b"ABPW10 PGTW 262230\r\nMSGID/", 1),
-        )
-        for body in invalid:
-            with self.subTest(body=hashlib.sha256(body).hexdigest()):
-                with self.assertRaisesRegex(FeedError, "header disagrees with issue time"):
-                    parse_advisory(body, "abpw")
-        duplicate = raw.replace(b"RMKS/", b"REISSUED/262200Z-270600ZOCT2026//\r\nRMKS/", 1)
-        with self.assertRaisesRegex(FeedError, "lacks a dated issue interval"):
-            parse_advisory(duplicate, "abpw")
-        invalid_end = raw.replace(b"270600ZOCT2026", b"320600ZOCT2026", 1)
-        with self.assertRaisesRegex(FeedError, "validity interval is invalid"):
-            parse_advisory(invalid_end, "abpw")
-
-        indian = (FIXTURES / "jtwc-abio-20261019.txt").read_bytes()
-        indian = indian.replace(b"ABIO10 PGTW 190300", b"ABIO10 PGTW 190330", 1)
-        changed = parse_advisory(indian, "abio")
-        self.assertEqual(changed.issued_at - changed.issue_at, 30 * 60)
-        self.assertTrue(changed.invests)
-        self.assertTrue(all(storm.current.at == changed.issue_at for storm in changed.invests))
-
-    def test_reissue_requires_matching_rss_issue_and_keeps_last_good_on_mismatch(self):
-        settings = self.config("StormCheckIntervalSeconds=0\n")
-        first = run(self.fs, settings, fetcher=MappedFetcher(), now=NOW)
-        self.assertEqual(first.outcome, "changed")
-        marker, arc = self.fs.read(settings.storm.marker), self.fs.read(settings.storm.arc)
-        reissue = MappedFetcher()
-        reissue.payloads[JTWC + "abpwweb.txt"] = reissue.payloads[JTWC + "abpwweb.txt"].replace(
-            b"ABPW10 PGTW 190900", b"ABPW10 PGTW 190930", 1)
-        original_rss = reissue.payloads[JTWC_RSS]
-        self.assertIn(b"Issued at 19/0600Z", original_rss)
-        reissue.payloads[JTWC_RSS] = original_rss.replace(
-            b"Issued at 19/0600Z", b"Reissued at 19/0930Z", 1)
-        accepted = run(self.fs, settings, fetcher=reissue, now=NOW + 600)
-        self.assertEqual(accepted.outcome, "unchanged", accepted.message)
-        self.assertEqual(accepted.successful_at, NOW + 600)
-        self.assertEqual((self.fs.read(settings.storm.marker),
-                          self.fs.read(settings.storm.arc)), (marker, arc))
-        for rss_status in (b"Reissued at 19/0931Z", b"Issued at 19/0930Z", b"Unknown"):
-            with self.subTest(rss_status=rss_status):
-                bad = MappedFetcher()
-                bad.payloads[JTWC + "abpwweb.txt"] = reissue.payloads[JTWC + "abpwweb.txt"]
-                bad.payloads[JTWC_RSS] = original_rss.replace(
-                    b"Issued at 19/0600Z", rss_status, 1)
-                failed = run(self.fs, settings, fetcher=bad, now=NOW + 1200)
-                self.assertEqual(failed.outcome, "failed")
-                self.assertIn("ABPW reissue disagrees with RSS", failed.message)
-                self.assertEqual(failed.successful_at, NOW + 600)
-                self.assertEqual((self.fs.read(settings.storm.marker),
-                                  self.fs.read(settings.storm.arc)), (marker, arc))
-
-    def test_authentic_wrapped_abio_interval_and_boundary_controls(self):
-        captured = FIXTURES / "live-20261020-interval-wrap"
-        record = json.loads((captured / "manifest.json").read_text())["records"][0]
-        raw = (captured / record["path"]).read_bytes()
-        self.assertEqual((len(raw), hashlib.sha256(raw).hexdigest()),
-                         (record["bytes"], record["sha256"]))
-        boundary = b"201800Z-\r\n211800Z"
-        self.assertIn(boundary, raw)
-        advisory = parse_advisory(raw, "abio")
-        issue = datetime(2026, 10, 20, 18, tzinfo=timezone.utc).timestamp()
-        until = datetime(2026, 10, 21, 18, tzinfo=timezone.utc).timestamp()
-        self.assertEqual((advisory.issue_at, advisory.valid_until_at), (issue, until))
-        self.assertEqual(advisory.areas[1].warned_codes, ("02S",))
-        _fresh_advisory(advisory, datetime(2026, 10, 20, 19, 25,
-                                            tzinfo=timezone.utc).timestamp(), "abio")
-        for replacement in (b"201800Z-211800Z", b"201800Z- 211800Z",
-                            b"201800Z-\t211800Z", b"201800Z-\n211800Z",
-                            b"201800Z- \r\n\t211800Z"):
-            with self.subTest(replacement=replacement):
-                changed = parse_advisory(raw.replace(boundary, replacement), "abio")
-                self.assertEqual((changed.issue_at, changed.valid_until_at), (issue, until))
-        for replacement in (b"201800Z-\r\n\r\n211800Z",
-                            b"201800Z-X\r\n211800Z",
-                            b"201800Z-\r211800Z",
-                            b"201800Z-\r\n211801Z",
-                            b"201800Z-\r\n211800ZOCT2026///"):
-            with self.subTest(replacement=replacement):
-                with self.assertRaises(FeedError):
-                    parse_advisory(raw.replace(boundary, replacement), "abio")
-        duplicate = raw.replace(b"RMKS/", b"ISSUED/201800Z-211800ZOCT2026//\r\nRMKS/", 1)
-        with self.assertRaisesRegex(FeedError, "lacks a dated issue interval"):
-            parse_advisory(duplicate, "abio")
-        wrong_header = raw.replace(b"ABIO10 PGTW 201800", b"ABIO10 PGTW 201801", 1)
-        with self.assertRaisesRegex(FeedError, "header disagrees with issue time"):
-            parse_advisory(wrong_header, "abio")
-
-    def test_jtwc_fully_dated_subject_interval_crosses_month_and_year(self):
-        # Synthetic empty Pacific advisory with the observed double-date layout.
-        original = empty_advisory("abpw").replace(
-            b"ISSUED/190900Z-200600ZOCT2026//",
-            b"SUBJ/SIGNIFICANT TROPICAL WEATHER ADVISORY FOR THE WESTERN AND SOUTH \r\n"
-            b"PACIFIC OCEANS/300600ZNOV2026-010600ZDEC2026//",
-        ).replace(b"PGTW 190900", b"PGTW 300600")
-        examples = (
-            (original, (2026, 11, 30, 6), (2026, 12, 1, 6)),
-            (original.replace(b"PGTW 300600", b"PGTW 310600").replace(
-                b"300600ZNOV2026-010600ZDEC2026", b"310600ZDEC2026- \r\n010600ZJAN2027"),
-             (2026, 12, 31, 6), (2027, 1, 1, 6)),
-        )
-        for raw, start, end in examples:
-            with self.subTest(start=start, end=end):
-                advisory = parse_advisory(raw, "abpw")
-                issue, until = (datetime(*value, tzinfo=timezone.utc).timestamp()
-                                for value in (start, end))
-                self.assertEqual((advisory.issue_at, advisory.issued_at,
-                                  advisory.valid_until_at, advisory.reissued),
-                                 (issue, issue, until, False))
-                self.assertTrue(all(area.cyclone_none for area in advisory.areas))
-                self.assertFalse(advisory.invests)
-                _fresh_advisory(advisory, until, "abpw")
-                with self.assertRaisesRegex(FeedError, "advisory is stale"):
-                    _fresh_advisory(advisory, until + 1, "abpw")
-
-        # A start date supplied by the provider is authoritative, not a hint.
-        for supplied in (b"300600ZOCT2026", b"300600ZNOV2025",
-                         b"310600ZNOV2026", b"300600ZBAD2026", b"300559ZNOV2026",
-                         b"010600ZDEC2026", b"020600ZDEC2026"):
-            with self.subTest(supplied=supplied):
-                malformed = original.replace(b"300600ZNOV2026", supplied)
-                with self.assertRaisesRegex(FeedError, "validity interval is invalid"):
-                    parse_advisory(malformed, "abpw")
-        for supplied in (b"300600ZNOV", b"300600Z2026"):
-            with self.subTest(supplied=supplied):
-                malformed = original.replace(b"300600ZNOV2026", supplied)
-                with self.assertRaisesRegex(FeedError, "lacks a dated issue interval"):
-                    parse_advisory(malformed, "abpw")
-        with self.assertRaisesRegex(FeedError, "header disagrees with issue time"):
-            parse_advisory(original.replace(b"PGTW 300600", b"PGTW 300601"), "abpw")
-        with self.assertRaisesRegex(FeedError, "subject disagrees with region"):
-            parse_advisory(original, "abio")
-        for delimiter in (b"/", b" "):
-            with self.subTest(delimiter=delimiter):
-                duplicate = b"ISSUED" + delimiter + b"300600ZNOV2026-010600ZDEC2026//\n"
-                ambiguous = original.replace(b"1. WESTERN", duplicate + b"1. WESTERN", 1)
-                with self.assertRaisesRegex(FeedError, "lacks a dated issue interval"):
-                    parse_advisory(ambiguous, "abpw")
-
-    def test_jtwc_fully_dated_reissue_keeps_header_and_rss_guards(self):
-        # Give an existing reissue fixture an explicit start date of its own.
-        raw = (FIXTURES / "jtwc-abpw-20261026-2230.txt").read_bytes()
-        fully_dated = raw.replace(b"REISSUED/262200Z-", b"REISSUED/262200ZOCT2026-", 1)
-        self.assertNotEqual(raw, fully_dated)
-        self.assertEqual(parse_advisory(fully_dated, "abpw"), parse_advisory(raw, "abpw"))
-        early = fully_dated.replace(b"ABPW10 PGTW 262230", b"ABPW10 PGTW 262159", 1)
-        with self.assertRaisesRegex(FeedError, "header disagrees with issue time"):
-            parse_advisory(early, "abpw", rss_issue=("Issued", "26/2159Z"))
-        advisory = parse_advisory(early, "abpw", rss_issue=("Reissued", "26/2159Z"))
-        self.assertTrue(advisory.reissued)
-        self.assertEqual(advisory.position_at, advisory.issue_at - 60)
-
-    def test_abpw_hour_only_reissue_requires_exact_wmo_start_and_fresh_interval(self):
-        raw = (FIXTURES / "jtwc-abpw-20261026-2230.txt").read_bytes()
-        # Use the interval and header observed in JTWC's December 1 ABPW reissue.
-        hourly = raw.replace(b"262230", b"011800", 1).replace(
-            b"262200Z-270600ZOCT2026", b"0118Z-0206ZDEC2026", 1)
-        full = hourly.replace(b"0118Z-0206ZDEC2026", b"011800Z-020600ZDEC2026", 1)
-        self.assertNotEqual(hourly, raw)
-        self.assertNotEqual(hourly, full)
-        advisory = parse_advisory(hourly, "abpw")
-        self.assertEqual(advisory, parse_advisory(full, "abpw"))
-        self.assertEqual(advisory.issue_at, datetime(2026, 12, 1, 18, tzinfo=timezone.utc).timestamp())
-        self.assertEqual(advisory.valid_until_at, datetime(2026, 12, 2, 6, tzinfo=timezone.utc).timestamp())
-        _fresh_advisory(advisory, advisory.valid_until_at, "abpw")
-        with self.assertRaisesRegex(FeedError, "stale"):
-            _fresh_advisory(advisory, advisory.valid_until_at + 1, "abpw")
-
-        for bad, message in (
-            (hourly.replace(b"011800", b"011759", 1), "header disagrees"),
-            (hourly.replace(b"011800", b"011801", 1), "header disagrees"),
-            (hourly.replace(b"0206Z", b"0219Z", 1), "interval is invalid"),
-            (hourly.replace(b"0206Z", b"020600Z", 1), "lacks a dated"),
-            (hourly.replace(b"REISSUED/", b"ISSUED/", 1), "lacks a dated"),
-            (hourly.replace(b"RMKS/", b"ISSUED 0118Z-0206ZDEC2026//\r\nRMKS/", 1), "lacks a dated"),
-        ):
-            with self.subTest(message=message, body=hashlib.sha256(bad).hexdigest()):
-                with self.assertRaisesRegex(FeedError, message):
-                    parse_advisory(bad, "abpw", rss_issue=("Reissued", "01/1759Z"))
-
-    def test_authentic_abio_region_wrap_keeps_strict_interval_and_basin_checks(self):
-        captured = FIXTURES / "live-20261021-indian-wrap"
-        record = json.loads((captured / "manifest.json").read_text())["records"][0]
-        raw = (captured / record["path"]).read_bytes()
-        self.assertEqual((len(raw), hashlib.sha256(raw).hexdigest()),
-                         (record["bytes"], record["sha256"]))
-        self.assertIn(b"INDIAN \r\nOCEAN/211800Z-221800ZOCT2026//", raw)
-        advisory = parse_advisory(raw, "abio")
-        self.assertEqual((advisory.issue_at, advisory.valid_until_at), (
-            datetime(2026, 10, 21, 18, tzinfo=timezone.utc).timestamp(),
-            datetime(2026, 10, 22, 18, tzinfo=timezone.utc).timestamp()))
-        self.assertEqual(advisory.areas[1].warned_codes, ("02S",))
-
-        # Older reissues place the date on its own line after the subject.
-        reissued = (FIXTURES / "live-20261020-promotion/jtwc-abio-advisory.txt").read_bytes()
-        self.assertIn(b"INDIAN OCEAN \r\nREISSUED/", reissued)
-        reissued = reissued.replace(b"INDIAN OCEAN ", b"INDIAN \r\nOCEAN ", 1)
-        self.assertEqual(parse_advisory(reissued, "abio").issue_at,
-                         datetime(2026, 10, 20, 8, 30, tzinfo=timezone.utc).timestamp())
-
-        malformed = (
-            (raw.replace(b"221800ZOCT2026", b"321800ZOCT2026", 1),
-             "validity interval is invalid"),
-            (raw.replace(b"RMKS/", b"ISSUED/211800Z-221800ZOCT2026//\r\nRMKS/", 1),
-             "JTWC ABIO advisory lacks a dated issue interval"),
-            (raw.replace(b"INDIAN \r\nOCEAN/", b"INDIAN \r\n\r\nOCEAN/", 1),
-             "JTWC ABIO advisory lacks a dated issue interval"),
-        )
-        for body, message in malformed:
-            with self.subTest(body=hashlib.sha256(body).hexdigest()):
-                with self.assertRaisesRegex(FeedError, message):
-                    parse_advisory(body, "abio")
-        with self.assertRaisesRegex(FeedError, "subject disagrees with region"):
-            parse_advisory(raw, "abpw")
-
-    def test_authentic_slash_reissue_keeps_date_region_and_freshness_guards(self):
-        captured = FIXTURES / "live-20261105-slash-reissue"
-        record = json.loads((captured / "manifest.json").read_text())["records"][0]
-        raw = (captured / record["path"]).read_bytes()
-        self.assertEqual((len(raw), hashlib.sha256(raw).hexdigest()),
-                         (record["bytes"], record["sha256"]))
-        self.assertIn(b"INDIAN \r\nOCEAN/REISSUED/051800Z-061800ZNOV2026//", raw)
-        issued = datetime(2026, 11, 5, 18, tzinfo=timezone.utc).timestamp()
-        until = datetime(2026, 11, 6, 18, tzinfo=timezone.utc).timestamp()
-        for separator in (b"/", b" ", b" \r\n"):
-            with self.subTest(separator=separator):
-                body = raw.replace(b"OCEAN/REISSUED/", b"OCEAN" + separator + b"REISSUED/")
-                advisory = parse_advisory(body, "abio")
-                self.assertEqual((advisory.issue_at, advisory.issued_at,
-                                  advisory.valid_until_at, advisory.reissued),
-                                 (issued, issued, until, True))
-                self.assertEqual([storm.id for storm in advisory.invests], ["SH942027"])
-                _fresh_advisory(advisory, until, "abio")
-                with self.assertRaisesRegex(FeedError, "advisory is stale"):
-                    _fresh_advisory(advisory, until + 1, "abio")
-                with self.assertRaisesRegex(FeedError, "future-dated"):
-                    _fresh_advisory(advisory, issued - 3601, "abio")
-        malformed = (
-            raw.replace(b"OCEAN/REISSUED/", b"OCEAN//REISSUED/"),
-            raw.replace(b"051800Z-061800ZNOV2026//", b"051800Z-061800ZNOV2026/"),
-            raw.replace(b"061800ZNOV2026", b"061800Z"),
-            raw.replace(b"ABIO10 PGTW 051800", b"ABIO10 PGTW 071800"),
-            raw.replace(b"RMKS/", b"ISSUED/051800Z-061800ZNOV2026//\r\nRMKS/", 1),
-            raw.replace(b"RMKS/", b"SUBJ/BROKEN\r\nRMKS/", 1),
-        )
-        for body in malformed:
-            with self.subTest(body=hashlib.sha256(body).hexdigest()):
-                with self.assertRaises(FeedError):
-                    parse_advisory(body, "abio")
-        with self.assertRaisesRegex(FeedError, "subject disagrees with region"):
-            parse_advisory(raw, "abpw")
-
-    def test_advisory_month_year_rollover_and_invalid_intervals(self):
-        rollover = empty_advisory("abpw")
-        for header, interval, issue, until in (
-                (b"311800", b"311800Z-010600ZNOV2026", (2026, 10, 31, 18),
-                 (2026, 11, 1, 6)),
-                (b"311800", b"311800Z-010600ZJAN2027", (2026, 12, 31, 18),
-                 (2027, 1, 1, 6))):
-            with self.subTest(interval=interval):
-                body = rollover.replace(b"ABPW10 PGTW 190900", b"ABPW10 PGTW " + header)
-                body = body.replace(b"190900Z-200600ZOCT2026", interval)
-                advisory = parse_advisory(body, "abpw")
-                self.assertEqual(advisory.issue_at,
-                                 datetime(*issue, tzinfo=timezone.utc).timestamp())
-                self.assertEqual(advisory.valid_until_at,
-                                 datetime(*until, tzinfo=timezone.utc).timestamp())
-        reissue = (empty_advisory("abpw")
-                   .replace(b"ABPW10 PGTW 190900", b"ABPW10 PGTW 010030", 1)
-                   .replace(b"ISSUED/190900Z-200600ZOCT2026//",
-                            b"REISSUED/312300Z-010600ZNOV2026//", 1))
-        parsed = parse_advisory(reissue, "abpw")
-        self.assertEqual((parsed.issue_at, parsed.issued_at, parsed.valid_until_at), (
-            datetime(2026, 10, 31, 23, tzinfo=timezone.utc).timestamp(),
-            datetime(2026, 11, 1, 0, 30, tzinfo=timezone.utc).timestamp(),
-            datetime(2026, 11, 1, 6, tzinfo=timezone.utc).timestamp()))
-        original = (FIXTURES / "live-20261020-promotion/jtwc-abpw-advisory.txt").read_bytes()
-        for bad in (b"200600Z-200500ZOCT2026",  # Reversed.
-                    b"200600Z-210700ZOCT2026",  # More than 24 hours.
-                    b"200600Z-320600ZOCT2026",  # Invalid calendar day.
-                    b"200600Z-210600ZOCT2026/",  # Extra terminator.
-                    b"200600Z-UNSET"):
-            with self.subTest(interval=bad):
-                body = original.replace(b"200600Z-210600ZOCT2026", bad)
-                with self.assertRaises(FeedError):
-                    parse_advisory(body, "abpw")
-        missing_end = original.replace(b"200600Z-210600ZOCT2026//",
-                                       b"200600Z-210600ZOCT2026/")
-        with self.assertRaisesRegex(FeedError, "lacks a dated issue interval"):
-            parse_advisory(missing_end, "abpw")
-        duplicated = original.replace(b"RMKS/", b"ISSUED/200600Z-210600ZOCT2026//\r\nRMKS/", 1)
-        with self.assertRaisesRegex(FeedError, "lacks a dated issue interval"):
-            parse_advisory(duplicated, "abpw")
-        wrong_header = original.replace(b"ABPW10 PGTW 200600", b"ABPW10 PGTW 200601", 1)
-        with self.assertRaisesRegex(FeedError, "header disagrees with issue time"):
-            parse_advisory(wrong_header, "abpw")
-        for extra in (b"ISSUED/200600Z-201700ZOCT2026/",
-                      b"ISSUED/200600Z-201700ZOCT2026///",
-                      b"ISSUED/200600Z-201700ZOCT2026//JUNK",
-                      b"ISSUED 200600Z-201700ZOCT2026//"):
-            with self.subTest(extra=extra):
-                body = original.replace(b"RMKS/", extra + b"\r\nRMKS/", 1)
-                with self.assertRaisesRegex(FeedError, "lacks a dated issue interval"):
-                    parse_advisory(body, "abpw")
-        extra_subject = original.replace(
-            b"RMKS/",
-            b"SUBJ/SIGNIFICANT TROPICAL WEATHER ADVISORY FOR THE "
-            b"WESTERN AND SOUTH PACIFIC OCEANS/BROKEN\r\nRMKS/", 1)
-        with self.assertRaisesRegex(FeedError, "lacks a dated issue interval"):
-            parse_advisory(extra_subject, "abpw")
-
-    def test_advisory_validity_controls_cache_and_last_good_pair(self):
-        settings = self.config("StormCheckIntervalSeconds=86400\n")
-        short = MappedFetcher()
-        url = JTWC + "abpwweb.txt"
-        short.payloads[url] = short.payloads[url].replace(
-            b"190900Z-200600ZOCT2026", b"190900Z-191200ZOCT2026")
-        first = run(self.fs, settings, fetcher=short, now=NOW)
-        self.assertEqual(first.outcome, "changed", first.message)
-        deadline = datetime(2026, 10, 19, 12, tzinfo=timezone.utc).timestamp()
-        self.assertEqual(self.read_state(settings)["products"]["storm"]["source_valid_until_at"],
-                         deadline)
-        saved = (self.fs.read(settings.storm.marker), self.fs.read(settings.storm.arc))
-        cached_fetcher = MappedFetcher()
-        cached = run(self.fs, settings, fetcher=cached_fetcher, now=deadline)
-        self.assertEqual((cached.outcome, cached.successful_at), ("unchanged", deadline))
-        self.assertEqual(cached_fetcher.calls, [])
-        expired = MappedFetcher()
-        expired.payloads[url] = short.payloads[url]
-        failed = run(self.fs, settings, fetcher=expired, now=deadline + 1)
-        self.assertEqual((failed.outcome, failed.successful_at), ("failed", deadline))
-        self.assertIn("ABPW advisory is stale", failed.message)
-        self.assertIn(url, expired.calls)
-        self.assertEqual((self.fs.read(settings.storm.marker),
-                          self.fs.read(settings.storm.arc)), saved)
-        refreshed = MappedFetcher()
-        recovered = run(self.fs, settings, fetcher=refreshed, now=deadline + 2)
-        self.assertEqual((recovered.outcome, recovered.successful_at),
-                         ("unchanged", deadline + 2))
-        self.assertIn(url, refreshed.calls)
-        self.assertEqual((self.fs.read(settings.storm.marker),
-                          self.fs.read(settings.storm.arc)), saved)
-        self.assertEqual(recovered.source_at, first.source_at)
-        self.assertIn(legacy_time(deadline + 2), self.fs.read(settings.labels).decode())
-
-    def test_official_dissipated_invest_is_excluded_without_reusing_previous_fix(self):
-        bulletin = LIVE_ABIO.read_bytes()
-        advisory = parse_advisory(bulletin, "abio")
-        self.assertEqual([area.cyclone_none for area in advisory.areas], [True, True])
-        self.assertEqual([storm.id for storm in advisory.invests], ["SH932027"])
-        self.assertEqual((advisory.invests[0].current.lat,
-                          advisory.invests[0].current.lon), (3.2, 57.1))
-        for broken in (
-                bulletin.replace(b"HAS DISSIPATED", b"HAS WEAKENED"),
-                bulletin.replace(b"IN THE NEXT 24 HOURS.",
-                                 b"IN THE NEXT 24 HOURS. IS NOW LOCATED NEAR 4.0N 57.0E.", 1),
-                bulletin.replace(b"4.0N 57.0E HAS DISSIPATED",
-                                 b"94.0N 57.0E HAS DISSIPATED")):
-            with self.subTest(broken=broken[:120]), self.assertRaises(FeedError):
-                parse_advisory(broken, "abio")
-
-    def test_dissipated_bulletin_publishes_coherent_fixture_marker_and_arcs(self):
-        settings = self.config("StormCheckIntervalSeconds=0\n")
-        fetcher = MappedFetcher()
-        fetcher.payloads[JTWC + "abioweb.txt"] = LIVE_ABIO.read_bytes()
-        result = run(self.fs, settings, fetcher=fetcher, now=LIVE_NOW)
-        self.assertEqual((result.outcome, result.count), ("changed", 4), result.message)
-        marker = self.fs.read(settings.storm.marker).decode()
-        arc = self.fs.read(settings.storm.arc).decode()
-        self.assertIn('"Invest 93S"', marker)
-        self.assertIn('"Champi"', marker)
-        self.assertIn('"Wati"', marker)
-        self.assertIn('"Trudy"', marker)
-        self.assertIn('   3.20   57.10 "Invest 93S"', marker)
-        self.assertNotIn('"Invest 96A"', marker)
-        self.assertNotIn(' 4.00   57.00 ', marker)
-        self.assertGreater(len(marker.splitlines()), 5)
-        self.assertGreater(len(arc.splitlines()), 10)
-        self.assertIn("color=Blue", arc)
-        self.assertIn("color=SkyBlue", arc)
-        self.assertIn("   7.60  -88.00    7.40  -89.20 color=Blue", arc)
-        self.assertIn("  19.60 -107.40   19.70 -107.60 color=SkyBlue", arc)
-        self.assertNotIn(" 4.00   57.00 ", arc)
-        self.assertIn("Storm Information Last Updated", self.fs.read(settings.labels).decode())
-
-    def test_ambiguous_advisory_fails_instead_of_promoting_previous_position(self):
-        original = (FIXTURES / "jtwc-abio-20261019.txt").read_bytes()
-        for corrupt in (original.replace(b"IS NOW LOCATED NEAR 4.0N 57.0E", b"IS NOW AT 4.0N 57.0E"),
-                        original.replace(b"INVEST 96A", b"INVEST 96W"),
-                        original.replace(b"TROPICAL DISTURBANCE SUMMARY:", b"DISTURBANCE SUMMARY:", 1)):
-            with self.subTest(corrupt=corrupt[:60]), self.assertRaises(FeedError):
-                parse_advisory(corrupt, "abio")
-
-    def test_nonempty_subtropical_section_fails_closed_and_retains_outputs(self):
-        empty = empty_advisory("abio")
-        changed = empty.replace(b"C. SUBTROPICAL SYSTEM SUMMARY: NONE.",
-                                b"C. SUBTROPICAL SYSTEM SUMMARY: "
-                                b"(1) SUBTROPICAL SYSTEM INVEST 96A IS CURRENT.", 1)
-        with self.assertRaisesRegex(FeedError, "subtropical summary"):
-            parse_advisory(changed, "abio")
-        hidden = empty.replace(b"C. SUBTROPICAL SYSTEM SUMMARY: NONE.",
-                               b"C. SUBTROPICAL SYSTEM SUMMARY: NONE.\n"
-                               b"(1) SUBTROPICAL SYSTEM INVEST 96A IS CURRENT.", 1)
-        with self.assertRaisesRegex(FeedError, "subtropical summary"):
-            parse_advisory(hidden, "abio")
-        terminated = empty + b"//\nNNNN\n"
-        self.assertEqual(len(parse_advisory(terminated, "abio").invests), 0)
-        settings = self.config("StormCheckIntervalSeconds=0\n")
-        first = run(self.fs, settings, fetcher=MappedFetcher(), now=NOW)
-        self.assertEqual(first.outcome, "changed")
-        marker, arc = self.fs.read(settings.storm.marker), self.fs.read(settings.storm.arc)
-        fetcher = MappedFetcher()
-        fetcher.payloads[JTWC + "abioweb.txt"] = changed
-        failed = run(self.fs, settings, fetcher=fetcher, now=NOW + 60)
-        self.assertEqual(failed.outcome, "failed")
-        self.assertEqual(failed.successful_at, NOW)
-        self.assertEqual((self.fs.read(settings.storm.marker),
-                          self.fs.read(settings.storm.arc)), (marker, arc))
 
     def test_kmz_identity_mismatch_or_ambiguity_keeps_last_good_pair(self):
         settings = self.config("StormCheckIntervalSeconds=0\n")
@@ -1021,8 +526,8 @@ class StormSourcesTests(Sandbox):
                 collect_snapshot(fetcher, now=NOW)
         with self.assertRaisesRegex(FeedError, "confirm an empty"):
             parse_jtwc_rss(empty_rss().replace(b"No active", b"Unknown"))
-        with self.assertRaisesRegex(FeedError, "both significant advisories"):
-            parse_jtwc_rss(empty_rss().replace(b"abioweb.txt", b"missing.txt"))
+        self.assertEqual(parse_jtwc_rss(empty_rss().replace(b"abioweb.txt", b"missing.txt")),
+                         parse_jtwc_rss(empty_rss()))
 
     def test_explicit_empty_at_both_official_indexes_is_valid(self):
         fetcher = MappedFetcher()
@@ -1114,11 +619,14 @@ class StormSourcesTests(Sandbox):
         fetcher = MappedFetcher()
         fetcher.payloads[JTWC + "abioweb.txt"] = LIVE_ABIO.read_bytes()
         warning = settings.storm.warning
-        snapshot = replace(collect_snapshot(fetcher, now=LIVE_NOW), providers=(),
-                           valid_until_at=LIVE_NOW + 60 + 4 * warning)
+        snapshot = collect_snapshot(fetcher, now=LIVE_NOW)
+        lanes = {lane: replace(part, valid_until_at=LIVE_NOW + 60 + 4 * warning)
+                 for lane, part in snapshot.providers}
+        def provide(lane, *args, **kwargs):
+            return lanes[lane]
         self.assertLess(snapshot.oldest_source_at, LIVE_NOW - 2 * warning)
 
-        with patch("totalmarker.features.storm.collect_snapshot", return_value=snapshot):
+        with patch("totalmarker.features.storm.collect_provider", side_effect=provide):
             changed = run(self.fs, settings, now=LIVE_NOW)
         self.assertEqual(changed.outcome, "changed")
         marker = self.fs.read(settings.storm.marker)
@@ -1131,7 +639,7 @@ class StormSourcesTests(Sandbox):
         self.assertIn(legacy_time(LIVE_NOW), row)
         self.assertIn("color=Green", row)
 
-        with patch("totalmarker.features.storm.collect_snapshot", return_value=snapshot):
+        with patch("totalmarker.features.storm.collect_provider", side_effect=provide):
             unchanged = run(self.fs, settings, now=LIVE_NOW + 60)
         self.assertEqual(unchanged.outcome, "unchanged")
         unchanged_record = self.read_state(settings)["products"]["storm"]
@@ -1150,7 +658,7 @@ class StormSourcesTests(Sandbox):
         self.assertEqual(self.read_state(settings)["products"]["storm"]["installed_at"],
                          LIVE_NOW)
 
-        with patch("totalmarker.features.storm.collect_snapshot",
+        with patch("totalmarker.features.storm.collect_provider",
                    side_effect=FeedError("synthetic source failure")):
             failed = run(self.fs, settings, now=LIVE_NOW + 60 + 2 * warning + 1)
         self.assertEqual(failed.outcome, "failed")

@@ -618,7 +618,7 @@ separate. No network request is made by saved health.
   with at most 60 seconds of future clock skew. This is an application policy,
   not a USGS guarantee. Missing/invalid generation stays unassessed; stale empty
   feeds remain stale. Saved output must match the current quake settings.
-- Storms use the saved bulletin-validity endpoint; volcanoes use weekly coverage.
+- Storms use the earliest verified lane cutoff and flag incomplete coverage; volcanoes use weekly coverage.
 - NORAD reuses the normal cached-TLE checksum, ID, and epoch validator with the
   configured maximum age, verified outputs, source settings, and icon checks.
   Missing or inconclusive evidence stays unassessed; expired epochs are stale.

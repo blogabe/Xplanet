@@ -305,7 +305,8 @@ def _quake_stale(record, settings, now):
 
 def _storm_stale(record, now):
     cutoff = record.get("source_valid_until_at")
-    return bool(record.get("provider_failures") or (cutoff is not None and now > cutoff))
+    return bool(record.get("provider_failures") or record.get("invest_failure")
+                or (cutoff is not None and now > cutoff))
 
 
 

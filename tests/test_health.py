@@ -187,9 +187,12 @@ class HealthTests(Sandbox):
             self.assertNotEqual(fs.root, self.root)
             return result
         with patch.dict(health.RUNNERS, {'storm': observed_run}):
-            report = self.live(lambda: Fetcher(ScriptedTransport(Response(200, {}, b'not-json'))))
+            report = self.live(lambda: Fetcher(ScriptedTransport(
+                *[Response(200, {}, b'not-json') for _ in range(3)])))
         self.assertEqual(report['storm']['status'], 'invalid_content')
-        self.assertEqual(report['storm']['message'], 'Storm NHC active index is invalid JSON')
+        self.assertIn('Storm NHC active index is invalid JSON', report['storm']['message'])
+        self.assertIn('JTWC:', report['storm']['message'])
+        self.assertIn('INVESTS:', report['storm']['message'])
         self.assertTrue(captures)
         self.assertTrue(all(not root.exists() for root in captures))
         self.assertEqual(self.fs.read(REJECT_CAPTURE), original_capture)

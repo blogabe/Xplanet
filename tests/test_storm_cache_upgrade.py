@@ -67,7 +67,7 @@ class StormCacheUpgradeTests(Sandbox):
         broken = FailingFetcher()
         failed = run(self.fs, settings, fetcher=broken, now=NOW)
         self.assertEqual(failed.outcome, "failed")
-        self.assertEqual(broken.calls, 1)  # Cache was bypassed after upgrade.
+        self.assertEqual(broken.calls, 3)  # Cache was bypassed after upgrade.
         self.assertEqual((failed.installed_at, failed.successful_at), (old, old))
         self.assertEqual((self.fs.read(settings.storm.marker),
                           self.fs.read(settings.storm.arc)), (marker, arc))
