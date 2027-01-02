@@ -192,7 +192,6 @@ class IndependentLaneTests(Sandbox):
         self.assertIn(b"color=Red",self.fs.read(settings.labels))
 
     def test_partial_zero_invests_is_red_even_on_cache_hit_window(self):
-        from dataclasses import replace
         from totalmarker.health import observational_freshness
         source=packet()
         uri=JTWC+"abpwweb.txt"

@@ -1,6 +1,5 @@
 """Guard the new time, structure and partial-invest rules on real bulletin bytes."""
 from datetime import datetime, timezone
-from pathlib import Path
 import json
 import unittest
 

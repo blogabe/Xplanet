@@ -19,8 +19,7 @@ from totalmarker.labels import legacy_time
 from totalmarker.state import StormPublisher, load_state, recover_pending
 from totalmarker.storm_sources import (collect_provider, collect_snapshot, NHC_ATCF, NHC_INDEX,
                                        JTWC_RSS, parse_jtwc_rss,
-                                       parse_jtwc_warning, parse_jtwc_kmz, parse_nhc_best,
-                                       _jtwc_url,
+                                       parse_jtwc_warning, parse_jtwc_kmz, _jtwc_url,
                                        parse_nhc_forecast)
 from totalmarker.storm_model import render_bodies, StormStyle
 from .support import Sandbox

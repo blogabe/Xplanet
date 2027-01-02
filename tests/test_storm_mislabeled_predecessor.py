@@ -4,9 +4,6 @@ from io import BytesIO
 from pathlib import Path
 from zipfile import ZipFile
 
-from totalmarker.errors import FeedError
-from totalmarker.features.storm import run
-from totalmarker.storm_advisory import parse_advisory
 from totalmarker.storm_sources import collect_snapshot
 from .support import Sandbox
 from .support_storm import JTWC, ReceiptPacket

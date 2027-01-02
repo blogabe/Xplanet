@@ -1,21 +1,12 @@
 """Captured official JTWC invest-to-warning transition, tested without live feeds."""
-from contextlib import redirect_stdout
-from dataclasses import asdict
 from datetime import datetime, timezone
 import hashlib
-import io
 import json
 from pathlib import Path
-from unittest.mock import patch
 
-from totalmarker.cli import main as cli_main
-from totalmarker.errors import FeedError
-from totalmarker.features.storm import run
 from totalmarker.http import Response
-from totalmarker.storm_advisory import parse_advisory
-from totalmarker.storm_sources import collect_snapshot, parse_jtwc_rss
+from totalmarker.storm_sources import collect_snapshot
 from .support import Sandbox
-from .support_storm import formation_fetcher
 
 
 CAPTURE = Path(__file__).parent / "fixtures/storm/live-20261020-promotion"

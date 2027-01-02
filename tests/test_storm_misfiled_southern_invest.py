@@ -1,14 +1,8 @@
 """Replay a misfiled southern invest and its independent numbered warning."""
 from datetime import datetime, timezone
-from io import BytesIO
-from zipfile import ZipFile
-import hashlib
 from pathlib import Path
 
-from totalmarker.errors import FeedError
-from totalmarker.features.storm import run
 from totalmarker.storm_advisory import parse_advisory
-from totalmarker.storm_model import TrackPoint
 from totalmarker.storm_sources import collect_snapshot
 from .support import Sandbox
 from .support_storm import JTWC, ReceiptPacket

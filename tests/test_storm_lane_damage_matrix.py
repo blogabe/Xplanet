@@ -41,7 +41,8 @@ class DamageMatrix(Sandbox):
         )
         for label,body,count,degraded in cases:
             with self.subTest(case=label):
-                source=packet(); source.payloads[uri]=body
+                source=packet()
+                source.payloads[uri]=body
                 self.assertNotEqual(body,raw)
                 self.assertEqual(collect_provider("jtwc",source,now=NOW),warning)
                 self.assertNotIn(uri,source.calls)
@@ -56,16 +57,19 @@ class DamageMatrix(Sandbox):
     def test_rss_damage_does_not_change_verified_invests(self):
         original=packet()
         expected=collect_provider("invests",original,now=NOW)
-        source=packet(); source.payloads[JTWC_RSS]=source.payloads[JTWC_RSS].replace(
+        source=packet()
+        source.payloads[JTWC_RSS]=source.payloads[JTWC_RSS].replace(
             b"sh0927web.txt",b"unknown.txt")
         with self.assertRaises(FeedError):
             collect_provider("jtwc",source,now=NOW)
         self.assertEqual(collect_provider("invests",source,now=NOW),expected)
-        source=packet(); source.payloads[JTWC_RSS]=source.payloads[JTWC_RSS].replace(
+        source=packet()
+        source.payloads[JTWC_RSS]=source.payloads[JTWC_RSS].replace(
             b"abioweb.txt",b"unknown.txt").replace(b"abpwweb.txt",b"unknown2.txt")
         self.assertEqual(collect_provider("jtwc",source,now=NOW).storms[0].id,"SH092027")
         self.assertEqual(collect_provider("invests",source,now=NOW),expected)
-        source=packet(); source.payloads[JTWC_RSS]=b"not XML"
+        source=packet()
+        source.payloads[JTWC_RSS]=b"not XML"
         with self.assertRaises(FeedError):
             collect_provider("jtwc",source,now=NOW)
         self.assertEqual(collect_provider("invests",source,now=NOW),expected)
