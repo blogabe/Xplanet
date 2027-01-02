@@ -237,9 +237,9 @@ def _current_position(text):
 
 
 def _dissipated(paragraph, code):
-    """Recognize only a complete explicit stand-down, never reuse its old fix."""
+    """Return the previous fix of a complete explicit stand-down for validation only."""
     if not re.search(r"\b(?:DISSIPATED|NO LONGER SUSPECT)\b", paragraph):
-        return False
+        return None
     match = DISSIPATED.fullmatch(" ".join(paragraph.split()))
     if not match or match[1] != code:
         raise FeedError("Storm JTWC dissipated invest status is ambiguous")
@@ -247,7 +247,11 @@ def _dissipated(paragraph, code):
     lon = float(match[4]) * (-1 if match[5] == "W" else 1)
     if not -90 <= lat <= 90 or not -180 <= lon <= 180:
         raise FeedError("Storm JTWC previous invest position is out of range")
-    return True
+    return lat, lon
+
+
+def _pacific_s_position(lat, lon):
+    return lat < 0 and 135 <= lon <= 180
 
 
 def _promoted_warning(paragraph, code, area_number, cyclone, warned_codes):
@@ -334,6 +338,7 @@ def parse_advisory(raw, kind, *, rss_issue=None):
         raise FeedError("Storm JTWC advisory lacks both expected basin areas")
     result = []
     seen_invest_codes = set()
+    seen_invest_ids = set()
     for index, match in enumerate(area_matches):
         end = area_matches[index + 1].start() if index == 0 else len(text)
         body = text[match.end():end]
@@ -366,7 +371,6 @@ def parse_advisory(raw, kind, *, rss_issue=None):
         invests = []
         dissipated = []
         position_time = datetime.fromtimestamp(position_at, timezone.utc)
-        year = storm_season(position_time, basin)
         promoted_warnings = set()
         promotions = []
         if not disturbance_none:
@@ -385,7 +389,15 @@ def parse_advisory(raw, kind, *, rss_issue=None):
                 code = codes[0]
                 promoted = _promoted_warning(paragraph, code, index + 1,
                                              cyclone, warned_codes)
-                if code[-1] not in letters and (
+                # ABPW has published an active S invest east of ABIO's 135E
+                # boundary, even in its northern section. Accept the geographic
+                # case in either section so a corrected heading is harmless.
+                # Keep the stated suffix and SH identity. The same geography
+                # is required for an explicit stand-down's previous fix.
+                # Numbered warning and promotion rules remain unchanged.
+                pacific_s_invest = (kind == "abpw"
+                                    and re.fullmatch(r"9[0-9]S", code) is not None)
+                if code[-1] not in letters and not pacific_s_invest and (
                         promoted is None or not FOREIGN_PREDECESSOR.fullmatch(code)):
                     raise FeedError("Storm JTWC disturbance lacks one basin-valid invest code")
                 if code in seen_invest_codes:
@@ -397,16 +409,23 @@ def parse_advisory(raw, kind, *, rss_issue=None):
                     promoted_warnings.add(promoted)
                     promotions.append((code, promoted))
                     continue
-                identity = basin + code[:2] + str(year)
-                if _dissipated(paragraph, code):
+                invest_basin = "SH" if pacific_s_invest else basin
+                identity = invest_basin + code[:2] + str(storm_season(position_time, invest_basin))
+                if identity in seen_invest_ids:
+                    raise FeedError("Storm JTWC advisory repeats an invest")
+                seen_invest_ids.add(identity)
+                previous = _dissipated(paragraph, code)
+                if previous is not None:
+                    if pacific_s_invest and not _pacific_s_position(*previous):
+                        raise FeedError("Storm JTWC disturbance lacks one basin-valid invest code")
                     dissipated.append(DissipatedInvest(identity, code))
                     continue
                 lat, lon = _current_position(paragraph)
+                if pacific_s_invest and not _pacific_s_position(lat, lon):
+                    raise FeedError("Storm JTWC disturbance lacks one basin-valid invest code")
                 invests.append(Storm(identity, "Invest " + code, "DEP",
                                      TrackPoint(position_at, lat, lon), None, (), None, (),
                                      "not_issued"))
-        if len({storm.id for storm in invests}) != len(invests):
-            raise FeedError("Storm JTWC advisory repeats an invest")
         result.append(AdvisoryArea(area_name, group, cyclone_none, warned_codes,
                                    tuple(invests), tuple(promotions), final_codes,
                                    tuple(dissipated), disturbance_none))
