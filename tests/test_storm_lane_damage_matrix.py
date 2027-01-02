@@ -54,6 +54,43 @@ class DamageMatrix(Sandbox):
                     self.assertEqual(len(invests.storms),count)
                     self.assertEqual(bool(invests.gaps),degraded)
 
+    def test_empty_region_notice_wording_preserves_other_regions_warning(self):
+        source = packet()
+        raw = source.payloads[JTWC_RSS]
+        expected = collect_provider("jtwc", source, now=NOW)
+        self.assertEqual([s.id for s in expected.storms], ["SH092027"])
+        for old, new in (
+            (b"* Includes", b"*Includes"),
+            (b"Bay of Bengal", b"the Bay of Bengal"),
+            (b"No Current Tropical Cyclone Warnings", b"No Active Tropical Cyclone Warnings"),
+        ):
+            with self.subTest(wording=new):
+                changed = packet()
+                changed.payloads[JTWC_RSS] = raw.replace(old, new, 1)
+                self.assertNotEqual(changed.payloads[JTWC_RSS], raw)
+                self.assertEqual(collect_provider("jtwc", changed, now=NOW), expected)
+
+    def test_cross_advisory_duplicate_invest_is_withdrawn_not_deduplicated(self):
+        source = packet()
+        uri = JTWC + "abioweb.txt"
+        raw = source.payloads[uri]
+        # Both bulletins independently have a plausible current fix for 97S.
+        # The ABIO source also has an unrelated, independently valid invest.
+        before, after = raw.rsplit(b"   B. TROPICAL DISTURBANCE SUMMARY: NONE.", 1)
+        source.payloads[uri] = (
+            before + b"   B. TROPICAL DISTURBANCE SUMMARY:\r\n"
+            b"      (1) THE AREA OF CONVECTION (INVEST 97S) LOCATED NEAR 12.7S 134.1E.\r\n"
+            b"      (2) THE AREA OF CONVECTION (INVEST 96S) LOCATED NEAR 11.0S 100.0E.\r\n"
+            b"      (3) NO OTHER SUSPECT AREAS." + after)
+        from totalmarker.storm_advisory import parse_advisory
+        abio = parse_advisory(source.payloads[uri], "abio", now=NOW)
+        self.assertEqual({s.id for s in abio.invests}, {"SH972027", "SH962027"})
+        abpw = parse_advisory(source.payloads[JTWC + "abpwweb.txt"], "abpw", now=NOW)
+        self.assertEqual({s.id for s in abpw.invests}, {"SH972027"})
+        invests = collect_provider("invests", source, now=NOW)
+        self.assertEqual([s.id for s in invests.storms], ["SH962027"])
+        self.assertIn(("SH972027", "advisories disagree about this invest", ""), invests.gaps)
+
     def test_rss_damage_does_not_change_verified_invests(self):
         original=packet()
         expected=collect_provider("invests",original,now=NOW)

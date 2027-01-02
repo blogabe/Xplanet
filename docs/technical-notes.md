@@ -20,25 +20,24 @@ Pacific, JTWC numbered cyclones from the RSS warning and KMZ products, and
 JTWC invests from the fixed ABPW and ABIO significant-weather bulletins.
 Known formation-alert links are recognized but their text and tracks are
 not fetched. An unfamiliar warning link or a missing numbered-warning
-track fails the cyclone lane. Advisory prose can no longer stop an
-independently validated numbered cyclone.
+track fails the cyclone lane.
 
 The bulletin's WMO header supplies the invest position time; the declared
 expiry anchors its date and bounds freshness. If the dated end cannot be
 read, resolve the header against the current UTC date and use header plus
 24 hours. Reject ambiguous, future, or expired clocks. A fresh download
 does not renew old content. An early reissue can precede the declared
-24-hour interval by up to one hour; no RSS corroboration is needed. An
-invest has no invented history or forecast.
+24-hour interval by up to one hour. An invest has no invented history or
+forecast.
 
 A structurally complete bulletin may have an unreadable numbered paragraph.
 Skip and report that paragraph, rather than guessing a position or claiming
 all-clear. Missing basin headings, sections, or numbering fail the invest
 lane as a whole. Explicit stand-downs and promotions remove the invest;
 a previous position never becomes a current fix. An explicit same-basin
-invest can have a number below 90, as in the December 20 bulletin. The
-specific 90–99S exception under ABPW still requires a current (or explicitly
-stood-down previous) fix south of the equator at 135–180°E.
+invest can have a number below 90. The specific 90–99S exception under ABPW
+still requires a current (or explicitly stood-down previous) fix south of the
+equator at 135–180°E.
 
 Valid lanes publish independently on first install and after parser or
 style changes. Each failed lane may retain its previously validated rows
@@ -53,12 +52,8 @@ Each lane stores a small validated list of storm IDs, separately from the
 legacy agency records. A numbered warning wins an exact-ID conflict.
 Filter overlapping fresh invests; if a retained invest block overlaps a
 warning, withdraw that whole stale block and flag it. Unknown IDs are not
-inferred from rendered text. An old combined JTWC block can remain flagged
-while the warning lane fails, but no new invest block is added beside it.
-If the advisory is unreadable during the first upgrade and the warning
-lane passes, existing unverifiable invests are withdrawn. Conceptual
-promotion to a different ID can briefly show both flagged rows, bounded
-by the old source cutoff.
+inferred from rendered text. Promotion to a different ID can briefly show
+both flagged rows, bounded by the old source cutoff.
 
 Incomplete coverage returns failure, sets a red label, and does not
 advance the last complete successful refresh time, even when no invests
@@ -124,11 +119,11 @@ reused by a custom caller retains its original deadline rather than resetting it
 A provider download or validation failure reports `failed` and does not advance
 its last successful label time. Verified prior rows can stay through the
 product-specific expiry; some layers can still publish valid rows from other
-sources. Labels continue aging. A fresh install without verified output has no affected layer until
-validated data is available; storms may publish independently verified rows
-with a red label before a complete refresh succeeds. Product commands return nonzero on
-failure. Offline label aging does not clear a
-saved provider failure. A later validated cloud response, not an attempted request,
+sources. Labels continue aging. A fresh install without verified output has no
+affected layer until validated data is available; storms may publish independently
+verified rows with a red label before a complete refresh succeeds. Product
+commands return nonzero on failure. Offline label aging does not clear a saved
+provider failure. A later validated cloud response, not an attempted request,
 advances its fetch time; failed checks are retried rather than treated as cached success.
 
 TotalMarker writes only to approved runtime areas inside its project root: `images/`, `markers/`, `arcs/`, `satellites/`, `logs/totalmarker/`, and `.state/totalmarker/`. An internal output symlink is allowed only when its destination remains in an approved area; outside-root and protected source/configuration paths are rejected. A shared local lock serializes jobs in one installation. Product journals can replay an interrupted output/state/label publication on the next run using the same configuration. The files are not one atomic filesystem transaction, so a viewer can briefly see a partial update before recovery. This lock does not coordinate separate computers syncing the same folder.

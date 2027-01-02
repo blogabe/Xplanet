@@ -46,7 +46,8 @@ manifest preserves the retrieval metadata and byte hash.
 
 `jtwc-abpw-20261026-2230.txt` and `jtwc-rss-20261027-reissue.xml` exercise
 ABPW's distinct reissue header and validity start, plus the matching RSS
-reissue link. Their byte hashes are pinned in `test_storm_sources.py`.
+reissue link. The advisory hash is pinned in the tests; the RSS hash is recorded
+in the fixture manifest.
 Their exact indexed fixture bytes are pinned in the shared
 [fixture provenance receipt](../provenance.json). Original retrieval times, request
 URL, HTTP metadata and transformation history are not independently established;

@@ -103,6 +103,8 @@ class IndependentLaneTests(Sandbox):
         later.payloads[uri] = b"unreadable bulletin"
         result = run(self.fs, settings, fetcher=later, now=NOW + 60)
         self.assertEqual((result.outcome, result.count), ("failed", 1), result.message)
+        self.assertIn("ABPW advisory lacks one dated header", result.message)
+        self.assertIn("numbered warning takes precedence over invest", result.message)
         self.assertIn(b"Nine", self.fs.read(settings.storm.marker))
         self.assertNotIn(b"Invest 09P", self.fs.read(settings.storm.marker))
         self.assertNotIn(b"Invest 98P", self.fs.read(settings.storm.marker))
@@ -160,6 +162,45 @@ class IndependentLaneTests(Sandbox):
         self.assertEqual((result.outcome, result.count), ("failed", 1))
         self.assertIn(b"Nine", self.fs.read(settings.storm.marker))
         self.assertNotIn(b"Invest 97S", self.fs.read(settings.storm.marker))
+
+    def test_reupgrade_ignores_stale_split_metadata_after_old_publisher(self):
+        import json
+        settings = self.config("StormCheckIntervalSeconds=0\n")
+        first = run(self.fs, settings, fetcher=packet(), now=NOW)
+        self.assertEqual((first.outcome, first.count), ("changed", 2))
+        state = self.read_state(settings)
+        record = state["products"]["storm"]
+        original_layout = record["lane_layout"]
+        original_ids = record["lane_ids"]
+        # Match the old publisher: it saves combined JTWC byte/count facts
+        # and its own source key, while preserving unknown additive fields.
+        # The captured packet has identical combined marker/arc bytes.
+        for key in ("marker_bytes", "arc_bytes", "count"):
+            record["providers"]["jtwc"][key] += record["invests"][key]
+        for key in ("source_at", "valid_until_at"):
+            record["providers"]["jtwc"][key] = min(
+                record["providers"]["jtwc"][key], record["invests"][key])
+        record["source_key"] = "b" * 64
+        record["checked_at"] = record["fetched_at"] = record["successful_at"] = NOW + 30
+        self.assertEqual(record["lane_layout"], original_layout)
+        self.assertEqual(record["lane_ids"], original_ids)
+        self.assertIn("invests", record)
+        self.fs.write(settings.state, json.dumps(state).encode())
+        broken = packet()
+        broken.payloads[JTWC_RSS] = b"bad RSS"
+        broken.payloads[JTWC + "abpwweb.txt"] = overlapping_bulletin()
+        result = run(self.fs, settings, fetcher=broken, now=NOW + 60)
+        self.assertEqual((result.outcome, result.count), ("failed", 2), result.message)
+        self.assertIn("legacy combined JTWC", result.message)
+        marker = self.fs.read(settings.storm.marker)
+        self.assertIn(b"Nine", marker)
+        self.assertIn(b"Invest 97S", marker)
+        self.assertNotIn(b"Invest 09P", marker)
+        self.assertNotIn(b"Invest 98P", marker)
+        self.assertIn(b"color=Red", self.fs.read(settings.labels))
+        final = self.read_state(settings)["products"]["storm"]
+        self.assertTrue(final["combined_jtwc"])
+        self.assertNotIn("invests", final)
 
     def test_held_rows_expire_at_most_six_hours_after_own_cutoff(self):
         from dataclasses import replace

@@ -237,9 +237,11 @@ def _refresh_lanes(client, previous, combined, options, now):
                     # cannot be safely sliced or retained alongside warnings.
                     parts.pop("invests", None)
     if gaps:
-        failures["invests"] = "; ".join(f"{label}: {reason}" for label, reason, _ in gaps[:12])
+        reasons = [failures["invests"]] if "invests" in failures else []
+        reasons.extend(f"{label}: {reason}" for label, reason, _ in gaps[:12])
         if len(gaps) > 12:
-            failures["invests"] += f"; {len(gaps)-12} more gaps"
+            reasons.append(f"{len(gaps)-12} more gaps")
+        failures["invests"] = "; ".join(reasons)
     return parts, failures, gaps, combined
 
 

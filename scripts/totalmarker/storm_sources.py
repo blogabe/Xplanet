@@ -303,10 +303,7 @@ def parse_jtwc_rss(body):
         # A category with no warning link must say so explicitly. Unrecognized
         # templating or a partly published RSS item cannot erase last-good data.
         empty_text = " ".join(" ".join(links.text).lower().split()).removesuffix(".")
-        known_empty = {"no current tropical cyclone warnings", "no active tropical systems"}
-        if category == "north":
-            known_empty.add("no current tropical cyclone warnings. * includes bay of bengal and arabian sea")
-        if not products and empty_text not in known_empty:
+        if not products and not re.search(r"\bno (?:active|current) tropical\b", empty_text):
             raise FeedError("Storm JTWC RSS does not confirm an empty region")
         items[category] = (date, products)
     if set(items) != {"north", "south"}:
