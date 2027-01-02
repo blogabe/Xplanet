@@ -24,12 +24,13 @@ that deadline. Mixed or incomplete coverage is reported as failed, does not
 advance the last complete success time, and uses a red label.
 `markers/storm` and `arcs/storm` are published as a pair.
 
-An active 90–99S invest in ABPW's Western North Pacific disturbance section
-is accepted only with an explicit current position south of the equator and
-at 135–180°E. It keeps its published suffix and Southern Hemisphere identity.
-Its misplaced heading does not change regional freshness, and an active S
-invest prevents ABIO's otherwise empty section from supplying an all-clear for
-S formation alerts. Other foreign active codes still fail validation.
+An active 90–99S invest in either ABPW disturbance section is accepted only
+with an explicit current position south of the equator and at 135–180°E.
+It keeps its published suffix and Southern Hemisphere identity, whether the
+heading is misplaced or corrected. The heading does not change regional
+freshness, and an active S invest prevents ABIO's otherwise empty section
+from supplying an all-clear for S formation alerts. Other foreign active
+codes still fail validation.
 
 A JTWC ABPW bulletin explicitly marked REISSUED may have a WMO header up to one
 hour before the body's start, but only when that exact header time also appears

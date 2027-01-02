@@ -22,6 +22,21 @@ def captured():
     return ReceiptPacket(CAPTURE, default_date="Sat, 02 Jan 2027 15:10:05 GMT")
 
 
+def corrected_heading(raw):
+    # Synthetic relocation of the same published invest, not a captured update.
+    start = raw.index(b"      (1) ", raw.index(b"B. TROPICAL DISTURBANCE SUMMARY:"))
+    end = raw.index(b"      (2) NO OTHER SUSPECT AREAS.", start)
+    after = end + len(b"      (2) NO OTHER SUSPECT AREAS.")
+    start_summary = raw.index(b"B. TROPICAL DISTURBANCE SUMMARY:") + len(b"B. TROPICAL DISTURBANCE SUMMARY:")
+    invest = raw[start:end]
+    assert b"INVEST 97S" in invest
+    south = raw.index(b"2. SOUTH PACIFIC AREA")
+    south_start = raw.index(b"      (1) ", raw.index(b"B. TROPICAL DISTURBANCE SUMMARY:", south))
+    return (raw[:start_summary] + b" NONE." + raw[after:south_start]
+            + invest + raw[south_start:].replace(b"      (1) ", b"      (2) ", 1)
+            .replace(b"      (2) NO OTHER SUSPECT AREAS.", b"      (3) NO OTHER SUSPECT AREAS.", 1))
+
+
 class MisfiledSouthernInvestTests(Sandbox):
     def test_early_advisory_retains_explicit_southern_identities(self):
         packet = captured()
@@ -35,6 +50,47 @@ class MisfiledSouthernInvestTests(Sandbox):
                           ("SH992027", "Invest 99P", -11.5, 152.7)])
         self.assertEqual(advisory.areas[0].group, "jtwc_west")
         self.assertEqual(advisory.areas[1].group, "jtwc_south")
+
+    def test_corrected_heading_preserves_early_advisory_invests(self):
+        raw = (CAPTURE / "abpw-0900.txt").read_bytes()
+        before = parse_advisory(raw, "abpw")
+        after = parse_advisory(corrected_heading(raw), "abpw")
+        self.assertTrue(after.areas[0].disturbance_none)
+        self.assertEqual(after.areas[0].invests, ())
+        self.assertEqual(after.areas[1].invests, before.invests)
+        self.assertEqual(after.position_at, before.position_at)
+
+    def test_corrected_heading_retains_full_numbered_warning_and_coverage(self):
+        packet = captured()
+        before = collect_snapshot(packet, now=NOW)
+        uri = JTWC + "abpwweb.txt"
+        packet.payloads[uri] = corrected_heading(packet.payloads[uri])
+        with patch("totalmarker.storm_sources._reconcile_jtwc", wraps=_reconcile_jtwc) as check:
+            after = collect_snapshot(packet, now=NOW)
+        self.assertEqual(after, before)
+        self.assertEqual(set(s.id for s in after.storms), {"SH092027", "SH972027"})
+        # The actual north all-clear can be trusted after the heading is
+        # corrected; the active S invest still blocks an S all-clear.
+        all_clear = check.call_args.args[-1]
+        self.assertIn("W", all_clear)
+        self.assertNotIn("S", all_clear)
+        settings = self.config("StormCheckIntervalSeconds=0\n")
+        result = run(self.fs, settings, fetcher=packet, now=NOW)
+        self.assertEqual((result.outcome, result.count), ("changed", 2), result.message)
+
+    def test_corrected_heading_does_not_relax_geography_or_other_suffixes(self):
+        raw = corrected_heading(captured().payloads[JTWC + "abpwweb.txt"])
+        for old, new in (
+            (b"INVEST 97S", b"INVEST 97W"),
+            (b"INVEST 97S", b"INVEST 97A"),
+            (b"INVEST 97S", b"INVEST 07S"),
+            (b"12.7S 138.1E", b"12.7N 138.1E"),
+            (b"12.7S 138.1E", b"12.7S 100.0E"),
+            (b"12.7S 138.1E", b"12.7S 138.1W"),
+            (b"12.7S 138.1E", b"0.0S 138.1E"),
+        ):
+            with self.subTest(new=new), self.assertRaisesRegex(FeedError, "basin-valid invest code"):
+                parse_advisory(raw.replace(old, new), "abpw")
 
     def test_rule_is_not_a_specific_invest_or_calendar_year(self):
         raw = (CAPTURE / "abpw-0900.txt").read_bytes()
@@ -110,8 +166,10 @@ class MisfiledSouthernInvestTests(Sandbox):
             b"12.4S 137.9E HAS DISSIPATED AND IS NO LONGER SUSPECT FOR THE DEVELOPMENT "
             b"OF A SIGNIFICANT TROPICAL CYCLONE IN THE NEXT 24 HOURS.\r\n"
         )
-        with self.assertRaisesRegex(FeedError, "basin-valid invest code"):
-            parse_advisory(raw[:start] + dissipated + raw[end:], "abpw")
+        modified = raw[:start] + dissipated + raw[end:]
+        for body in (modified, corrected_heading(modified)):
+            with self.assertRaisesRegex(FeedError, "basin-valid invest code"):
+                parse_advisory(body, "abpw")
 
     def test_conflicting_southern_invest_in_companion_bulletin_still_fails(self):
         packet = captured()
@@ -153,8 +211,9 @@ class MisfiledSouthernInvestTests(Sandbox):
 
     def test_different_suffix_same_southern_id_is_not_a_second_storm(self):
         raw = (CAPTURE / "abpw-0900.txt").read_bytes()
-        with self.assertRaisesRegex(FeedError, "repeats an invest"):
-            parse_advisory(raw.replace(b"INVEST 99P", b"INVEST 97P"), "abpw")
+        for body in (raw, corrected_heading(raw)):
+            with self.assertRaisesRegex(FeedError, "repeats an invest"):
+                parse_advisory(body.replace(b"INVEST 99P", b"INVEST 97P"), "abpw")
 
     def test_missing_numbered_warning_and_stale_advisory_remain_rejected(self):
         packet = captured()
